@@ -15,9 +15,41 @@
     <div class="scanlines" aria-hidden="true"></div>
     <div class="toggles" role="group" aria-label="Game settings">
       <button type="button" data-key="pause" hidden>Ⅱ PAUSE</button>
+      <button type="button" data-key="leave" hidden>✕ LEAVE</button>
       <button type="button" data-key="mute" aria-pressed="false">SOUND <b id="sound-status">ON</b></button>
       <button type="button" data-key="crt" aria-pressed="true">CRT <b id="crt-status">ON</b></button>
     </div>
+    <button type="button" class="coop-open">2–3 PLAYER CO-OP</button>
+    <section class="lobby" id="lobby" aria-label="Co-op lobby" hidden>
+      <div class="panel">
+        <h1>CO-OP</h1>
+        <p class="lobby-status" role="status"></p>
+        <div class="lobby-menu">
+          <button type="button" data-coop="local">LOCAL CO-OP</button>
+          <button type="button" data-coop="create">CREATE ROOM</button>
+          <form class="join">
+            <label for="room-code">ROOM CODE</label>
+            <input id="room-code" name="code" maxlength="5" size="6" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button type="submit">JOIN BY CODE</button>
+          </form>
+          <button type="button" data-coop="back">BACK</button>
+        </div>
+        <div class="lobby-room" hidden>
+          <div class="invite">
+            <span>ROOM</span>
+            <strong class="lobby-code"></strong>
+            <input class="lobby-link" aria-label="Invite link" readonly>
+            <button type="button" data-coop="copy">COPY INVITE LINK</button>
+          </div>
+          <ol class="lobby-players"></ol>
+          <div class="lobby-actions">
+            <button type="button" data-coop="joinKeys">JOIN WITH KEYBOARD / TOUCH</button>
+            <button type="button" data-coop="start">START</button>
+            <button type="button" data-coop="back">LEAVE</button>
+          </div>
+        </div>
+      </div>
+    </section>
     <div class="touch" role="group" aria-label="Touch game controls">
       <div class="joystick" role="img" aria-label="Movement joystick">
         <span class="joystick-thumb" aria-hidden="true"></span>

@@ -6,6 +6,9 @@ const stats = {
   blocker: { hp: 42, speed: .67, range: 23, tell: 21 },
   jumper: { hp: 30, speed: 1.01, range: 71, tell: 24 },
   heavy: { hp: 66, speed: .56, range: 28, tell: 38 },
+  thrower: { hp: 26, speed: 1.05, range: 135, tell: 22, attack: 'throw', duration: 20 },
+  grappler: { hp: 50, speed: .78, range: 44, tell: 22, attack: 'lunge', duration: 16 },
+  spinner: { hp: 34, speed: 1.12, range: 86, tell: 20, attack: 'spin', duration: 30 },
 };
 const strikes = {
   punk1: { damage: 6, range: 23, depth: 9, height: 12 },
@@ -16,6 +19,9 @@ const strikes = {
   slam: { damage: 16, range: 35, depth: 15, height: 15, launch: 3.4 },
   bossRush: { damage: 17, range: 28, depth: 13, height: 17, launch: 3.7 },
   shock: { damage: 21, range: 58, depth: 22, height: 11, launch: 4.2, bothSides: true },
+  knife: { damage: 9, range: 8, depth: 5, height: 12, bothSides: true },
+  grapple: { damage: 18, range: 18, depth: 10, height: 10, launch: 4.5 },
+  cyclone: { damage: 12, range: 23, depth: 13, height: 14, launch: 2.9, bothSides: true },
 };
 export const heroes = {
   rivet: {
@@ -46,8 +52,8 @@ export const heroes = {
     name: 'GORAN',
     moves: ['SLAP · HEADBUTT · SLAM', 'BODY SPLASH', 'SUPLEX', 'SPINNING LARIAT'],
     combo: [
-      { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab' },
-      { damage: 15, range: 22, depth: 11, height: 14, frame: 7, duration: 21, pose: 'cross' },
+      { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab', push: 0 },
+      { damage: 15, range: 27, depth: 11, height: 14, frame: 7, duration: 21, pose: 'cross', push: .45 },
       { damage: 30, range: 31, depth: 16, height: 18, frame: 11, duration: 33, pose: 'finish', launch: 4 },
     ],
     air: { damage: 24, reach: -10, range: 34, depth: 18, height: 21, frame: 2, duration: 30, pose: 'dive', launch: 3, air: true, vz: -2.6, vx: 1.7 },
@@ -76,7 +82,8 @@ const breathing = tick => tick % 40 < 20 ? 'idle' : 'breath';
 export function makeHero(x, y, kind = 'rivet') {
   return {
     ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
-    jumpBuffer: 0, landing: 0, airUsed: false, grab: null, dodge: 0, dodgeCooldown: 0, dodgeDir: 1,
+    jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Map(),
+    dodge: 0, dodgeCooldown: 0, dodgeDir: 1,
   };
 }
 
@@ -174,7 +181,7 @@ function damage(world, attacker, target, move) {
       target.bounce = true;
     } else {
       target.stun = target.kind ? 12 : 16;
-      target.vx = dir(target.x - attacker.x) * .65;
+      target.vx = dir(target.x - attacker.x) * (move.push ?? .65);
     }
   }
   if (target === world.hero) {
@@ -208,6 +215,13 @@ export function updateShockwave(world, wave) {
   if (inside(rx, ry) && (ry <= 5 || !inside(Math.max(1, rx - 10), ry - 5))) {
     wave.connected = damage(world, wave, world.hero, strikes.shock);
   }
+}
+
+export function updateProjectile(world, knife) {
+  knife.x += knife.vx;
+  if (--knife.ttl <= 0 || knife.x < 0 || knife.x > world.stage.length) return false;
+  if (world.lock && (knife.x < world.camera || knife.x > world.camera + VIEW_W)) return false;
+  return !damage(world, knife, world.hero, strikes.knife);
 }
 
 function heroAttack(world, hero, move, hit) {
@@ -253,10 +267,15 @@ function startSpecial(world, hero) {
 }
 
 const GRAB_RANGE = 17;
+function inGrabRange(hero, enemy, facing) {
+  const span = (enemy.x - hero.x) * facing;
+  return span >= 0 && span <= GRAB_RANGE && Math.abs(enemy.y - hero.y) <= 7;
+}
+
 function tryGrab(world, hero, facing) {
-  const target = world.enemies.find(enemy => enemy.hp && !enemy.boss && !enemy.down && !enemy.z
-    && !['entry', 'rush', 'leap'].includes(enemy.mode)
-    && (enemy.x - hero.x) * facing >= 0 && (enemy.x - hero.x) * facing <= GRAB_RANGE && Math.abs(enemy.y - hero.y) <= 7);
+  const target = world.enemies.find(enemy => enemy.hp && !enemy.boss && !enemy.down && !enemy.z && !enemy.held
+    && !['entry', 'rush', 'leap', 'lunge', 'spin'].includes(enemy.mode)
+    && !hero.expiredGrabs.has(enemy) && inGrabRange(hero, enemy, facing));
   if (!target) return;
   Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt' });
   hero.grab = { target, timer: 70 };
@@ -306,6 +325,7 @@ function startDodge(world, hero, direction) {
 export function updateHero(world, held, tap) {
   const hero = world.hero;
   const startX = hero.x, startY = hero.y;
+  const x = Number(held('right')) - Number(held('left'));
   let freeMovement = false;
   if (hero.invuln) hero.invuln--;
   if (hero.hitFlash) hero.hitFlash--;
@@ -331,7 +351,6 @@ export function updateHero(world, held, tap) {
     hero.stun--;
     hero.pose = 'hurt';
   } else {
-    const x = Number(held('right')) - Number(held('left'));
     const y = Number(held('down')) - Number(held('up'));
     const lateRecovery = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss
       && hero.attack.move.duration - hero.attack.tick <= 5;
@@ -355,7 +374,10 @@ export function updateHero(world, held, tap) {
       else if (hero.queued) {
         hero.queued = 0;
         hero.attack = { move: heroes[hero.sprite].throw, tick: 0, hit: new Set() };
-      } else if (!--hero.grab.timer) releaseGrab(hero);
+      } else if (!--hero.grab.timer) {
+        hero.expiredGrabs.set(hero.grab.target, hero.facing);
+        releaseGrab(hero);
+      }
     }
     if (x && !hero.grab && (!hero.attack || late)) hero.facing = x;
     if (hero.jumpBuffer && !hero.grab && !hero.z && !hero.vz && (!hero.attack || late)) {
@@ -403,11 +425,13 @@ export function updateHero(world, held, tap) {
     }
   }
   slidePastProps(world, hero, startX, startY);
+  for (const [target, facing] of hero.expiredGrabs) {
+    if (x !== facing || !target.hp || !inGrabRange(hero, target, facing)) hero.expiredGrabs.delete(target);
+  }
   if (freeMovement) {
     const moving = Math.abs(hero.x - startX) > .01 || Math.abs(hero.y - startY) > .01;
     hero.pose = hero.z || hero.vz ? 'air' : moving ? running(world.tick) : breathing(world.tick);
-    const toward = Number(held('right')) - Number(held('left'));
-    if (toward && !hero.z && !hero.vz) tryGrab(world, hero, toward);
+    if (x && !hero.z && !hero.vz) tryGrab(world, hero, x);
   }
 }
 
@@ -417,10 +441,73 @@ function approach(enemy, hero, speed, lane, stop) {
   if (Math.abs(dy) > 1) enemy.y += clamp(dy, -speed * .74, speed * .74);
 }
 
+const activeAttacks = new Set(['wind', 'rush', 'leap', 'strike', 'throw', 'lunge', 'spin']);
+const MAX_ATTACK_SLOTS = 2;
+const THROWER_SPACE = 58;
+
+function canAttack(enemy, hero) {
+  return Math.abs(hero.x - enemy.x) <= (enemy.boss ? 112 : stats[enemy.kind].range)
+    && Math.abs(hero.y - enemy.y) <= (enemy.boss ? 14 : 8);
+}
+
+export function coordinateEnemies(world) {
+  const hero = world.hero;
+  const group = world.enemies.filter(enemy => {
+    if (enemy.boss) return false;
+    enemy.slot = false;
+    return enemy.hp && !enemy.held && !enemy.down && !enemy.stun && enemy.mode !== 'entry';
+  });
+  const [solo] = group;
+  if (group.length === 1 && solo.kind === 'thrower' && solo.mode === 'approach') {
+    solo.flank = dir(solo.x - hero.x);
+  }
+  const left = group.filter(enemy => enemy.flank === -1);
+  const right = group.filter(enemy => enemy.flank === 1);
+  for (const enemy of group) {
+    if (enemy.flank) continue;
+    const side = left.length === right.length ? dir(enemy.x - hero.x) : left.length < right.length ? -1 : 1;
+    enemy.flank = side;
+    (side < 0 ? left : right).push(enemy);
+  }
+  for (const [crowded, spare] of [[left, right], [right, left]]) {
+    while (crowded.length > spare.length + 1) {
+      const candidate = crowded.filter(enemy => !activeAttacks.has(enemy.mode))
+        .sort((a, b) => Math.abs(b.x - hero.x) - Math.abs(a.x - hero.x))[0];
+      if (!candidate) break;
+      candidate.flank *= -1;
+      crowded.splice(crowded.indexOf(candidate), 1);
+      spare.push(candidate);
+    }
+  }
+  const busy = group.filter(enemy => activeAttacks.has(enemy.mode));
+  for (const enemy of busy) enemy.slot = true;
+  if (!hero.hp) return;
+  const distance = enemy => Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
+  const available = group.filter(enemy => enemy.mode === 'approach' && enemy.cooldown <= 1
+    && (enemy.kind !== 'thrower' || Math.abs(enemy.x - hero.x) >= THROWER_SPACE));
+  available.sort((a, b) => Number(canAttack(b, hero)) - Number(canAttack(a, hero)) || distance(a) - distance(b));
+  for (const enemy of available.slice(0, Math.max(0, MAX_ATTACK_SLOTS - busy.length))) enemy.slot = true;
+}
+
+function pace(world, enemy, hero, speed, beat, closing) {
+  const flank = enemy.flank;
+  const crossing = (enemy.x - hero.x) * flank < 0;
+  const range = closing ? 26 : 72 + 14 * Math.cos(beat / 35);
+  const laneOffset = Math.sin(beat / 28) * 12;
+  const detour = hero.y < (TOP + BOTTOM) / 2 ? 18 : -18;
+  const lane = clamp(hero.y + (crossing ? detour : closing ? 0 : laneOffset), TOP, BOTTOM);
+  const target = limitX(world, enemy, hero.x + flank * range);
+  const stride = closing || crossing ? speed : speed * (Math.abs(hero.x - enemy.x) < 34 ? .35 : .72);
+  if (!crossing || Math.abs(enemy.y - hero.y) > 11 || Math.abs(enemy.x - hero.x) > 24) {
+    enemy.x += clamp(target - enemy.x, -stride, stride);
+  }
+  enemy.y += clamp(lane - enemy.y, -stride * .74, stride * .74);
+}
+
 function recover(enemy, duration) {
-  enemy.mode = 'recover';
+  enemy.mode = enemy.boss ? 'recover' : 'retreat';
   enemy.timer = duration;
-  enemy.pose = 'hurt';
+  if (enemy.boss) enemy.pose = 'hurt';
 }
 
 function windup(world, enemy, dx) {
@@ -429,7 +516,7 @@ function windup(world, enemy, dx) {
   enemy.enraged = enemy.boss && enemy.hp <= enemy.maxHP / 2;
   enemy.pattern = enemy.boss
     ? (enemy.turn++ % 2 ? 'leap' : 'rush')
-    : ({ dasher: 'rush', jumper: 'leap' }[enemy.kind] ?? 'strike');
+    : (stats[enemy.kind].attack ?? { dasher: 'rush', jumper: 'leap' }[enemy.kind] ?? 'strike');
   enemy.timer = enemy.boss ? (enemy.enraged ? 23 : 39) : stats[enemy.kind].tell;
   enemy.telegraph = true;
   enemy.pose = 'wind';
@@ -443,11 +530,18 @@ function execute(enemy, hero) {
   enemy.mode = enemy.pattern;
   enemy.telegraph = false;
   enemy.connected = false;
+  const info = stats[enemy.kind];
   if (enemy.mode === 'leap') {
     enemy.vz = enemy.boss ? 6.6 : 5.1;
     enemy.leapX = clamp((hero.x - enemy.x) / 24, -3.4, 3.4);
     enemy.leapY = clamp((hero.y - enemy.y) / 24, -1.1, 1.1);
-  } else enemy.timer = enemy.mode === 'rush' ? (enemy.enraged ? 31 : 27) : enemy.kind === 'brawler' ? 23 : 17;
+  } else {
+    enemy.timer = info?.duration ?? (enemy.mode === 'rush' ? (enemy.enraged ? 31 : 27) : enemy.kind === 'brawler' ? 23 : 17);
+    if (info?.attack) enemy.pose = enemy.mode;
+    if (enemy.mode === 'spin') {
+      enemy.spinWay = Math.abs(hero.y - enemy.y) > 3 ? dir(hero.y - enemy.y) : enemy.y < (TOP + BOTTOM) / 2 ? 1 : -1;
+    }
+  }
 }
 
 export function updateEnemy(world, enemy, index) {
@@ -473,9 +567,10 @@ export function updateEnemy(world, enemy, index) {
   const info = stats[enemy.kind];
   const speed = enemy.boss ? (enemy.hp <= enemy.maxHP / 2 ? 1.57 : 1.18) : info.speed;
   const beat = world.tick + index * 5;
+  const walk = info?.attack ? 'run' + (1 + (Math.floor(beat / 6) % 4)) : running(beat);
   if (enemy.mode === 'entry') {
     enemy.x += enemy.facing * 2;
-    enemy.pose = running(beat);
+    enemy.pose = walk;
     if (enemy.boss || (enemy.x > world.camera + 18 && enemy.x < world.camera + VIEW_W - 18)) enemy.mode = 'approach';
     if (enemy.boss) bounds(world, enemy);
     return;
@@ -484,13 +579,19 @@ export function updateEnemy(world, enemy, index) {
     enemy.cooldown = Math.max(0, enemy.cooldown - 1);
     enemy.facing = dir(dx);
     const range = enemy.boss ? 112 : info.range;
-    const ready = Math.abs(dx) <= range && Math.abs(dy) <= (enemy.boss ? 14 : 8);
-    if (!enemy.cooldown && ready && hero.hp) windup(world, enemy, dx);
+    const wrongSide = enemy.flank && dx * enemy.flank > 0;
+    const slotted = enemy.slot !== false && !enemy.cooldown;
+    if (enemy.kind === 'thrower' && !wrongSide && Math.abs(dx) < THROWER_SPACE) {
+      recover(enemy, 16);
+    } else if (slotted && !wrongSide && canAttack(enemy, hero) && hero.hp) windup(world, enemy, dx);
     else {
-      const lane = hero.y + (enemy.cooldown ? (index % 2 ? 7 : -7) : 0);
       const oldX = enemy.x, oldY = enemy.y;
-      approach(enemy, hero, speed, lane, Math.min(range - 3, 28));
-      enemy.pose = oldX === enemy.x && oldY === enemy.y ? breathing(beat) : running(beat);
+      if (enemy.flank && (!slotted || wrongSide)) pace(world, enemy, hero, speed, beat, slotted);
+      else {
+        const lane = hero.y + (enemy.cooldown ? (index % 2 ? 7 : -7) : 0);
+        approach(enemy, hero, speed, lane, enemy.kind === 'thrower' ? THROWER_SPACE : Math.min(range - 3, 28));
+      }
+      enemy.pose = oldX === enemy.x && oldY === enemy.y ? breathing(beat) : walk;
     }
   } else if (enemy.mode === 'wind') {
     if (enemy.timer > 10 && enemy.pattern !== 'strike') {
@@ -521,6 +622,44 @@ export function updateEnemy(world, enemy, index) {
       if (enemy.timer === 8) damage(world, enemy, hero, strikes.punk2);
     } else if (enemy.timer === 13) damage(world, enemy, hero, enemy.kind === 'heavy' ? strikes.slam : strikes.shield);
     if (!--enemy.timer) recover(enemy, 26);
+  } else if (enemy.mode === 'throw') {
+    enemy.pose = enemy.timer > 9 ? 'throw' : 'follow';
+    if (enemy.timer === 16) {
+      (world.projectiles ??= []).push({
+        sprite: 'knife', x: enemy.x + enemy.facing * 15, y: enemy.y, z: 11,
+        facing: enemy.facing, vx: enemy.facing * 3.6, ttl: 74,
+      });
+      world.sound('punch');
+    }
+    if (!--enemy.timer) recover(enemy, 18);
+  } else if (enemy.mode === 'lunge') {
+    enemy.pose = enemy.timer > 6 ? 'lunge' : 'follow';
+    if (enemy.timer > 6) enemy.x += enemy.facing * 3.65;
+    bounds(world, enemy);
+    if (!enemy.connected && enemy.timer > 6) enemy.connected = damage(world, enemy, hero, strikes.grapple);
+    if (!--enemy.timer) recover(enemy, 21);
+  } else if (enemy.mode === 'spin') {
+    enemy.pose = enemy.timer > 7 ? 'spin' : 'follow';
+    const oldX = enemy.x, oldY = enemy.y;
+    const elapsed = info.duration - enemy.timer;
+    enemy.x += enemy.facing * (enemy.timer > 7 ? 3.05 : 1);
+    enemy.y += enemy.spinWay * 1.14 * Math.cos(elapsed * Math.PI / 13);
+    bounds(world, enemy);
+    enemy.spinX = enemy.x - oldX;
+    enemy.spinY = enemy.y - oldY;
+    if (!enemy.connected && enemy.timer > 7) enemy.connected = damage(world, enemy, hero, strikes.cyclone);
+    if (!--enemy.timer) recover(enemy, 22);
+  } else if (enemy.mode === 'retreat') {
+    enemy.facing = dir(dx);
+    const next = limitX(world, enemy, enemy.x - enemy.facing * speed * 1.25);
+    const sidestep = enemy.kind === 'thrower' && Math.abs(dx) < THROWER_SPACE && next === enemy.x;
+    if (sidestep) enemy.y += (hero.y < (TOP + BOTTOM) / 2 ? 1 : -1) * speed;
+    enemy.pose = next !== enemy.x || sidestep ? walk : 'idle';
+    enemy.x = next;
+    if (!--enemy.timer) {
+      enemy.mode = 'approach';
+      enemy.cooldown = 16;
+    }
   } else if (enemy.mode === 'recover' && !--enemy.timer) {
     enemy.mode = 'approach';
     enemy.cooldown = enemy.enraged ? 15 : 29;

@@ -8,6 +8,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 ROOT = Path(__file__).resolve().parent
 HEROES = {"rivet": 58, "nika": 56, "goran": 66}
 HERO_POSES = ("idle", "walk", "jab", "cross", "finish", "dive", "grab", "throw", "special", "hurt")
+ANIMATED_ENEMIES = {"thrower": 56, "grappler": 60, "spinner": 56}
+ENEMY_FRAMES = ("walk1", "walk2", "walk3", "walk4", "windup", "attack", "follow", "hurt")
 
 SHEETS = {
     "brawler": (56, (("idle walk attack hurt", (0, 360, 710, 1190, 1536)),)),
@@ -36,6 +38,7 @@ AIR_ANCHORS = {
     ("dasher", "dash"): .48,
     ("jumper", "leap"): .53,
     ("jumper", "dive"): .43,
+    ("spinner", "attack"): .45,
     ("boss_dock_king", "slam"): .51,
     ("boss_iron_warden", "charge"): .55,
     ("boss_queen_vex", "dash"): .46,
@@ -155,6 +158,8 @@ def figures(image, count):
 def slices(name, image, layout):
     if name in HEROES:
         yield from zip(HERO_POSES, figures(image, len(HERO_POSES)))
+    elif name in ANIMATED_ENEMIES:
+        yield from zip(ENEMY_FRAMES, figures(image, len(ENEMY_FRAMES)))
     else:
         (labels, edges), = layout
         for pose, left, right in zip(labels.split(), edges, edges[1:]):
@@ -243,7 +248,7 @@ def main():
     (ROOT / "sprites").mkdir(parents=True, exist_ok=True)
     path = ROOT / "sprites" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    builds = {name: (height, None) for name, height in HEROES.items()} | SHEETS
+    builds = {name: (height, None) for name, height in (HEROES | ANIMATED_ENEMIES).items()} | SHEETS
     for name, (height, layout) in builds.items():
         if (ROOT / "raw" / f"{name}.png").exists():
             manifest[name] = build_sheet(name, height, layout)

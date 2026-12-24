@@ -1,6 +1,6 @@
 import { muted, sound, startMusic, toggleMute, unlockAudio } from './audio.js';
 import { drawActor, drawPortrait, spritesReady } from './actors.js';
-import { COMBO_TICKS, SHOCK_TICKS, canCollectFood, clamp, comboRank, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } from './entities.js';
+import { COMBO_TICKS, SHOCK_TICKS, canCollectFood, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } from './entities.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
@@ -43,7 +43,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, maxCombo = 0) {
     hero, stage, stageIndex, lives, score: points, sound, tick: 0, camera: 0, nextZone: 0,
     intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
     props: stage.props.map(([x, y, sprite, food]) => ({ x, y, z: 0, sprite, food })),
-    drops: [], particles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
+    drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
     combo: 0, comboTimer: 0, maxCombo, defeated: 0,
     impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
       world.freeze = Math.max(world.freeze, freeze);
@@ -71,7 +71,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, maxCombo = 0) {
       world.maxCombo = Math.max(world.maxCombo, world.combo);
     },
     defeat(enemy, way) {
-      const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, boss: 1800 };
+      const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, thrower: 300, grappler: 450, spinner: 400, boss: 1800 };
       score(points[enemy.kind]);
       world.defeated++;
       if (!enemy.boss && world.defeated % 4 === 0) drop(enemy.x, enemy.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
@@ -307,8 +307,10 @@ function step() {
   updateHero(world, held, tap);
   clearTaps();
   if (mode !== 'play') return;
+  coordinateEnemies(world);
   world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
   world.enemies = world.enemies.filter(enemy => enemy.hp || enemy.down);
+  world.projectiles = world.projectiles.filter(knife => updateProjectile(world, knife));
   world.props = world.props.filter(prop => !prop.broken);
   for (const particle of world.particles) {
     if (particle.sprite === 'shock') updateShockwave(world, particle);
@@ -428,9 +430,17 @@ function actorGround(obj, x, y) {
   const dodge = obj.pose === 'dodge';
   if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush')) {
     const way = dodge ? obj.dodgeDir : obj.facing;
+    const tint = dodge ? 'brightness(0) invert(94%) sepia(70%) saturate(700%) hue-rotate(125deg)' : undefined;
     for (const [distance, opacity] of [[16,.18],[8,.32]]) {
       ctx.globalAlpha = opacity;
-      drawActor(ctx, obj, x - way * distance, y, world.tick, dodge);
+      drawActor(ctx, obj, x - way * distance, y, world.tick, tint);
+    }
+    ctx.globalAlpha = 1;
+  } else if (obj.mode === 'spin' && obj.spinX !== undefined) {
+    const cyan = 'brightness(0) saturate(100%) invert(84%) sepia(47%) saturate(1234%) hue-rotate(133deg)';
+    for (const [delay, opacity] of [[6, .19], [3, .35]]) {
+      ctx.globalAlpha = opacity;
+      drawActor(ctx, obj, x - obj.spinX * delay, y - obj.spinY * delay, world.tick, cyan);
     }
     ctx.globalAlpha = 1;
   }
@@ -439,14 +449,18 @@ function actorGround(obj, x, y) {
 function directionalTells() {
   for (const enemy of world.enemies) {
     const x = Math.round(enemy.x - world.camera), y = Math.round(enemy.y);
-    if (enemy.mode === 'wind' && enemy.pattern === 'rush') {
+    if (enemy.mode === 'wind' && ['rush', 'throw', 'lunge', 'spin'].includes(enemy.pattern)) {
       const color = world.tick % 8 < 4 ? cream : '#fc7b75';
+      if (enemy.pattern === 'spin') {
+        groundRing(x, y + 2, 23, 8, '#5de7e737', '#8cebf1');
+      }
       for (let i = 0; i < 3; i++) {
-        const p = x + enemy.facing * (12 + i * 10);
+        const p = x + enemy.facing * (12 + i * (enemy.pattern === 'throw' ? 19 : 10));
+        const lane = y + (enemy.pattern === 'throw' ? -11 : 7);
         for (let j = -3; j <= 3; j++) {
           const tip = p + enemy.facing * (3 - Math.abs(j));
-          rect(tip - 2, y + 7 + j, 4, 1, ink);
-          rect(tip - 1, y + 6 + j, 3, 1, color);
+          rect(tip - 2, lane + j, 4, 1, ink);
+          rect(tip - 1, lane - 1 + j, 3, 1, enemy.pattern === 'spin' ? '#8cebf1' : color);
         }
       }
     } else if (enemy.kind === 'dasher' && enemy.mode === 'rush') {
@@ -497,6 +511,7 @@ function scene() {
   const drawables = [
     ...[world.hero, ...world.enemies].map(obj => [obj, 'actor']),
     ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'food']),
+    ...world.projectiles.map(obj => [obj, 'projectile']),
     ...world.particles.map(obj => [obj, 'fx']),
   ].sort(([a], [b]) => a.y - b.y);
   for (const [obj, kind] of drawables) {
@@ -504,6 +519,14 @@ function scene() {
     if (x < -36 || x > VIEW_W + 36) continue;
     if (kind === 'actor') actorGround(obj, x, y);
     else if (kind === 'fx') drawParticle(obj, x, y);
+    else if (kind === 'projectile') {
+      const art = items[obj.sprite];
+      ctx.save();
+      ctx.translate(x, y - obj.z);
+      ctx.scale(obj.facing, 1);
+      ctx.drawImage(art, -Math.floor(art.width / 2), -Math.floor(art.height / 2));
+      ctx.restore();
+    }
     else {
       const art = items[obj.sprite];
       const bounce = kind === 'food' ? Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3) : 0;

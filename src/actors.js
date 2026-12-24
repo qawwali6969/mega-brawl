@@ -48,7 +48,10 @@ function strikeFrame(kind, timer) {
 }
 
 function enemyFrame(entity) {
-  const { kind, mode, timer, pose } = entity;
+  const { kind, mode, timer, pose, spawnType, spawnTick, spawnDuration } = entity;
+  if (mode === 'spawn' && spawnType) {
+    return ['spawn_' + spawnType, Math.min(2, Math.floor(spawnTick / Math.max(1, spawnDuration) * 3))];
+  }
   const hops = kind === 'jumper';
   if (entity.boss && mode === 'recover' && pose === 'follow') {
     if (entity.pattern === 'guard') return ['idle', 0];
@@ -110,7 +113,8 @@ export function drawSheetFrame(ctx, sprite, anim, index, x, y) {
 }
 
 export function drawActor(ctx, entity, x, y, tick, tint) {
-  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash && entity.pose !== 'dodge') return;
+  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash
+      && entity.pose !== 'dodge' && entity.mode !== 'spawn') return;
   const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
   const { pose } = entity;
   const [anim, index] = frameFor(entity, tick);

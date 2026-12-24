@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const empty = () => {};
@@ -6,9 +7,9 @@ const context = () => new Proxy({}, { get: (_, key) => key === 'measureText' ? (
 globalThis.document = { createElement: () => ({ getContext: context }) };
 const { INPUT_GUARD, LINE_WIDTH, bossDialogues, startDialogue, typedLength, updateDialogue, wrap } = await import('./src/dialogue.js');
 const { CALLOUT_TICKS, actorVfx, addCallout, drawCallout, drawEffect } = await import('./src/vfx.js');
-const { drawStage, landmarkPositions } = await import('./src/scenery.js');
+const { availableSpawnPoints, drawStage, landmarkPositions, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } = await import('./src/scenery.js');
 const { heroes, makeEnemy, makeHero } = await import('./src/entities.js');
-const { stages, VIEW_W } = await import('./src/levels.js');
+const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 test('every boss has a short exchange that fits the dialogue box in the pixel font', () => {
   assert.equal(bossDialogues.length, stages.length);
@@ -85,5 +86,155 @@ test('each stage renders its two landmarks, one at the start and one in the boss
     const arena = Math.min(length - VIEW_W, zones.at(-1).at - 106) * .68;
     assert.ok(second - arena > 0 && second - arena < VIEW_W, `stage ${stage}`);
     for (let tick = 0; tick < 640; tick += 7) drawStage(context(), stage, tick % (length - VIEW_W), tick);
+  }
+});
+
+const stageRoot = new URL('./assets/stages/', import.meta.url);
+const themedKinds = [
+  ['manhole', 'door_industrial', 'window'], ['manhole', 'door_industrial', 'grate'],
+  ['door_industrial', 'window'], ['grate', 'door_industrial'], ['manhole', 'door_shop', 'window'],
+  ['door_train', 'grate'], ['door_lab', 'grate'], ['door_elevator', 'window'],
+];
+const spawnFrames = JSON.parse(readFileSync(new URL('spawns.json', stageRoot)));
+const layerSizes = { sky: [320, 152], far: [512, 152], near: [512, 152], street: [512, 76] };
+function pngSize(path) {
+  const png = readFileSync(new URL(path, stageRoot));
+  assert.equal(png.toString('ascii', 1, 4), 'PNG');
+  return [png.readUInt32BE(16), png.readUInt32BE(20)];
+}
+
+test('each regular arena has fresh themed entrances and every stage layer and entrance cel exists', () => {
+  const [atlasW, atlasH] = pngSize('spawns.png');
+  const ids = new Set();
+  for (const [i, { zones, length }] of stages.entries()) {
+    for (const [name, size] of Object.entries(layerSizes)) assert.deepEqual(pngSize(`stage${i}/${name}.png`), size);
+    const layout = stageSpawnLayout(i);
+    assert.equal(layout.length, (zones.length - 1) * themedKinds[i].length);
+    for (const zone of zones.slice(0, -1)) {
+      const points = layout.filter(({ x }) => x >= zone.at - 60 && x <= zone.at + 200);
+      assert.deepEqual(points.map(sp => sp.kind), themedKinds[i]);
+      const camera = Math.max(0, Math.min(length - VIEW_W, zone.at - 106));
+      for (const sp of points) {
+        assert.ok(sp.x >= Math.max(60, camera + 24) && sp.x <= Math.min(length - 80, camera + VIEW_W - 24));
+        assert.equal(sp.state, 'closed');
+        assert.equal(sp.timer, 0);
+        assert.ok(!ids.has(sp.id));
+        ids.add(sp.id);
+        if (sp.kind.startsWith('door_')) assert.deepEqual([sp.animKind, sp.y], ['door', 148]);
+        else if (sp.kind === 'window') assert.deepEqual([sp.animKind, sp.y], ['window', 136]);
+        else assert.ok(sp.animKind === 'manhole' && sp.y >= TOP && sp.y <= BOTTOM);
+        assert.equal(spawnFrames[sp.kind].length, 4);
+        for (const [x, y, w, h, ax, ay] of spawnFrames[sp.kind]) {
+          assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= atlasW && y + h <= atlasH);
+          assert.ok(ax >= 0 && ax < w && ay >= 0 && ay < h);
+        }
+      }
+    }
+    triggerSpawnPoint(layout[0]);
+    assert.equal(stageSpawnLayout(i)[0].state, 'closed');
+  }
+});
+
+function advance(points, ticks, onShatter) {
+  for (let i = 0; i < ticks; i++) updateSpawnPoints(points, onShatter);
+}
+
+test('hatches and doors open, hold, and reclose on schedule without restarting mid-cycle', () => {
+  const points = stageSpawnLayout(1).slice(0, 3);
+  const check = (state, timer) => assert.ok(points.every(sp => sp.state === state && sp.timer === timer));
+  check('closed', 0);
+  for (const sp of points) assert.equal(triggerSpawnPoint(sp), true);
+  check('opening', 10);
+  advance(points, 9);
+  check('opening', 1);
+  advance(points, 1);
+  check('open', 26);
+  advance(points, 25);
+  for (const sp of points) assert.equal(triggerSpawnPoint(sp), false);
+  check('open', 1);
+  advance(points, 1);
+  check('closing', 10);
+  advance(points, 10);
+  check('closed', 0);
+  advance([]);
+  assert.equal(triggerSpawnPoint(points[0]), true);
+});
+
+test('windows crack, shatter once, and remain permanently broken', () => {
+  const sp = stageSpawnLayout(0).find(point => point.kind === 'window');
+  const breaks = [];
+  const shatter = point => breaks.push(point.id);
+  triggerSpawnPoint(sp);
+  advance([sp], 4, shatter);
+  assert.deepEqual([sp.state, sp.timer, breaks.length], ['opening', 9, 0]);
+  advance([sp], 1, shatter);
+  assert.deepEqual([sp.state, sp.timer, breaks], ['opening', 8, [sp.id]]);
+  advance([sp], 7, shatter);
+  assert.deepEqual([sp.state, sp.timer], ['opening', 1]);
+  advance([sp], 1, shatter);
+  assert.deepEqual([sp.state, sp.timer], ['broken', 0]);
+  assert.equal(triggerSpawnPoint(sp), false);
+  advance([sp], 50, shatter);
+  assert.deepEqual([sp.state, sp.timer, breaks], ['broken', 0, [sp.id]]);
+});
+
+test('loaded textures scroll at separate rates and draw animated wall and floor entrances in order', async () => {
+  const saved = { fetch: globalThis.fetch, Image: globalThis.Image };
+  const decoded = new Set();
+  class FakeImage {
+    async decode() {
+      this.path = new URL(this.src).pathname.split('/').slice(-2).join('/');
+      this.width = this.path === 'stages/spawns.png' ? 168 : layerSizes[this.path.split('/')[1].split('.')[0]][0];
+      decoded.add(this.path);
+      if (this.path === 'stage1/far.png') throw new Error('Fixture decode failure');
+    }
+  }
+  globalThis.Image = FakeImage;
+  globalThis.fetch = async url => {
+    assert.ok(url.href.endsWith('/stages/spawns.json'));
+    return { ok: true, json: async () => spawnFrames };
+  };
+  try {
+    const loaded = await import('./src/scenery.js?mock-stage-assets');
+    await loaded.stagesReady;
+    assert.equal(decoded.size, 33);
+    await stagesReady;
+    const points = stageSpawnLayout(0).slice(0, 3);
+    const [hatch, door, window] = points;
+    assert.deepEqual(availableSpawnPoints(points, 80), []);
+    assert.deepEqual(loaded.availableSpawnPoints(points, 80), points);
+    assert.deepEqual(loaded.availableSpawnPoints(points, window.x - 24), [window]);
+    assert.deepEqual(loaded.availableSpawnPoints(points, window.x - 23), []);
+    assert.deepEqual(loaded.availableSpawnPoints(points, window.x - VIEW_W + 24), points);
+    assert.deepEqual(loaded.availableSpawnPoints(points, window.x - VIEW_W + 23), [hatch, door]);
+    triggerSpawnPoint(hatch);
+    triggerSpawnPoint(window);
+    advance(points, 5);
+    assert.deepEqual(loaded.availableSpawnPoints(points, 80), [door]);
+    const ctx = context();
+    const calls = [];
+    const renderer = new Proxy(ctx, { get: (target, key) => key === 'drawImage'
+      ? (image, ...args) => calls.push([image.path, ...args]) : target[key] });
+    loaded.drawStage(renderer, 0, 80, 0, points);
+    const cel = (point, frame) => {
+      const [sx, sy, w, h, ax, ay] = spawnFrames[point.kind][frame];
+      return ['stages/spawns.png', sx, sy, w, h, point.x - 80 - ax, point.y - ay, w, h];
+    };
+    assert.deepEqual(calls.filter(([path]) => path), [
+      ['stage0/sky.png', 0, 0], ['stage0/far.png', -22, 0], ['stage0/near.png', -54, 0],
+      cel(door, 0), cel(window, 2), ['stage0/street.png', -80, 148], cel(hatch, 1),
+    ]);
+    advance(points, 8);
+    assert.deepEqual(loaded.availableSpawnPoints(points, 80), [door, window]);
+    calls.length = 0;
+    loaded.drawStage(renderer, 0, 80, 0, points);
+    assert.deepEqual(calls.filter(([path]) => path === 'stages/spawns.png'), [cel(door, 0), cel(window, 3), cel(hatch, 2)]);
+    calls.length = 0;
+    loaded.drawStage(renderer, 1, 80, 0);
+    assert.ok(calls.length >= 4 && calls.every(([path]) => !path));
+  } finally {
+    globalThis.fetch = saved.fetch;
+    if (saved.Image === undefined) delete globalThis.Image;
+    else globalThis.Image = saved.Image;
   }
 });

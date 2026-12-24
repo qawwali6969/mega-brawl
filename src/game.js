@@ -5,7 +5,7 @@ import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateE
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
-import { drawDawn, drawStage } from './scenery.js';
+import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { isHighScore, loadBest, loadScores, recordScore } from './scores.js';
 import { items, shadow } from './sprites.js';
 import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, palettes, vfxFrames } from './vfx.js';
@@ -64,6 +64,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
     hero, stage, stageIndex, lives, score: points, totalDefeated, sound, tick: 0, camera: 0, nextZone: 0,
     intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
     props: stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
+    spawnPoints: stageSpawnLayout(stageIndex),
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
     combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: heroHP, ghostBoss: 0,
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
@@ -252,12 +253,30 @@ canvas.addEventListener('click', event => {
   }
 });
 
+function shatterWindow(sp) {
+  const way = world.hero.x < sp.x ? -1 : 1;
+  burst(sp.x, TOP, TOP - sp.y + 18, way, 8, ['#e3fff7', '#94d8e8', '#668bad']);
+}
+
 function spawnWave() {
   const { lock, camera, stageIndex } = world;
+  const points = availableSpawnPoints(world.spawnPoints, camera);
   lock.zone.waves[lock.wave].forEach((kind, index) => {
+    const sp = kind !== 'boss' && index < points.length ? points[(index + lock.wave) % points.length] : null;
+    const y = kind === 'boss' ? 184 : [180, 198, 164][index];
+    if (sp) {
+      const facing = world.hero.x < sp.x ? -1 : 1;
+      if (triggerSpawnPoint(sp) && sp.animKind === 'manhole') {
+        world.particle('dust', sp.x, sp.y, 0);
+        burst(sp.x, sp.y, 4, facing, 5, ['#ddd8c8', '#9fabc0', '#686a85']);
+      }
+      world.enemies.push(makeEnemy(kind, sp.x, sp.y, stageIndex, facing, {
+        animKind: sp.animKind, targetY: y,
+      }));
+      return;
+    }
     const fromLeft = kind !== 'boss' && (index + lock.wave) % 2 === 1;
     const x = fromLeft ? camera - 26 - index * 14 : camera + VIEW_W + 26 + index * 14;
-    const y = kind === 'boss' ? 184 : [180, 198, 164][index];
     const enemy = makeEnemy(kind, x, y, stageIndex, fromLeft ? 1 : -1);
     if (enemy.boss) enemy.x = camera + VIEW_W - spriteInset(enemy);
     world.enemies.push(enemy);
@@ -354,6 +373,7 @@ function step() {
     }
     return true;
   });
+  updateSpawnPoints(world.spawnPoints, shatterWindow);
   if (world.intro) world.intro--;
   if (world.bossIntro) world.bossIntro--;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
@@ -598,7 +618,9 @@ function groundRing(x, y, rx, ry, band, rim) {
 }
 function actorGround(obj, x, y) {
   const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
-  shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
+  if (obj.spawnType !== 'manhole' || obj.spawnTick * 3 >= obj.spawnDuration * 2) {
+    shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
+  }
   const dodge = obj.pose === 'dodge';
   if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush') || obj.mode === 'dash') {
     const way = dodge ? obj.dodgeDir : obj.facing;
@@ -685,7 +707,7 @@ function scene() {
   if (offsetX || offsetY) rect(0, 0, VIEW_W, VIEW_H, ink);
   ctx.save();
   ctx.translate(offsetX, offsetY);
-  drawStage(ctx, world.stageIndex, world.camera, world.tick);
+  drawStage(ctx, world.stageIndex, world.camera, world.tick, world.spawnPoints);
   for (const boss of world.enemies) {
     if (!boss.boss || boss.pattern !== 'leap' || !['wind', 'leap'].includes(boss.mode)) continue;
     const x = Math.round(boss.landingX - world.camera), y = Math.round(boss.landingY);
@@ -993,7 +1015,7 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
-spritesReady.then(() => requestAnimationFrame(frame), error => {
+Promise.all([spritesReady, stagesReady]).then(() => requestAnimationFrame(frame), error => {
   console.error(error);
   rect(0, 0, VIEW_W, VIEW_H, ink);
   overlay('ART LOAD FAILED', 'SERVE THE FULL GAME OVER HTTP', 'CHECK ASSETS / SPRITES');

@@ -11,7 +11,8 @@ const { INPUT_GUARD, LINE_WIDTH, advanceBossIntro, bossDialogues, startDialogue,
 const { CALLOUT_TICKS, actorVfx, addCallout, drawCallout, drawEffect } = await import('./src/vfx.js');
 const { availableSpawnPoints, drawStage, landmarkPositions, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } = await import('./src/scenery.js');
 const { COMBO_TICKS, heroes, makeEnemy, makeHero } = await import('./src/entities.js');
-const { ATLAS_WIDTH } = await import('./src/atlas.js');
+const { atlas, ATLAS_WIDTH } = await import('./src/atlas.js');
+const { landmarks } = await import('./src/landmarks.js');
 const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
@@ -249,6 +250,24 @@ test('each stage renders its two landmarks, one at the start and one in the boss
     assert.ok(second - arena > 0 && second - arena < VIEW_W, `stage ${stage}`);
     for (let tick = 0; tick < 640; tick += 7) drawStage(context(), stage, tick % (length - VIEW_W), tick);
   }
+});
+
+test('landmarks stand on the ground line and animate through every frame', () => {
+  const names = Object.keys(atlas).filter(name => name.startsWith('landmark_'));
+  const unseen = new Set(names.flatMap(name => atlas[name].map(([sx, sy]) => `${sx},${sy}`)));
+  for (const [stage, pair] of landmarks.entries()) {
+    for (const [i, piece] of pair.entries()) {
+      const [sx, sy, , h] = atlas[`landmark_${stage}_${i}`][0];
+      let bottom;
+      const ctx = new Proxy({ drawImage: (_, u, v, w, height, x, y) => {
+        unseen.delete(`${u},${v}`);
+        if (u === sx && v === sy) bottom = y + h;
+      } }, { get: (target, key) => target[key] ?? (() => {}) });
+      for (let tick = 0; tick < 900; tick++) piece.draw(ctx, 100, tick);
+      assert.equal(bottom, 148, `landmark_${stage}_${i}`);
+    }
+  }
+  assert.deepEqual([...unseen], []);
 });
 
 const stageRoot = new URL('./assets/stages/', import.meta.url);

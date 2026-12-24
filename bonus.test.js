@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './src/bonus.js';
+
+const fighters = [
+  { id: 'one', sprite: 'rivet', hp: 70, lives: 2 },
+  { id: 'two', sprite: 'nika', hp: 90, lives: 3 },
+];
+const press = (...keys) => () => ({ held: () => false, tap: key => keys.includes(key) });
+const frames = (bonus, count, input) => {
+  for (let i = 0; i < count; i++) updateBonus(bonus, input);
+};
+function start(kind, lineup = fighters.slice(0, 1)) {
+  const bonus = createBonus(kind, lineup);
+  frames(bonus, bonus.timer);
+  assert.equal(bonus.phase, 'play');
+  return bonus;
+}
+function hitCar(bonus, ...keys) {
+  updateBonus(bonus, press(...keys));
+  frames(bonus, 30);
+}
+function near(bonus, kind, offset = 3.3, lane = bonus.players[0].lane) {
+  bonus.obstacles.push({ kind, lane, x: bonus.players[0].x + offset });
+}
+
+test('only the second and fifth completed campaign stages route to bonuses', () => {
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => nextBonusAfterStage(i)),
+    [null, 'car', null, null, 'hoverbike', null, null, null]);
+  assert.equal(nextBonusAfterStage(-1), null);
+});
+
+test('car countdown starts after the intro and stops after the tally', () => {
+  const bonus = createBonus('car', fighters);
+  frames(bonus, bonus.timer - 1, press('special'));
+  assert.deepEqual([bonus.phase, bonus.remaining, bonus.hp], ['intro', 1800, 120]);
+  updateBonus(bonus);
+  frames(bonus, 1800);
+  assert.equal(bonus.phase, 'result');
+  frames(bonus, bonus.timer + 5, press('attack'));
+  assert.deepEqual([bonus.phase, bonus.hp, bonus.points], ['done', 120, 0]);
+});
+
+test('car hits create sparks and progressively detach parts through all five states', () => {
+  const bonus = start('car');
+  const progress = new Set([bonus.damage]);
+  updateBonus(bonus, press('attack'));
+  assert.equal(bonus.hp, 112);
+  assert.ok(bonus.freeze > 0 && bonus.shake > 0);
+  assert.ok(bonus.particles.some(p => p.kind === 'spark'));
+  assert.ok(bonus.particles.some(p => p.label === '+80'));
+  frames(bonus, 30);
+  for (let i = 0; i < 14; i++) {
+    hitCar(bonus, 'attack');
+    progress.add(bonus.damage);
+  }
+  assert.deepEqual([...progress], [0, 1, 2, 3, 4]);
+  const parts = bonus.particles.filter(p => p.kind === 'debris');
+  assert.ok(parts.length >= 5);
+  assert.ok(parts.some(p => p.z > 0 && p.x !== 160));
+  assert.deepEqual(bonus.tally.map(([name]) => name), ['TIME BONUS', 'PERFECT BONUS']);
+  assert.equal(bonus.outcome, 'TOTAL WRECK!');
+  assert.equal(bonus.points, 1200 + bonus.tally[0][1] + 3000);
+});
+
+test('air attack and special do more damage; an out-of-range swing cannot score', () => {
+  const bonus = start('car');
+  hitCar(bonus, 'jump', 'attack');
+  assert.equal(bonus.hp, 107);
+  hitCar(bonus, 'special');
+  assert.equal(bonus.hp, 85);
+  bonus.players[0].x = 45;
+  hitCar(bonus, 'attack');
+  assert.equal(bonus.hp, 85);
+});
+
+test('car timeout pays for damage rather than time or perfection', () => {
+  const bonus = start('car', fighters);
+  hitCar(bonus, 'attack');
+  assert.equal(bonus.hp, 104);
+  frames(bonus, bonus.remaining);
+  assert.equal(bonus.outcome, 'TIME UP');
+  assert.deepEqual(bonus.tally, [['DAMAGE BONUS', 320]]);
+  assert.equal(bonus.points, 480);
+  assert.deepEqual(fighters.map(({ hp, lives }) => [hp, lives]), [[70, 2], [90, 3]]);
+});
+
+test('hoverbikes can switch lanes independently and steer along the road', () => {
+  const bonus = start('hoverbike', fighters);
+  updateBonus(bonus, p => p.id === 'one' ? press('down')() : press('up')());
+  frames(bonus, 12, () => ({ held: key => key === 'right', tap: () => false }));
+  assert.deepEqual(bonus.players.map(p => p.lane), [2, 0]);
+  assert.ok(bonus.players[0].y > bonus.players[1].y);
+  assert.ok(bonus.players.every(p => p.x > 69));
+});
+
+test('a timed jump clears a low barrier but cannot clear a tall one', () => {
+  const bonus = start('hoverbike');
+  updateBonus(bonus, press('jump'));
+  frames(bonus, 5);
+  assert.ok(bonus.players[0].z > 13);
+  near(bonus, 'low');
+  updateBonus(bonus);
+  assert.equal(bonus.players[0].shields, 3);
+  near(bonus, 'tall');
+  updateBonus(bonus);
+  assert.equal(bonus.players[0].shields, 2);
+});
+
+test('obstacle hits spend a shield and grant temporary i-frames', () => {
+  const bonus = start('hoverbike');
+  const p = bonus.players[0];
+  near(bonus, 'low');
+  updateBonus(bonus);
+  assert.equal(p.shields, 2);
+  assert.ok(p.iframes > 0);
+  near(bonus, 'tall');
+  updateBonus(bonus);
+  assert.equal(p.shields, 2);
+  while (p.iframes) updateBonus(bonus);
+  near(bonus, 'tall');
+  updateBonus(bonus);
+  assert.equal(p.shields, 1);
+});
+
+test('attacking knocks out a rival and rings score once in co-op', () => {
+  const bonus = start('hoverbike', fighters);
+  const [one, two] = bonus.players;
+  near(bonus, 'rival', 36);
+  updateBonus(bonus, press('attack'));
+  assert.equal(bonus.points, 500);
+  assert.equal(one.shields, 3);
+  assert.ok(!bonus.obstacles.some(o => o.kind === 'rival'));
+  two.y = one.y;
+  two.lane = one.lane;
+  near(bonus, 'ring');
+  frames(bonus, 4);
+  assert.equal(bonus.points, 750);
+});
+
+test('boost avoids a hazard; zero durability ends the run without losing points', () => {
+  const bonus = start('hoverbike');
+  const p = bonus.players[0];
+  near(bonus, 'tall');
+  updateBonus(bonus, press('dodge'));
+  assert.equal(p.shields, 3);
+  assert.ok(p.boost > 0);
+  bonus.points = 500;
+  p.shields = 1;
+  frames(bonus, p.boost);
+  near(bonus, 'tall');
+  updateBonus(bonus);
+  assert.deepEqual([bonus.phase, bonus.outcome, bonus.points], ['result', 'BIKE DISABLED', 500]);
+  assert.equal(fighters[0].lives, 2);
+});
+
+test('the finish line awards a course and surviving shield bonus', () => {
+  const bonus = start('hoverbike', fighters);
+  const [one, two] = bonus.players;
+  one.shields = 0;
+  bonus.distance = 3599;
+  updateBonus(bonus);
+  assert.equal(bonus.distance, 3600);
+  assert.equal(bonus.outcome, 'COURSE CLEAR!');
+  assert.deepEqual(bonus.tally, [['FINISH BONUS', 3000], ['SHIELD BONUS', two.shields * 300]]);
+  assert.equal(bonus.points, 3900);
+});
+
+test('empty teams and missing sprite assets do not break the bonus interlude', () => {
+  const bonus = start('hoverbike', []);
+  updateBonus(bonus);
+  assert.equal(bonus.outcome, 'BIKE DISABLED');
+  const ctx = new Proxy({}, { get: () => () => {} });
+  drawBonus(ctx, bonus);
+  drawBonus(ctx, start('car'));
+});

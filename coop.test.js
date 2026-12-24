@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createBonus, updateBonus } from './src/bonus.js';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
@@ -320,6 +321,16 @@ test('a world survives the trip to a guest', () => {
   assert.equal(copy.lock.zone.waves.length, 2);
   assert.equal(copy.enemies[0].kind, 'boss');
   assert.equal(copy.enemies[0].target, undefined);
+});
+
+test('guests receive the bonus round and its independent player state', () => {
+  const world = team();
+  const bonus = world.bonus = createBonus('hoverbike', world.heroes);
+  for (let i = 0; i < 150; i++) updateBonus(bonus);
+  const copy = coop.unpackWorld(JSON.parse(JSON.stringify(coop.packWorld(world))));
+  assert.deepEqual(copy.bonus, bonus);
+  assert.notEqual(copy.bonus.players[0], copy.heroes[0]);
+  assert.equal(copy.bonus.players[0].id, copy.heroes[0].id);
 });
 
 test('guests receive what the newest visuals draw from', () => {

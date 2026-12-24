@@ -47,7 +47,7 @@ button:active { transform: translateY(1px); box-shadow: inset 1px 1px 0 #5a3a5c,
 button b { color: #f6c475; }
 .touch { display: none; }
 @media (any-pointer: coarse) {
-  .arcade:is([data-mode="play"], [data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .touch {
+  .arcade:is([data-mode="play"], [data-mode="bonus"], [data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .touch {
     display: flex;
     position: absolute;
     left: max(8px, env(safe-area-inset-left));
@@ -153,7 +153,8 @@ button b { color: #f6c475; }
 [hidden] { display: none !important; }
 .coop-open { display: none; position: absolute; right: 2%; bottom: 3%; }
 .arcade[data-mode="title"] .coop-open { display: block; }
-.arcade[data-coop]:not([data-coop=""]):is([data-mode="play"], [data-mode="pause"], [data-mode="clear"]) .toggles {
+.arcade[data-bonus] .toggles { top: calc(18% + 3px); }
+.arcade[data-coop]:not([data-coop=""], [data-bonus]):is([data-mode="play"], [data-mode="pause"], [data-mode="clear"]) .toggles {
   top: auto;
   right: auto;
   bottom: max(2px, env(safe-area-inset-bottom));

@@ -1,40 +1,67 @@
+import { heroes } from './entities.js';
+
 const spriteRoot = new URL('../assets/sprites/', import.meta.url);
 const sheets = new Map();
 
-const heroPoses = file => ({
-  file, idle: 'idle', run1: 'walk', jab: 'jab', cross: 'cross', finish: 'finish', air: 'walk', dive: 'dive',
-  grab: 'grab', throw: 'throw', special: 'special', land: 'idle', wind: 'idle',
-});
+const sheetNames = { boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex' };
+// Game ticks per walk frame.
+const stride = { rivet: 5, nika: 4, goran: 6, brawler: 6, dasher: 5, blocker: 7, jumper: 6, heavy: 8, boss1: 4, boss2: 6, boss3: 4 };
+const swings = ['jab', 'cross', 'finish', 'special'];
 
-const poses = {
-  rivet: heroPoses('rivet'),
-  nika: heroPoses('nika'),
-  goran: heroPoses('goran'),
-  brawler: {
-    file: 'brawler', idle: 'idle', run1: 'walk', wind: 'idle', jab: 'attack', cross: 'attack',
-  },
-  dasher: {
-    file: 'dasher', idle: 'idle', run1: 'dash', wind: 'windup', cross: 'dash',
-  },
-  blocker: {
-    file: 'blocker', idle: 'guard', run1: 'walk', wind: 'guard', jab: 'bash', cross: 'bash',
-  },
-  jumper: {
-    file: 'jumper', idle: 'idle', run1: 'leap', wind: 'idle', air: 'leap', dive: 'dive',
-  },
-  heavy: {
-    file: 'heavy', idle: 'idle', run1: 'walk', wind: 'slam', heavy: 'slam',
-  },
-  boss1: {
-    file: 'boss_dock_king', idle: 'idle', run1: 'charge', wind: 'idle', cross: 'charge', air: 'slam', dive: 'slam',
-  },
-  boss2: {
-    file: 'boss_iron_warden', idle: 'idle', run1: 'charge', wind: 'idle', cross: 'charge', air: 'charge', dive: 'slam',
-  },
-  boss3: {
-    file: 'boss_queen_vex', idle: 'idle', run1: 'dash', wind: 'idle', cross: 'dash', air: 'dive', dive: 'dive',
-  },
-};
+// Swing sheets hold windup, mid-swing, impact and follow-through.
+function swingFrame(move, tick) {
+  if (move.frames) return tick > move.frames.at(-1) + 2 ? 3 : Math.floor((tick + 1) % 8 * 3 / 8);
+  if (tick < move.frame / 2) return 0;
+  if (tick < move.frame && !move.drift) return 1;
+  const tail = (move.duration - move.frame) / 2;
+  if (move.drift) return tick < move.frame + tail ? 2 - Math.floor(Math.abs(tick - move.frame) / 4) % 2 : 3;
+  return tick < move.frame + tail ? 2 : 3;
+}
+
+function heroFrame(entity, tick) {
+  const { pose } = entity;
+  const move = entity.attack?.move.pose === pose ? entity.attack.move : null;
+  if (swings.includes(pose)) {
+    // Menu previews have no attack state, so they play the swing on the clock.
+    if (move) return [pose, swingFrame(move, entity.attack.tick)];
+    return [pose, entity.hero ? 3 : Math.floor(tick / 6) % 4];
+  }
+  if (pose === 'throw') return [pose, move && entity.attack.tick < move.frame ? 0 : 1];
+  if (pose === 'air') return ['walk', 2];
+  if (pose === 'dive' || pose === 'grab') return [pose, 0];
+  return ['idle', pose === 'breath' || pose === 'land' ? 1 : 0];
+}
+
+// Strike timers count down; brawlers punch twice in one strike.
+function strikeFrame(kind, timer) {
+  if (kind !== 'brawler') return timer >= 13 ? 1 : timer >= 6 ? 2 : 3;
+  if (timer >= 12) return timer >= 22 ? 0 : timer >= 20 ? 1 : timer >= 14 ? 2 : 3;
+  return timer >= 10 ? 0 : timer >= 8 ? 1 : timer >= 3 ? 2 : 3;
+}
+
+function enemyFrame(entity) {
+  const { kind, mode, timer, pose } = entity;
+  const hops = kind === 'jumper';
+  if (mode === 'wind') return hops ? ['walk', 0] : ['attack', 0];
+  if (mode === 'strike') return ['attack', strikeFrame(kind, timer)];
+  if (mode === 'rush') return ['attack', timer > 22 ? 1 : 2];
+  if (mode === 'leap') return ['air', pose === 'dive' ? 2 : entity.vz > 3 ? 0 : 1];
+  return ['idle', pose === 'breath' ? 1 : 0];
+}
+
+export function frameFor(entity, tick) {
+  const { pose, mode } = entity;
+  // The first part of a recovery finishes the swing before the hurt pose shows.
+  if (mode === 'recover' && pose === 'hurt' && !entity.stun && !entity.held && entity.timer > 18) {
+    return entity.kind === 'jumper' ? ['walk', 3] : ['attack', 3];
+  }
+  if (pose === 'hurt' || pose === 'down') return [pose, 0];
+  if (pose === 'run1' || pose === 'run2') {
+    const length = entity.sprite === 'jumper' ? 4 : 6;
+    return ['walk', Math.floor(tick / stride[entity.sprite]) % length];
+  }
+  return entity.sprite in heroes ? heroFrame(entity, tick) : enemyFrame(entity);
+}
 
 export const spritesReady = (async () => {
   const response = await fetch(new URL('manifest.json', spriteRoot));
@@ -56,11 +83,10 @@ export function drawPortrait(ctx, name, x, y) {
 
 export function drawActor(ctx, entity, x, y, tick) {
   if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss) return;
-  const map = poses[entity.sprite];
-  const { image, frames } = sheets.get(map.file);
-  const pose = entity.pose;
-  const frame = pose === 'hurt' || pose === 'down' ? pose : map[pose] ?? map.idle;
-  const [sx, sy, w, h, anchor] = frames[frame];
+  const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
+  const { pose } = entity;
+  const [anim, index] = frameFor(entity, tick);
+  const [sx, sy, w, h, anchor] = frames[anim][index];
   const draw = (dx, dy) => ctx.drawImage(image, sx, sy, w, h, dx - anchor, dy - h + 1, w, h);
   ctx.save();
   ctx.imageSmoothingEnabled = false;

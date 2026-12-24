@@ -323,3 +323,52 @@ test('each hero sheet has every move frame and a portrait', () => {
     assert.ok(manifest.portraits[kind] && manifest.portraits[kind + '_hud']);
   }
 });
+
+globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
+const { frameFor } = await import('./src/actors.js');
+
+test('every frame the game can ask for exists in its sheet', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  const check = (name, entity, tick = 0) => {
+    const [anim, index] = frameFor(entity, tick);
+    assert.ok(manifest[name][anim]?.[index], `${name} ${entity.pose} ${entity.mode ?? ''} -> ${anim}[${index}]`);
+  };
+  for (const kind of roster) {
+    for (const move of [...heroes[kind].combo, heroes[kind].air, heroes[kind].throw, heroes[kind].special]) {
+      for (let tick = 0; tick <= move.duration; tick++) {
+        check(kind, { hero: true, sprite: kind, pose: move.pose, attack: { move, tick } });
+      }
+    }
+    for (let tick = 0; tick < 48; tick++) {
+      for (const pose of ['idle', 'breath', 'run1', 'run2', 'air', 'land', 'grab', 'hurt', 'down', 'jab', 'special']) {
+        check(kind, { sprite: kind, pose }, tick);
+      }
+    }
+  }
+  const sheets = { boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex' };
+  const enemies = [['brawler'], ['dasher'], ['blocker'], ['jumper'], ['heavy'], ['boss', 0], ['boss', 1], ['boss', 2]];
+  for (const [kind, stage] of enemies) {
+    const enemy = makeEnemy(kind, 0, 0, stage ?? 0, 1);
+    const name = sheets[enemy.sprite] ?? enemy.sprite;
+    const modes = kind === 'boss' ? ['wind', 'rush', 'leap'] : ['wind', { dasher: 'rush', jumper: 'leap' }[kind] ?? 'strike'];
+    for (let timer = 0; timer < 48; timer++) {
+      for (const mode of ['approach', 'recover', ...modes]) {
+        for (const pose of ['idle', 'run1', 'hurt', 'down', 'wind', 'air', 'dive']) {
+          check(name, { ...enemy, mode, pose, timer }, timer);
+        }
+      }
+    }
+  }
+});
+
+test('walk cycles step through every frame and swings land on the impact frame', () => {
+  for (const kind of roster) {
+    const walk = new Set();
+    for (let tick = 0; tick < 48; tick++) walk.add(frameFor({ sprite: kind, pose: 'run1' }, tick)[1]);
+    assert.equal(walk.size, 6, kind);
+    for (const move of heroes[kind].combo) {
+      const at = tick => frameFor({ hero: true, sprite: kind, pose: move.pose, attack: { move, tick } }, 0)[1];
+      assert.deepEqual([at(0), at(move.frame - 1), at(move.frame), at(move.duration - 1)], [0, 1, 2, 3], kind);
+    }
+  }
+});

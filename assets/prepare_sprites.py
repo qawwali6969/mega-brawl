@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from statistics import median
 
@@ -7,40 +8,30 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parent
 HEROES = {"rivet": 58, "nika": 56, "goran": 66}
-HERO_POSES = ("idle", "walk", "jab", "cross", "finish", "dive", "grab", "throw", "special", "hurt")
-
-SHEETS = {
-    "brawler": (56, (("idle walk attack hurt", (0, 360, 710, 1190, 1536)),)),
-    "dasher": (56, (("idle windup dash hurt", (0, 315, 735, 1235, 1536)),)),
-    "blocker": (56, (("guard walk bash hurt", (0, 360, 720, 1170, 1536)),)),
-    "jumper": (56, (("idle leap dive hurt", (0, 385, 695, 1170, 1536)),)),
-    "heavy": (64, (("idle walk slam hurt", (0, 385, 765, 1170, 1536)),)),
-    "boss_dock_king": (72, (("idle charge slam hurt", (0, 315, 790, (
-        (1210, 0), (1210, 530), (1110, 660), (1110, 1024)
-    ), 1536)),)),
-    "boss_iron_warden": (72, (("idle charge slam hurt", (0, 333, (
-        (787, 0), (787, 490), (772, 600), (762, 1024)
-    ), 1185, 1536)),)),
-    "boss_queen_vex": (72, (("idle dash dive hurt", (0, 335, (
-        (775, 0), (775, 418), (830, 460), (830, 1024)
-    ), (
-        (1236, 0), (1236, 424), (1165, 530), (1165, 1024)
-    ), 1536)),)),
+ENEMIES = {
+    "brawler": 56, "dasher": 56, "blocker": 56, "jumper": 56, "heavy": 64,
+    "boss_dock_king": 72, "boss_iron_warden": 72, "boss_queen_vex": 72,
 }
 
-AIR_ANCHORS = {
-    ("rivet", "dive"): .5,
-    ("nika", "dive"): .45,
-    ("nika", "special"): .36,
-    ("goran", "dive"): .5,
-    ("dasher", "dash"): .48,
-    ("jumper", "leap"): .53,
-    ("jumper", "dive"): .43,
-    ("boss_dock_king", "slam"): .51,
-    ("boss_iron_warden", "charge"): .55,
-    ("boss_queen_vex", "dash"): .46,
-    ("boss_queen_vex", "dive"): .51,
+# Raw files are raw/<name>_<sheet>.png, one row of figures each. Except for `misc`,
+# the first figure is a neutral stance that sets the sheet's scale and is not packed.
+MOVE = ("jab", "cross", "finish", "special")
+HERO_MISC = (("idle", 2), ("dive", 1), ("grab", 1), ("throw", 2), ("hurt", 1))
+ENEMY_MISC = (("idle", 2), ("hurt", 1))
+ENEMY_SHEETS = {
+    "brawler": {"walk": 6, "attack": 4},
+    "dasher": {"walk": 6, "attack": 4},
+    "blocker": {"walk": 6, "attack": 4},
+    "heavy": {"walk": 6, "attack": 4},
+    "jumper": {"walk": 4, "air": 3},
+    "boss_dock_king": {"walk": 6, "attack": 4, "air": 3},
+    "boss_iron_warden": {"walk": 6, "attack": 4, "air": 3},
+    "boss_queen_vex": {"walk": 6, "attack": 4, "air": 3},
 }
+AIRBORNE = ("dive", "air")
+# Characters whose two raw idle poses are different stances: keep one and breathe from it.
+STANCE = {"goran": 0, "boss_dock_king": 1, "boss_iron_warden": 1, "boss_queen_vex": 1}
+COLORS = 64
 
 
 # Left, top and width of each HUD face crop, as fractions of the bust.
@@ -86,16 +77,6 @@ def key_background(source, name):
     return Image.frombytes("RGBA", image.size, bytes(rgba))
 
 
-def slanted_crop(image, left, right):
-    def points(edge):
-        return ((edge, 0), (edge, image.height)) if isinstance(edge, int) else edge
-
-    polygon = (*points(left), *reversed(points(right)))
-    mask = Image.new("1", image.size)
-    ImageDraw.Draw(mask).polygon(polygon, fill=1)
-    return Image.composite(image, Image.new("RGBA", image.size), mask)
-
-
 def blobs(image):
     """Connected opaque regions as (pixel indexes, bbox)."""
     width, height = image.size
@@ -117,10 +98,10 @@ def blobs(image):
         yield pixels, (min(xs), pixels[0] // width, max(xs)+1, max(pixels) // width + 1)
 
 
-def figures(image, count):
+def figures(image, count, rows=1):
     """Split a sheet into its `count` largest figures, in reading order.
 
-    Loose details (hair tips, motion lines) join the nearest figure.
+    Loose details (hair tips, shields, flames) join the nearest figure.
     """
     found = sorted(blobs(image), key=lambda blob: len(blob[0]), reverse=True)
     if len(found) < count:
@@ -130,7 +111,7 @@ def figures(image, count):
         left, top, right, bottom = blob[1]
         return (left+right) / 2, (top+bottom) / 2
 
-    main = sorted(found[:count], key=lambda blob: (center(blob)[1] > image.height/2 and count > 3, center(blob)[0]))
+    main = sorted(found[:count], key=lambda blob: (rows > 1 and center(blob)[1] > image.height/2, center(blob)[0]))
     masks = [bytearray(image.width * image.height) for _ in main]
     for mask, (pixels, _) in zip(masks, main):
         for i in pixels:
@@ -149,70 +130,140 @@ def figures(image, count):
 
     for mask in masks:
         part = Image.composite(image, Image.new("RGBA", image.size), Image.frombytes("L", image.size, bytes(mask)))
-        yield part.crop(part.getbbox())
+        yield part.crop(part.getbbox()), part.getbbox()[3]
 
 
-def slices(name, image, layout):
-    if name in HEROES:
-        yield from zip(HERO_POSES, figures(image, len(HERO_POSES)))
-    else:
-        (labels, edges), = layout
-        for pose, left, right in zip(labels.split(), edges, edges[1:]):
-            yield pose, slanted_crop(image, left, right)
-
-
-def alpha_frame(image):
-    alpha = image.getchannel("A").point(lambda a: 255 if a >= 200 else 0)
+def alpha_frame(image, cutoff=200):
+    alpha = image.getchannel("A").point(lambda a: 255 if a >= cutoff else 0)
     crisp = image.copy()
     crisp.putalpha(alpha)
     return Image.composite(crisp, Image.new("RGBA", image.size), alpha)
 
 
-def foot_anchor(name, pose, image):
-    air = AIR_ANCHORS.get((name, pose))
-    if air is not None:
-        anchor = round(image.width * air)
-    elif pose == "hurt":
-        anchor = image.width // 2
-    else:
-        sole = image.getchannel("A").crop((0, image.height - max(3, image.height // 9), image.width, image.height))
-        left, _, right, _ = sole.getbbox()
-        anchor = (left + right) // 2
-    return min(38, max(image.width-38, anchor)) if name.startswith("boss_") else anchor
-
-
-def build_sheet(name, height, layout):
-    with Image.open(ROOT / "raw" / f"{name}.png") as source:
+def load_sheet(name, sheet, count):
+    with Image.open(ROOT / "raw" / f"{name}_{sheet}.png") as source:
         image = key_background(source, name)
-    poses = {}
-    for pose, part in slices(name, image, layout):
-        bounds = part.getbbox()
-        if not bounds:
-            raise ValueError(f"No foreground in {name}/{pose}")
-        poses[pose] = part.crop(bounds)
+    return list(figures(image, count))
 
-    scale = height / next(iter(poses.values())).height
-    frames = {}
-    for pose, part in poses.items():
-        part = part.resize((round(part.width*scale), round(part.height*scale)), Image.Resampling.NEAREST)
-        part = alpha_frame(part)
-        part = part.crop(part.getbbox())
-        frames[pose] = (part, foot_anchor(name, pose, part))
+
+def area(art):
+    return sum(art.getchannel("A").histogram()[200:])
+
+
+def shrink(art, scale):
+    size = (max(1, round(art.width*scale)), max(1, round(art.height*scale)))
+    part = alpha_frame(art.resize(size, Image.Resampling.BOX), 128)
+    return part.crop(part.getbbox())
+
+
+def center_x(art, top, bottom):
+    """Mean column of the opaque pixels between two fractions of the height."""
+    band = art.getchannel("A").crop((0, round(art.height*top), art.width, round(art.height*bottom)))
+    columns = [i % art.width for i, a in enumerate(band.tobytes()) if a]
+    return sum(columns) / len(columns)
+
+
+def sole_x(art):
+    sole = art.getchannel("A").crop((0, art.height - max(3, art.height // 9), art.width, art.height))
+    left, _, right, _ = sole.getbbox()
+    return (left + right) // 2
+
+
+def anchors(anim, parts):
+    if anim == "walk":
+        # Hold the head still; the feet change too much from step to step to anchor on.
+        heads = [center_x(art, 0, .22) for art in parts]
+        offset = median(head - sole_x(art) for head, art in zip(heads, parts))
+        return [round(head - offset) for head in heads]
+    if anim in AIRBORNE:
+        return [round(center_x(art, 0, 1)) for art in parts]
+    if anim == "hurt":
+        return [art.width // 2 for art in parts]
+    return [sole_x(art) for art in parts]
+
+
+def settle(art):
+    """A breathing frame: the upper body sinks one pixel while the feet stay planted."""
+    sunk = art.copy()
+    sunk.paste(art.crop((0, 0, art.width, round(art.height * .55))), (0, 1))
+    sunk.paste((0, 0, 0, 0), (0, 0, art.width, 1))
+    return sunk
+
+
+def animations(name, height):
+    """Scaled art for every animation, as {name: [(art, lift), ...]}."""
+    hero = name in HEROES
+    counts = {"walk": 6, **dict.fromkeys(MOVE, 4)} if hero else ENEMY_SHEETS[name]
+    sheets = {sheet: load_sheet(name, sheet, count+1) for sheet, count in counts.items()}
+    anims = {}
+    for sheet, ((ref, floor), *parts) in sheets.items():
+        scale = height / ref.height
+        frames = []
+        for art, bottom in parts:
+            lift = (floor - bottom) / ref.height
+            # Ignore the generator's baseline jitter; keep real hops and rising moves.
+            lift = round(lift * height) if lift > .06 and sheet not in AIRBORNE else 0
+            frames.append((shrink(art, scale), lift))
+        anims[sheet] = frames
+
+    # `misc` has no reference stance, so match the opaque area of the walk sheet's.
+    ref = sheets["walk"][0][0]
+    layout = HERO_MISC if hero else ENEMY_MISC
+    misc = load_sheet(name, "misc", sum(count for _, count in layout))
+    scale = height / ref.height * (area(ref) / area(misc[0][0])) ** .5
+    parts = iter(misc)
+    for anim, count in layout:
+        anims[anim] = [(shrink(next(parts)[0], scale), 0) for _ in range(count)]
+    if name in STANCE:
+        stance = anims["idle"][STANCE[name]][0]
+        anims["idle"] = [(stance, 0), (settle(stance), 0)]
+    return anims
+
+
+def palette(arts):
+    """One shared palette per character, so colors do not shimmer between frames."""
+    raw = b"".join(art.tobytes() for art in arts)
+    pixels = b"".join(raw[i:i+3] for i in range(0, len(raw), 4) if raw[i+3])
+    swatch = Image.frombytes("RGB", (len(pixels) // 3, 1), pixels)
+    return swatch.quantize(COLORS, method=Image.Quantize.MEDIANCUT, kmeans=4)
+
+
+def quantize(art, colors):
+    flat = art.convert("RGB").quantize(palette=colors, dither=Image.Dither.NONE).convert("RGBA")
+    flat.putalpha(art.getchannel("A"))
+    return alpha_frame(flat)
+
+
+def build_sheet(name, height):
+    anims = animations(name, height)
+    colors = palette([art for frames in anims.values() for art, _ in frames])
+    anims = {anim: [(quantize(art, colors), lift) for art, lift in frames] for anim, frames in anims.items()}
     # The supplied sheets have hit reactions but no lying frames. Bake that pose from the reaction.
-    down = frames["hurt"][0].transpose(Image.Transpose.ROTATE_90)
-    frames["down"] = (down, down.width // 2)
+    anims["down"] = [(anims["hurt"][0][0].transpose(Image.Transpose.ROTATE_90), 0)]
 
-    left = max(anchor for art, anchor in frames.values())
-    right = max(art.width-anchor for art, anchor in frames.values())
-    cell_h = max(art.height for art, _ in frames.values()) + 2
+    packed = []
+    for anim, frames in anims.items():
+        arts = [art for art, _ in frames]
+        xs = [art.width // 2 for art in arts] if anim == "down" else anchors(anim, arts)
+        for (art, lift), anchor in zip(frames, xs):
+            if lift:
+                raised = Image.new("RGBA", (art.width, art.height + lift))
+                raised.paste(art)
+                art = raised
+            packed.append((anim, art, anchor))
+
+    left = max(anchor for _, _, anchor in packed)
+    right = max(art.width-anchor for _, art, anchor in packed)
+    cell_h = max(art.height for _, art, _ in packed) + 2
     cell_w = left + right + 4
-    strip = Image.new("RGBA", (cell_w * len(frames), cell_h))
+    columns = 8
+    strip = Image.new("RGBA", (cell_w * columns, cell_h * -(-len(packed) // columns)))
     metadata = {}
-    for i, (pose, (art, anchor)) in enumerate(frames.items()):
-        x = i * cell_w + left + 2 - anchor
-        y = cell_h - 1 - art.height
+    for i, (anim, art, anchor) in enumerate(packed):
+        x = i % columns * cell_w + left + 2 - anchor
+        y = i // columns * cell_h + cell_h - 1 - art.height
         strip.paste(art, (x, y))
-        metadata[pose] = [x, y, art.width, art.height, anchor]
+        metadata.setdefault(anim, []).append([x, y, art.width, art.height, anchor])
     strip.save(ROOT / "sprites" / f"{name}.png", optimize=True)
     return metadata
 
@@ -224,6 +275,7 @@ def build_portraits(size=64, hud=20):
     strip = Image.new("RGBA", (size * len(HEROES), size + hud))
     metadata = {}
     for i, (name, bust) in enumerate(zip(HEROES, figures(image, len(HEROES)))):
+        bust = bust[0]
         side = max(bust.size)
         card = Image.new("RGBA", (side, side))
         card.paste(bust, ((side-bust.width) // 2, side-bust.height))
@@ -243,17 +295,18 @@ def main():
     (ROOT / "sprites").mkdir(parents=True, exist_ok=True)
     path = ROOT / "sprites" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    builds = {name: (height, None) for name, height in HEROES.items()} | SHEETS
-    for name, (height, layout) in builds.items():
-        if (ROOT / "raw" / f"{name}.png").exists():
-            manifest[name] = build_sheet(name, height, layout)
+    for name, height in (HEROES | ENEMIES).items():
+        if any((ROOT / "raw").glob(f"{name}_*.png")):
+            manifest[name] = build_sheet(name, height)
         elif name in manifest:
             print(f"Keeping existing {name}: no raw art")
         else:
             raise FileNotFoundError(f"No raw art for {name}")
     if (ROOT / "raw" / "portraits.png").exists():
         manifest["portraits"] = build_portraits()
-    (ROOT / "sprites" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (ROOT / "sprites" / "manifest.json").write_text(
+        re.sub(r"\[[\d\s,]+\]", lambda m: "[" + ", ".join(re.findall(r"\d+", m[0])) + "]",
+               json.dumps(manifest, indent=2)) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

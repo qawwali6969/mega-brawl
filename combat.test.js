@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { SHOCK_TICKS, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } = await import('./src/entities.js');
+const { SHOCK_TICKS, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
 const { stages, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
 
 const nobody = () => false;
@@ -143,6 +143,146 @@ test('healing pickup includes both lane edges but not farther away or airborne',
   food.y = 184;
   hero.z = 11;
   assert.equal(canCollectFood(hero, food), false);
+});
+
+test('loot respects pickup age, proximity, hero state, and weapon refill rules', () => {
+  const hero = makeHero(100, 184);
+  const drop = { x: 113, y: 170, age: 13 };
+  const collect = sprite => canCollectDrop(hero, { ...drop, sprite });
+  for (const food of ['pizza', 'chicken']) {
+    hero.hp = hero.maxHP;
+    assert.equal(collect(food), false);
+    hero.hp--;
+    assert.equal(collect(food), true);
+  }
+  hero.hp = hero.maxHP;
+  assert.equal(collect('toString'), false);
+  assert.equal(collect('coin'), true);
+  assert.equal(collect('gold'), true);
+  assert.deepEqual(scoreBonuses, { coin: 250, gold: 500 });
+  for (const [kind, move] of Object.entries(weapons)) {
+    hero.weapon = null;
+    assert.equal(collect(kind), true);
+    hero.weapon = { kind, uses: move.uses, maxUses: move.uses };
+    assert.equal(collect(kind), false);
+    hero.weapon.uses--;
+    assert.equal(collect(kind), true);
+    assert.equal(collect(kind === 'pipe' ? 'bat' : 'pipe'), false);
+  }
+  hero.weapon = null;
+  for (const [target, key, invalid] of [
+    [hero, 'z', 11], [hero, 'down', 1], [hero, 'hp', 0],
+    [drop, 'age', 12], [drop, 'x', 114], [drop, 'y', 169],
+  ]) {
+    const valid = target[key];
+    target[key] = invalid;
+    assert.equal(collect('pipe'), false, key);
+    assert.equal(collect('coin'), false, key);
+    target[key] = valid;
+  }
+});
+
+test('pipe and bat use distinct hitboxes and spend one use per connecting swing', () => {
+  for (const [kind, expectedDamage, reach, depth, height] of [
+    ['pipe', 20, 40, 12, 15], ['bat', 26, 36, 15, 16],
+  ]) {
+    const move = weapons[kind];
+    const hit = Array.from({ length: 3 }, () => {
+      const enemy = makeEnemy('heavy', 100 + reach, 184 + depth, 0, -1);
+      enemy.z = height;
+      return enemy;
+    });
+    const miss = ['x', 'y', 'z'].map((axis, i) => ({ ...hit[i], [axis]: hit[i][axis] + 1 }));
+    const world = arena([...hit, ...miss]);
+    const labels = [], broken = [];
+    world.particle = (_sprite, _x, _y, _z, label) => labels.push(label);
+    world.breakProp = prop => broken.push(prop);
+    const attack = new Map([[0, 'attack']]);
+    const prop = { x: 126, y: 184, z: 0, sprite: 'crate' };
+    world.props.push(prop);
+    world.hero.weapon = { kind, uses: move.uses, maxUses: move.uses };
+    heroFrames(world, move.frame - 1, attack);
+    assert.equal(world.hero.attack.move, move);
+    assert.equal(world.hero.pose, move.pose);
+    assert.equal(world.hero.weapon.uses, move.uses);
+    assert.equal(hit[0].hp, 66);
+    heroFrames(world, 1);
+    assert.ok(hit.every(enemy => enemy.hp === 66 - expectedDamage));
+    assert.ok(miss.every(enemy => enemy.hp === 66));
+    assert.equal(Boolean(hit[0].down), kind === 'bat');
+    assert.deepEqual(broken, [prop]);
+    assert.equal(world.hero.weapon.uses, move.uses - 1);
+    heroFrames(world, move.duration - move.frame);
+    assert.equal(world.hero.attack, null);
+    world.enemies = [];
+    heroFrames(world, move.duration, attack);
+    assert.equal(world.hero.weapon.uses, move.uses - 1);
+    for (let i = move.uses - 1; i > 0; i--) {
+      world.props.push({ ...prop, broken: false });
+      heroFrames(world, move.duration, attack);
+      assert.equal(world.hero.weapon?.uses ?? 0, i - 1);
+    }
+    assert.equal(world.hero.weapon, null);
+    assert.deepEqual(labels, ['BROKE!']);
+
+    const blocker = makeEnemy('blocker', 125, 184, 0, -1);
+    const guarded = arena([blocker]);
+    guarded.hero.weapon = { kind, uses: move.uses, maxUses: move.uses };
+    heroFrames(guarded, move.duration, attack);
+    assert.equal(blocker.hp, kind === 'bat' ? 42 - expectedDamage : 42);
+    assert.equal(guarded.hero.weapon.uses, move.uses - 1);
+  }
+});
+
+test('thrown knives spend a use on release and hit foes or props, never the hero', () => {
+  const world = arena();
+  const move = weapons.knife;
+  const attack = new Map([[0, 'attack']]);
+  const broken = [];
+  world.breakProp = prop => broken.push(prop);
+  world.hero.weapon = { kind: 'knife', uses: 3, maxUses: 3 };
+  heroFrames(world, move.frame - 1, attack);
+  assert.equal(world.projectiles.length, 0);
+  assert.equal(world.hero.weapon.uses, 3);
+  heroFrames(world, 1);
+  const [knife] = world.projectiles;
+  assert.deepEqual(knife, {
+    owner: 'hero', sprite: 'knife', move, x: 114, y: 184, z: 22,
+    vx: 5.8, vy: 0, facing: 1, ttl: 55,
+  });
+  assert.equal(world.hero.weapon.uses, 2);
+  const edgeX = knife.x + knife.vx + 9.75;
+  const enemy = makeEnemy('heavy', edgeX, 192, 0, -1);
+  const misses = [
+    makeEnemy('heavy', edgeX + 1, 192, 0, -1),
+    makeEnemy('heavy', edgeX, 193, 0, -1),
+    { ...enemy, z: 26 },
+  ];
+  world.enemies = [...misses, enemy];
+  world.hero.x = edgeX;
+  assert.equal(updateProjectile(world, knife), false);
+  assert.equal(enemy.hp, 66 - 18);
+  assert.ok(misses.every(foe => foe.hp === 66));
+  assert.equal(world.hero.hp, 100);
+
+  heroFrames(world, move.duration - move.frame);
+  heroFrames(world, move.duration, attack);
+  world.enemies = [];
+  const prop = { x: world.hero.x + 32, y: 184, z: 0, sprite: 'barrel' };
+  world.props.push(prop);
+  const second = world.projectiles[1];
+  assert.equal(updateProjectile(world, second), true);
+  assert.equal(updateProjectile(world, second), false);
+  assert.deepEqual(broken, [prop]);
+  assert.equal(prop.broken, true);
+
+  heroFrames(world, move.duration, attack);
+  assert.equal(world.hero.weapon, null);
+  assert.equal(world.projectiles.length, 3);
+  const last = world.projectiles[2];
+  world.hero.x = last.x + last.vx;
+  assert.equal(updateProjectile(world, last), true);
+  assert.equal(world.hero.hp, 100);
 });
 
 test('hero and bosses stay within sprite bounds; hero idles when movement is blocked', () => {
@@ -717,12 +857,20 @@ test('eight distinct stages have valid props, regular waves, and a final boss zo
   assert.equal(stages.length, 8);
   for (const key of ['name', 'district', 'boss']) assert.equal(new Set(stages.map(stage => stage[key])).size, 8);
   const kinds = new Set();
+  const lootKinds = ['pizza', 'chicken', ...Object.keys(weapons), ...Object.keys(scoreBonuses)];
+  const seenLoot = new Set();
   for (const [i, stage] of stages.entries()) {
     assert.ok(stage.length > (stages[i - 1]?.length ?? VIEW_W));
-    for (const [x, y, prop, food] of stage.props) {
+    const stageLoot = new Set();
+    for (const [x, y, prop, loot] of stage.props) {
       assert.ok(x > 0 && x < stage.length && y >= TOP && y <= BOTTOM);
-      assert.ok(['crate', 'barrel'].includes(prop) && ['pizza', 'chicken'].includes(food));
+      assert.ok(['crate', 'barrel'].includes(prop) && lootKinds.includes(loot));
+      stageLoot.add(loot);
+      seenLoot.add(loot);
     }
+    assert.ok(['pizza', 'chicken'].some(loot => stageLoot.has(loot)));
+    assert.ok(Object.keys(weapons).some(loot => stageLoot.has(loot)));
+    assert.ok(Object.keys(scoreBonuses).some(loot => stageLoot.has(loot)));
     for (const [j, zone] of stage.zones.entries()) {
       assert.ok(zone.at > (stage.zones[j - 1]?.at ?? 0) && zone.at < stage.length);
       if (j === stage.zones.length - 1) assert.deepEqual(zone.waves, [['boss']]);
@@ -734,6 +882,9 @@ test('eight distinct stages have valid props, regular waves, and a final boss zo
     assert.equal(makeEnemy('boss', 100, 184, i, -1).sprite, 'boss' + (i + 1));
   }
   assert.equal(kinds.size, 8);
+  assert.deepEqual(seenLoot, new Set(lootKinds));
+  assert.ok(Object.hasOwn(weapons, stages[0].props[0][3]));
+  assert.ok(Object.hasOwn(scoreBonuses, stages[0].props[1][3]));
 });
 
 test('all eight boss PNG sheets are registered and every frame lies inside its sheet', () => {

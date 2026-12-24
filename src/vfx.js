@@ -170,15 +170,18 @@ export function drawTeamSuper(ctx, particle, x, y, width, height) {
 
 // Callouts slam down onto a spot above the fighters' heads, clear of the hit and the status words.
 const BOSS_HUD_BOTTOM = 77;
+// The combo counter covers this much of the left side, widest at three digits.
+const COMBO_RIGHT = 90, COMBO_BOTTOM = 112;
 const slam = [-10, -6, -2, 2, 1];
-export function drawCallout(ctx, particle, x, y, viewWidth) {
+export function drawCallout(ctx, particle, x, y, viewWidth, comboShown = false) {
   if (particle.ttl < 7 && particle.ttl % 2) return;
   const name = 'call_' + spriteName(particle.label);
   const age = particle.life - particle.ttl;
   const [, , width, height] = frame(name);
   const half = Math.ceil(width / 2);
   const top = BOSS_HUD_BOTTOM + Math.ceil(height / 2);
-  const cx = Math.max(half, Math.min(viewWidth - half, x));
   const cy = Math.max(top, y - 34 - Math.floor(Math.max(0, age - 5) / 4)) + (slam[age] ?? 0);
+  const left = comboShown && cy - height / 2 < COMBO_BOTTOM ? COMBO_RIGHT : 0;
+  const cx = Math.min(viewWidth - half, Math.max(left + half, x));
   spr(ctx, name, cx, cy);
 }

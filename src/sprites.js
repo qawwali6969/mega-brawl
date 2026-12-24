@@ -27,6 +27,10 @@ const arts = {
   block: ['........w........','..c.....c....w...','...c....c...c....','.....w..ww.w.....','c.....wwcw...c...','..w..wcccww...w..','....cwwwww.......','....w.cwc..w.....','...c...c....c....','.......w.........'],
   dust: ['.......ooo.....','...ooouuuo.oo..','..ouuuuuoouuo..','.oumuumouuuoo..','..oo.oo.oooo...'],
   knife: ['.....oooooo..','.oooocwwwwcoo','obbbbbcowwwo.','.ooooo.oooo..'],
+  molten: ['....ooooo....','..ooyyyspo...','.oywwyysbbo..','oywwyssbpbro.','oywyyssypbro.','oyysspyyrbro.','.osppprrrbo..','..obbrbbo....','....ooo......'],
+  shuriken: ['..oc...co..','...oc.co...','....owo....','..ocwcwco..','....owo....','...oc.co...','..oc...co..'],
+  volt: ['.....cco.....','...ocwwco....','.ocwwcwwco...','ocwcwwcwwco..','.occwcwwco...','...occco.....','.....oc......'],
+  energy: ['....yywwww....','..yywwwwwyyo..','yywwyy...oyyo.','..oyyyo...oyyo','......oyyyyyyo','...yyyyyyyyo..'],
 };
 const defaultColors={
   o:'#110e23',h:'#ffe584',s:'#d68c3c',b:'#8f442e',m:'#703033',u:'#432341',
@@ -35,6 +39,9 @@ const defaultColors={
 const colors={
   crate:{h:'#f2ad55',s:'#cf7639',b:'#8e4d35',m:'#9d572d',u:'#5f3532',d:'#693333'},
   barrel:{h:'#ffaa69',s:'#ef7042',b:'#a23b3d',m:'#942039',u:'#55233c'},
+  shuriken:{c:'#d48df5'},
+  volt:{c:'#76f3aa',w:'#e7ffbc'},
+  energy:{y:'#ef9664',w:'#ffeb9c'},
 };
 
 export const items=Object.fromEntries(Object.entries(arts).map(([name,rows])=>{

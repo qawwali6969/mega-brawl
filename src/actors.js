@@ -3,11 +3,14 @@ import { heroes } from './entities.js';
 const spriteRoot = new URL('../assets/sprites/', import.meta.url);
 const sheets = new Map();
 
-const sheetNames = { boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex' };
+const sheetNames = {
+  boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex', boss4: 'boss_slag_titan',
+  boss5: 'boss_kage_viper', boss6: 'boss_rail_crusher', boss7: 'boss_dr_volt', boss8: 'boss_lord_kronos',
+};
 // Game ticks per walk frame.
 const stride = { rivet: 5, nika: 4, goran: 6, brawler: 6, dasher: 5, blocker: 7, jumper: 6, heavy: 8, boss1: 4, boss2: 6, boss3: 4 };
 // These are walked by their pose number (run1-run4) and swing in three frames.
-const posed = ['thrower', 'grappler', 'spinner'];
+const posed = ['thrower', 'grappler', 'spinner', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8'];
 const swings = ['jab', 'cross', 'finish', 'special'];
 
 // Swing sheets hold windup, mid-swing, impact and follow-through.
@@ -45,12 +48,19 @@ function strikeFrame(kind, timer) {
 function enemyFrame(entity) {
   const { kind, mode, timer, pose } = entity;
   const hops = kind === 'jumper';
-  if (posed.includes(kind)) {
-    if (mode === 'wind') return ['attack', 0];
+  if (posed.includes(entity.sprite)) {
+    if (['wind', 'guard', 'roar'].includes(mode) || pose === 'air') return ['attack', 0];
     if (pose === 'follow') return ['attack', 2];
-    if (mode === kind || ['throw', 'lunge', 'spin'].includes(mode)) return ['attack', 1];
+    if (['rush', 'leap', 'dash', 'slam', 'blink', 'throw', 'lunge', 'spin'].includes(mode)) return ['attack', 1];
     return ['idle', 0];
   }
+  if (entity.boss && mode === 'recover' && pose === 'follow') {
+    if (entity.pattern === 'guard') return ['idle', 0];
+    return entity.pattern === 'leap' ? ['air', 2] : ['attack', 3];
+  }
+  if (mode === 'guard') return ['attack', 0];
+  if (mode === 'dash') return ['attack', timer > 16 ? 1 : timer > 5 ? 2 : 3];
+  if (mode === 'slam') return timer > 12 ? ['air', timer > 19 ? 1 : 2] : ['attack', 3];
   if (mode === 'wind') return hops ? ['walk', 0] : ['attack', 0];
   if (mode === 'strike') return ['attack', strikeFrame(kind, timer)];
   if (mode === 'rush') return ['attack', timer > 22 ? 1 : timer > 6 ? 2 : 3];
@@ -60,10 +70,6 @@ function enemyFrame(entity) {
 
 export function frameFor(entity, tick) {
   const { pose, mode } = entity;
-  // The first part of a boss recovery holds the end of the attack before the hurt pose shows.
-  if (entity.boss && mode === 'recover' && pose === 'hurt' && !entity.stun && !entity.held && entity.timer > 18) {
-    return entity.pattern === 'leap' ? ['air', 2] : ['attack', 3];
-  }
   if (pose === 'hurt' || pose === 'down') return [pose, 0];
   if (pose.startsWith('run')) {
     if (posed.includes(entity.sprite)) return ['walk', pose.slice(3) - 1];

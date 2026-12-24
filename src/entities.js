@@ -90,6 +90,7 @@ export const weapons = {
 };
 export const scoreBonuses = { coin: 250, gold: 500 };
 export const COMBO_TICKS = 110;
+export const SUPER_MAX = 100;
 export function comboRank(count) {
   if (count >= 25) return 'SS';
   if (count >= 16) return 'S';
@@ -110,7 +111,7 @@ export function makeHero(x, y, kind = 'rivet') {
   return {
     ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
     jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Map(),
-    dodge: 0, dodgeCooldown: 0, dodgeDir: 1, weapon: null,
+    dodge: 0, dodgeCooldown: 0, dodgeDir: 1, weapon: null, superMeter: 0, maxSuper: SUPER_MAX,
   };
 }
 
@@ -119,7 +120,7 @@ export function makeEnemy(kind, x, y, stage, facing) {
   const hp = boss ? 144 + stage * 26 : stats[kind].hp;
   return {
     ...base(x, y), kind, boss, sprite: boss ? 'boss' + (stage + 1) : kind, hp, maxHP: hp, facing,
-    mode: 'entry', timer: 0, cooldown: 18, turn: 0, telegraph: false,
+    mode: 'entry', timer: 0, cooldown: 18, turn: 0, telegraph: false, wallBounced: false, juggleCount: 0,
     ...(boss ? { stage, ...(stage === 7 ? { phase: 1 } : {}) } : {}),
   };
 }
@@ -197,10 +198,17 @@ function intersects(attacker, target, move) {
     && Math.abs(attacker.z - target.z) <= move.height;
 }
 
+function chargeSuper(world) {
+  const { hero } = world;
+  hero.superMeter = Math.min(hero.maxSuper, hero.superMeter + 8 + Math.min(12, (world.combo || 0) * 2));
+}
+
 function damage(world, attacker, target, move) {
-  if (target.hp <= 0 || target.invuln || target.down || target.attack?.move.immune || !intersects(attacker, target, move)) return false;
+  const juggle = target !== world.hero && target.down > 0 && target.z > 0 && target.juggleCount < 4;
+  if (target.hp <= 0 || target.invuln || (target.down && !juggle) || target.attack?.move.immune
+    || !intersects(attacker, target, move)) return false;
   const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
-  const guarding = (target.kind === 'blocker' || target.mode === 'guard') &&
+  const guarding = !juggle && (target.kind === 'blocker' || target.mode === 'guard') &&
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
   if (guarding && !move.launch) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
@@ -216,7 +224,15 @@ function damage(world, attacker, target, move) {
     target.queued = 0;
     target.telegraph = false;
     if (target.kind) { target.mode = 'approach'; target.cooldown = 25; }
-    if (move.launch || !target.hp) {
+    if (juggle) {
+      target.juggleCount++;
+      target.down = target.hp ? 26 : 45;
+      target.vx = way * (move.launch ? move.launch * .85 : 1.1);
+      target.vz = move.launch ? Math.max(2.4, 3.2 - target.juggleCount * .3)
+        : Math.max(1.8, 2.7 - target.juggleCount * .3);
+      target.bounce = true;
+      world.particle('label', target.x, target.y, target.z + 42, 'JUGGLE!');
+    } else if (move.launch || !target.hp) {
       target.down = target.hp ? 26 : 45;
       target.vx = dir(target.x - attacker.x) * (move.launch || 2.4);
       target.vz = move.launch ? 3.5 : 2.2;
@@ -233,6 +249,7 @@ function damage(world, attacker, target, move) {
     world.resetCombo();
   } else {
     world.registerHit();
+    if (!move.superFree) chargeSuper(world);
     if (!target.hp) world.defeat(target, way);
   }
   const heavyArmor = armor && target.kind === 'heavy';
@@ -332,15 +349,17 @@ function startAttack(hero) {
 function startSpecial(world, hero) {
   const { special } = heroes[hero.sprite];
   if (hero.z || hero.vz || hero.attack?.move.cost) return;
-  if (hero.hp <= special.cost) {
+  const superFree = hero.superMeter >= hero.maxSuper;
+  if (!superFree && hero.hp <= special.cost) {
     world.particle('label', hero.x, hero.y, 42, 'LOW HP');
     return;
   }
   releaseGrab(hero);
-  hero.hp -= special.cost;
+  if (superFree) hero.superMeter = 0;
+  else hero.hp -= special.cost;
   hero.queued = hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
-  hero.attack = { move: special, tick: 0, hit: new Set() };
-  world.particle('label', hero.x, hero.y, 42, '-' + special.cost + ' HP');
+  hero.attack = { move: superFree ? { ...special, superFree } : special, tick: 0, hit: new Set() };
+  world.particle('label', hero.x, hero.y, 42, superFree ? 'SUPER!' : '-' + special.cost + ' HP');
   world.sound('heavy');
 }
 
@@ -384,6 +403,7 @@ function throwTarget(world, hero, move) {
   target.hp = Math.max(0, target.hp - move.damage);
   Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down' });
   world.registerHit();
+  chargeSuper(world);
   if (!target.hp) world.defeat(target, way);
   world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3);
 }
@@ -635,6 +655,8 @@ function phaseTransition(world, enemy) {
   enemy.telegraph = true;
   enemy.timer = enemy.invuln = 38;
   enemy.stun = enemy.down = enemy.z = enemy.vz = enemy.vx = 0;
+  enemy.wallBounced = false;
+  enemy.juggleCount = 0;
   world.shockwave(enemy.x, enemy.y, true);
   world.particle('label', enemy.x, enemy.y, 85, enemy.phase === 2 ? 'PHASE 2' : 'FINAL PHASE');
   world.sound('alarm');
@@ -652,11 +674,32 @@ function bossVolley(world, enemy, sprite) {
   world.sound('heavy');
 }
 
+function wallBounce(world, enemy, vx) {
+  const margin = spriteInset(enemy);
+  const left = Math.max(margin, world.camera + margin);
+  const right = Math.min(world.stage.length - margin, world.camera + VIEW_W - margin);
+  const edge = vx < 0 ? left : right;
+  const way = -Math.sign(vx);
+  if ((enemy.x - edge) * way > 0) return;
+  enemy.x = edge;
+  enemy.vx = way * Math.max(1.8, Math.abs(vx) * .65);
+  enemy.vz = Math.max(enemy.vz, 3.2);
+  enemy.z = Math.max(enemy.z, 2);
+  enemy.wallBounced = enemy.bounce = true;
+  world.impact(enemy.x, enemy.y, enemy.z + 18, 'block', 3, 'heavy', way, 2);
+  world.particle('label', enemy.x, enemy.y, enemy.z + 40, 'WALL BOUNCE');
+}
+
 export function updateEnemy(world, enemy, index) {
   const hero = world.hero;
   if (enemy.hitFlash) enemy.hitFlash--;
   if (enemy.held && enemy.hp) return;
+  const { vx } = enemy;
+  const canWallBounce = enemy.hp > 0 && enemy.down && (enemy.z > 0 || enemy.vz > 0)
+    && !enemy.wallBounced && Math.abs(vx) >= 1.8;
   const landed = motion(enemy);
+  if (!enemy.z) enemy.juggleCount = 0;
+  if (landed || !enemy.down) enemy.wallBounced = false;
   if (!enemy.hp) {
     if (!enemy.z && enemy.down) enemy.down--;
     enemy.pose = 'down';
@@ -677,6 +720,7 @@ export function updateEnemy(world, enemy, index) {
     return;
   }
   if (enemy.down || enemy.stun) {
+    if (canWallBounce) wallBounce(world, enemy, vx);
     enemy.pose = enemy.down ? 'down' : 'hurt';
     if (enemy.down && !enemy.z) enemy.down--;
     if (enemy.stun) enemy.stun--;

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { SHOCK_TICKS, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
+const { SHOCK_TICKS, SUPER_MAX, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
 const { stages, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
 
 const nobody = () => false;
@@ -12,7 +12,8 @@ function arena(enemies = []) {
   const impacts = [];
   const world = {
     tick: 0, hero: makeHero(100, 184), camera: 0, stage: { length: 600 }, enemies, impacts, props: [], projectiles: [],
-    defeat: empty, particle: empty, resetCombo: empty, registerHit: empty, shockwave: empty, sound: empty,
+    combo: 0, defeat: empty, particle: empty, resetCombo: empty, shockwave: empty, sound: empty,
+    registerHit() { world.combo++; },
     impact(_x, _y, _z, type, freeze) { impacts.push([type, freeze]); },
   };
   return world;
@@ -453,6 +454,160 @@ test('a special is refused when it would use the last HP', () => {
   heroFrames(world, 2, new Map([[0, 'special']]));
   assert.equal(world.hero.hp, heroes.rivet.special.cost);
   assert.ok(!world.hero.attack);
+});
+
+test('heavy knockback rebounds once per launch from both screen edges', () => {
+  for (const [camera, facing, edge] of [[75, -1, 87], [75, 1, 383], [0, -1, 12], [280, 1, 588]]) {
+    const foe = makeEnemy('heavy', edge - facing, 184, 0, -facing);
+    const world = arena([foe]);
+    world.camera = camera;
+    if (camera === 75) world.lock = {};
+    world.hero.x = edge - facing * 23;
+    const labels = [];
+    world.particle = (_sprite, _x, _y, _z, label) => labels.push(label);
+    heroFrames(world, heroes.rivet.special.frame, new Map([[0, 'special']]));
+    assert.ok(foe.down > 0 && Math.sign(foe.vx) === facing);
+    updateEnemy(world, foe, 0);
+    assert.equal(foe.x, edge);
+    assert.equal(foe.vx, -facing * heroes.rivet.special.launch * .65);
+    assert.ok(foe.vz >= 3.2 && foe.z >= 2 && foe.wallBounced && foe.bounce);
+    assert.deepEqual(labels, ['-10 HP', 'WALL BOUNCE']);
+    assert.deepEqual(world.impacts, [['spark', 5], ['block', 3]]);
+
+    foe.vx = facing * 4;
+    updateEnemy(world, foe, 0);
+    assert.equal(Math.sign(foe.vx), facing);
+    assert.equal(labels.length, 2);
+    while (foe.z || foe.vz) updateEnemy(world, foe, 0);
+    assert.equal(foe.wallBounced, false);
+    Object.assign(foe, { x: edge, vx: facing * 3, vz: 3 });
+    updateEnemy(world, foe, 0);
+    assert.equal(labels.at(-1), 'WALL BOUNCE');
+    assert.equal(labels.length, 3);
+  }
+});
+
+test('grounded, weak, and lethal knockback never rebound, nor does the hero', () => {
+  for (const state of [{ z: 0, vz: 0 }, { vx: -1.7 }, { hp: 0 }]) {
+    const foe = Object.assign(makeEnemy('heavy', 12, 184, 0, 1), { down: 26, z: 5, vx: -3 }, state);
+    const world = arena([foe]);
+    updateEnemy(world, foe, 0);
+    assert.equal(foe.wallBounced, false);
+    assert.ok(foe.vx < 0);
+    assert.deepEqual(world.impacts, []);
+  }
+  const world = arena();
+  Object.assign(world.hero, { x: 34, down: 26, z: 5, vx: -3 });
+  heroFrames(world, 1);
+  assert.equal(world.hero.x, 34);
+  assert.ok(world.hero.vx < 0);
+  assert.deepEqual(world.impacts, []);
+});
+
+test('juggling a launched blocker builds combo, diminishes lift, and caps at four hits until landing', () => {
+  const foe = Object.assign(makeEnemy('blocker', 120, 184, 0, -1), { hp: 100, down: 26, z: 6 });
+  const world = arena([foe]);
+  const labels = [];
+  world.particle = (_sprite, _x, _y, _z, label) => labels.push(label);
+  const jab = heroes.rivet.combo[0];
+  let lift = Infinity;
+  for (let hit = 1; hit <= 4; hit++) {
+    heroFrames(world, 37, new Map([[0, 'attack']]));
+    assert.equal(foe.juggleCount, hit);
+    assert.equal(foe.hp, 100 - hit * jab.damage);
+    assert.equal(foe.vx, 1.1);
+    assert.ok(foe.vz <= lift && foe.vz >= 1.8 && foe.bounce);
+    lift = foe.vz;
+  }
+  heroFrames(world, 37, new Map([[0, 'attack']]));
+  assert.equal(foe.hp, 100 - 4 * jab.damage);
+  assert.equal(world.combo, 4);
+  assert.deepEqual(labels, Array(4).fill('JUGGLE!'));
+  while (foe.z || foe.vz) updateEnemy(world, foe, 0);
+  assert.equal(foe.juggleCount, 0);
+  assert.ok(foe.down > 0);
+  foe.x = 120;
+  heroFrames(world, 37, new Map([[0, 'attack']]));
+  assert.equal(foe.hp, 100 - 4 * jab.damage);
+  assert.equal(world.combo, 4);
+});
+
+test('a thrown knife can juggle a launched foe, but passes through a grounded downed foe', () => {
+  const foe = Object.assign(makeEnemy('heavy', 126, 184, 0, -1), { down: 26 });
+  const world = arena([foe]);
+  world.hero.weapon = { kind: 'knife', uses: 2, maxUses: 3 };
+  for (const height of [0, 6]) {
+    foe.z = height;
+    heroFrames(world, weapons.knife.duration, new Map([[0, 'attack']]));
+    assert.equal(updateProjectile(world, world.projectiles.shift()), height === 0);
+    assert.equal(foe.hp, 66 - (height ? weapons.knife.damage : 0));
+  }
+  assert.equal(foe.juggleCount, 1);
+  assert.equal(world.combo, 1);
+  assert.equal(world.hero.superMeter, 10);
+});
+
+test('Super charges from damage and throws with combo scaling, caps, and ignores blocks and misses', () => {
+  const foe = makeEnemy('blocker', 120, 184, 0, -1);
+  const world = arena([foe]);
+  const { hero } = world;
+  const attack = new Map([[0, 'attack']]);
+  assert.equal(hero.superMeter, 0);
+  assert.equal(hero.maxSuper, SUPER_MAX);
+  heroFrames(world, 37, attack);
+  foe.x = 200;
+  heroFrames(world, 37, attack);
+  assert.equal(hero.superMeter, 0);
+  assert.equal(world.combo, 0);
+
+  Object.assign(foe, { x: 120, facing: 1 });
+  heroFrames(world, 37, attack);
+  assert.equal(hero.superMeter, 10);
+  heroFrames(world, 37, attack);
+  assert.equal(hero.superMeter, 22);
+  Object.assign(foe, { x: 116, mode: 'approach' });
+  hero.superMeter = SUPER_MAX - 5;
+  heroFrames(world, 1, new Map(), right);
+  assert.equal(hero.grab?.target, foe);
+  heroFrames(world, heroes.rivet.throw.frame, attack);
+  assert.equal(world.combo, 3);
+  assert.equal(hero.superMeter, SUPER_MAX);
+});
+
+test('full Super fires at 1 HP and does not recharge itself on any special hit', () => {
+  for (const kind of roster) {
+    const foe = makeEnemy('heavy', 120, 184, 0, -1);
+    const world = duel(kind, [foe]);
+    const { hero } = world;
+    const labels = [], sounds = [];
+    world.particle = (_sprite, _x, _y, _z, label) => labels.push(label);
+    world.sound = sound => sounds.push(sound);
+    Object.assign(hero, { hp: 1, superMeter: SUPER_MAX });
+    heroFrames(world, 1, new Map([[0, 'special']]));
+    assert.equal(hero.hp, 1);
+    assert.equal(hero.superMeter, 0);
+    assert.deepEqual(labels, ['SUPER!']);
+    assert.deepEqual(sounds, ['heavy']);
+    const { special } = heroes[kind];
+    heroFrames(world, special.duration, new Map([[0, 'special']]));
+    assert.equal(foe.hp, 66 - special.damage * (special.frames?.length ?? 1));
+    assert.equal(world.combo, special.frames?.length ?? 1);
+    assert.equal(hero.superMeter, 0);
+    assert.equal(hero.hp, 1);
+    assert.deepEqual(labels, ['SUPER!']);
+  }
+});
+
+test('a partially charged special keeps its HP cost and charges normally on a hit', () => {
+  const foe = makeEnemy('heavy', 120, 184, 0, -1);
+  const world = arena([foe]);
+  world.hero.superMeter = 40;
+  const { special } = heroes.rivet;
+  heroFrames(world, 1, new Map([[0, 'special']]));
+  assert.equal(world.hero.hp, 100 - special.cost);
+  assert.equal(world.hero.superMeter, 40);
+  heroFrames(world, special.frame - 1);
+  assert.equal(world.hero.superMeter, 50);
 });
 
 test('each hero sheet has every move frame and a portrait', () => {

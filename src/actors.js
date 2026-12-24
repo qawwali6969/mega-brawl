@@ -34,10 +34,12 @@ function heroFrame(entity, tick) {
     return [pose, entity.hero ? 3 : Math.floor(tick / 6) % 4];
   }
   if (pose === 'throw') return [pose, move && entity.attack.tick < move.frame ? 0 : 1];
-  if (pose === 'air') return ['walk', 2];
-  if (pose === 'dive' || pose === 'dodge') return ['dive', 0];
+  if (pose === 'air') return ['jump', entity.vz > 1 ? 0 : 1];
+  if (pose === 'dodge') return ['dodge', Math.floor(tick / 4) % 2];
+  if (pose === 'dive') return ['dive', 0];
+  if (pose === 'land') return ['land', 0];
   if (pose === 'grab') return [pose, 0];
-  return ['idle', pose === 'breath' || pose === 'land' ? 1 : 0];
+  return ['idle', pose === 'breath' ? 1 : 0];
 }
 
 // Strike timers count down; brawlers punch twice in one strike.

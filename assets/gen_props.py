@@ -1,15 +1,21 @@
 """Pickups, weapons, hazards and HUD pieces."""
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
-from px import Mat, ball, box, cyl, finish, image, ink, noise, poly2, prism, ramp, render, rgb, tube
+from px import Mat, ball, box, cyl, finish, image, ink, noise, poly2, prism, ramp, render, rgb
 
+PROP_SHEETS = Path(__file__).resolve().parent / 'sprites' / 'props'
 steel = Mat('#98a4ba', 'metal')
-gold = Mat('#f0aa28', 'metal')
 
 
-def grain(scale, amount):
-    return lambda p, b: b * (1 + amount * np.sin(p[:, 0] * scale + 2.5 * np.sin(p[:, 1] * .7) + p[:, 2]))[:, None]
+def prop(name, ax=0, ay=0, count=1):
+    with Image.open(PROP_SHEETS / (name + '.png')) as source:
+        strip = source.convert('RGBA')
+    width = strip.width // count
+    return [(strip.crop((x, 0, x + width, strip.height)), ax, ay)
+            for x in range(0, strip.width, width)]
 
 
 def top_left(im):
@@ -17,42 +23,10 @@ def top_left(im):
 
 
 def items():
-    wood = Mat('#a5602c', tex=grain(1.9, .16))
-    plank = Mat('#d08a44', tex=grain(2.3, .12))
-    crate = [(lambda p: box(p, (0, 10, 0), (9.5, 9.5, 8), 1), wood)]
-    for c, half in (((0, 18, 8), (10, 2, 1.5)), ((0, 2, 8), (10, 2, 1.5)), ((-8, 10, 8), (2, 9, 1.5)), ((8, 10, 8), (2, 9, 1.5))):
-        crate.append((lambda p, c=c, half=half: box(p, c, half, .5), plank))
-    crate.append((lambda p: tube(p, (-7, 4, 8.5), (7, 16, 8.5), 2), plank))
-    crate += [(lambda p, x=x, y=y: ball(p, (x, y, 10), 1.1), steel) for x in (-8, 8) for y in (2, 18)]
-    barrel = [(lambda p: cyl(p, (0, 11, 0), 9, 10, axis=1, r=2) - 1.6 * np.clip(1 - ((p[..., 1] - 11) / 11) ** 2, 0, 1),
-               Mat('#8c4a26', tex=lambda p, b: b * (1 - .4 * (np.abs(np.sin(np.arctan2(p[:, 2], p[:, 0]) * 7)) < .14))[:, None]))]
-    barrel += [(lambda p, y=y: cyl(p, (0, y, 0), 10.6, 1.1, axis=1, r=.5), Mat('#687088', 'metal')) for y in (4, 18)]
-    pizza = [(lambda p: prism(p, [(-10, 3), (10, 9), (10, 1)], 7, 1), Mat('#ffc23c', tex=lambda p, b: np.where(
-        ((np.hypot(p[:, 0] - 3, p[:, 2] - 1) < 2.6) | (np.hypot(p[:, 0] + 3, p[:, 2] + 2) < 2) | (np.hypot(p[:, 0] - 6, p[:, 2] + 4) < 2))[:, None], rgb('#c42a24'), b))),
-        (lambda p: tube(p, (10.5, 1.5, 0), (10.5, 9, 0), 2.4), Mat('#c4772e', tex=grain(3, .2)))]
-    meat = Mat('#b85a1c', 'paint', grain(1.7, .14))
-    chicken = [(lambda p: tube(p, (-4, 7, 0), (4, 8, 0), 5.5, 4), meat), (lambda p: tube(p, (4, 8, 0), (10, 12, 0), 1.7), Mat('#f4ead2')),
-               (lambda p: np.minimum(ball(p, (11, 13, 0), 2.4), ball(p, (12, 10.5, 0), 1.8)), Mat('#f4ead2'))]
-    out = {
-        'item_crate': top_left(render(crate, 24, 24, (12, 22), yaw=.28, pitch=.3)),
-        'item_barrel': top_left(render(barrel, 24, 24, (12, 22), pitch=.3)),
-        'item_pizza': top_left(render(pizza, 24, 16, (11, 13), yaw=-.25, pitch=.75)),
-        'item_chicken': top_left(render(chicken, 24, 18, (10, 16), pitch=.25)),
-    }
-    knife = [(lambda p: prism(p, [(-2, 1.5), (10, 1.5), (13, 3), (8, 4.6), (-2, 4.6)], 1.2, .4), Mat('#dce8f4', 'metal')),
-             (lambda p: box(p, (-6, 3, 0), (4, 1.8, 1.8), 1), Mat('#43242c')), (lambda p: box(p, (-2, 3, 0), (.9, 3.2, 2), .4), gold)]
-    pipe = [(lambda p: tube(p, (-15, 4, 0), (12, 4, 0), 2.6), Mat('#8c98ac', 'metal', grain(.9, .08))),
-            (lambda p: cyl(p, (13, 4, 0), 3.8, 2.6, axis=0), Mat('#5a6076', 'metal')),
-            (lambda p: cyl(p, (-9, 4, 0), 3.1, 4, axis=0), Mat('#2c2430'))]
-    bat = [(lambda p: tube(p, (-13, 3, 0), (13, 6, 0), 1.6, 4), Mat('#d29550', 'paint', grain(.8, .13))),
-           (lambda p: ball(p, (-14.5, 3, 0), 2.4), Mat('#8c5a30')), (lambda p: tube(p, (-12, 3.1, 0), (-5, 3.9, 0), 2.1), Mat('#33222a'))]
-    out['item_knife'] = top_left(render(knife, 24, 10, (10, 8), colors=12))
-    out['item_pipe'] = top_left(render(pipe, 34, 12, (17, 10), colors=14))
-    out['item_bat'] = top_left(render(bat, 36, 14, (18, 12), colors=14))
-    coin = [(lambda p: cyl(p, (0, 6, 0), 6, 1.6, r=.8), gold), (lambda p: box(p, (0, 6, 1.8), (1.1, 3.4, .8), .5), Mat('#ffe070', 'metal'))]
-    bar = lambda x, y: (lambda p: prism(p, [(x - 6, y), (x + 6, y), (x + 4, y + 5), (x - 4, y + 5)], 4, .8), gold)
-    out['item_coin'] = top_left(render(coin, 14, 14, (7, 13), yaw=.5, colors=10))
-    out['item_gold'] = top_left(render([bar(-6, 0), bar(7, 0), bar(0, 5.5)], 30, 18, (15, 16), yaw=.3, pitch=.35, colors=14))
+    out = {name: prop(name) for name in (
+        'item_crate', 'item_barrel', 'item_pizza', 'item_chicken', 'item_knife',
+        'item_pipe', 'item_bat', 'item_coin', 'item_gold',
+    )}
     blade = [(-2, 2), (0, 9), (2, 2), (9, 0), (2, -2), (0, -9), (-2, -2), (-9, 0)]
     out['item_shuriken'] = top_left(render([(lambda p: np.maximum(prism(p, blade, 1.4, .3), -cyl(p, (0, 0, 0), 2, 5)), Mat('#c8b8ec', 'metal'))], 20, 20, (10, 10), colors=10))
     return out
@@ -79,34 +53,10 @@ def glows():
 
 
 def hazards():
-    out = {}
-    body = lambda color: Mat(color, 'paint', lambda p, b: np.where(((np.abs((p[:, 0] % 14) - 7) < .5) & (p[:, 1] < 20))[:, None], b * .4, b))
-    wheel = lambda x: [(lambda p: cyl(p, (x, 5, 10), 5, 3, r=1), Mat('#2a2632', 'metal')), (lambda p: cyl(p, (x, 5, 13), 2, 1.5), steel)]
-    window = Mat('#ffd878', 'emit', lambda p, b: np.where((p[:, 1] > 24)[:, None], rgb('#fff6c8'), b))
-    loco = [(lambda p: prism(p, [(1, 7), (1, 27), (26, 27), (44, 24), (52, 12), (52, 7)], 12, 2.5), body('#b32a34')),
-            (lambda p: box(p, (26, 9, 0), (26, 2.5, 12.6), 1), Mat('#eab02c', 'metal')),
-            (lambda p: prism(p, [(29, 16), (29, 24), (40, 22), (44, 16)], 1.5, .5, z=12), Mat('#62c4e0', 'glass')),
-            (lambda p: box(p, (12, 19, 12), (8, 4.5, 1.2), 1), window), (lambda p: box(p, (13, 29, 0), (8, 2, 7), 1), steel),
-            (lambda p: ball(p, (50, 14, 9), 2.6), Mat('#fff8c8', 'emit')),
-            (lambda p: prism(p, [(46, 7), (55, 2), (44, 2)], 12, .5), steel)]
-    for x in (9, 20, 38):
-        loco += wheel(x)
-    wagon = lambda color, tail: [(lambda p: box(p, (25, 17, 0), (24, 10.5, 12), 3), body(color)),
-                                 (lambda p: box(p, (25, 9, 0), (24.5, 1.5, 12.6), .5), Mat('#eab02c', 'metal')),
-                                 (lambda p: box(p, (25, 28, 0), (20, 1.5, 9), 1), steel),
-                                 (lambda p: box(p, (50, 9, 0), (3, 1.5, 3), .5), Mat('#3a3848', 'metal'))] + [
-        (lambda p, x=x: box(p, (x, 20, 12), (5, 4, 1), 1), window) for x in (10, 25, 40)] + [
-        part for x in (9, 41) for part in wheel(x)] + ([(lambda p: ball(p, (3, 12, 12), 2), Mat('#ff4030', 'emit'))] if tail else [])
-    def enlarge(parts, k=1.56):
-        def scaled(shape, mat):
-            tex = mat.tex and (lambda p, b: mat.tex(p / k, b))
-            big = Mat('#000000', mat.kind, tex)
-            big.color = mat.color
-            return (lambda p: shape(p / k) * k), big
-        return [scaled(*part) for part in parts]
-    train = lambda parts: render(enlarge(parts), 105, 74, (3, 68), yaw=-.12, pitch=.14, colors=40)
-    out['train_loco'] = [(train(loco), 3, 68)]
-    out['train_car'] = [(train(wagon('#4c5a80', False)), 3, 68), (train(wagon('#4c5a80', True)), 3, 68)]
+    out = {
+        'train_loco': prop('train_loco', 3, 68),
+        'train_car': prop('train_car', 3, 68, 2),
+    }
 
     # A 24px length of track, seamless across its width: ballast, sleepers, two steel rails.
     gravel = noise(24, 27, 2, 11)
@@ -187,17 +137,7 @@ def hazards():
     rim[hazard_stripe & (((xx + yy) % 6) >= 3), :3] = rgb('#231824')
     out['pit_rim'] = top_left(image(rim))
 
-    drum = lambda color: Mat(color, 'paint', lambda p, b: np.where((np.abs(p[:, 1] - 12) < 4)[:, None], np.where(
-        (((p[:, 0] + p[:, 1]) % 7) < 3.5)[:, None], rgb('#ffc62c'), rgb('#22161c')), b))
-    frames = []
-    for i, color in enumerate(('#b02434', '#b02434', '#ffc060')):
-        parts = [(lambda p: cyl(p, (0, 12, 0), 10, 11, axis=1, r=2), drum(color)),
-                 (lambda p, : cyl(p, (0, 3, 0), 10.8, 1, axis=1), steel), (lambda p: cyl(p, (0, 21, 0), 10.8, 1, axis=1), steel),
-                 (lambda p: tube(p, (-3, 23, 0), (1, 28, 2), .9), Mat('#d8c8a0'))]
-        if i:
-            parts.append((lambda p: ball(p, (1.5, 29, 2), 2.4), Mat('#fff0a0', 'emit')))
-        frames.append((render(parts, 26, 34, (13, 31), pitch=.25), 13, 31))
-    out['tnt'] = frames
+    out['tnt'] = prop('tnt', 13, 31, 3)
     return out
 
 

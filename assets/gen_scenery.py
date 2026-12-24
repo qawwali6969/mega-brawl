@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from gen_props import prop
 from px import image, ink, noise, ramp, rgb
 
 ROOT = Path(__file__).resolve().parent
@@ -114,21 +115,7 @@ def ambience():
         'tube_lamp': [centre(art(['kkkkkkkkkkkkkkkk', '.wwwwwwwwwwwwww.', '.gggggggggggggg.'], {'k': '#1a2430', 'w': c, 'g': d}))
                       for c, d in (('#f0ffd0', '#a8c880'), ('#4c6c5c', '#2c4438'))],
     }
-    blimp = []
-    for lamp in ('#ffc982', '#7b3f72'):
-        w, h = 66, 30
-        yy, xx = np.mgrid[0:h, 0:w]
-        hull = ((xx - 30) / 29) ** 2 + ((yy - 11) / 10.5) ** 2
-        light = np.clip(.75 - (yy - 11) / 20 - (xx - 30) / 120 + (noise(w, h, 2, 52) - .5) * .15, 0, 1)
-        a = ramp(light, ['#3b204f', '#5d3264', '#7b3f72', '#99557e', '#c57d93'])
-        a[hull > 1] = 0
-        a[(xx > 52) & (np.abs(yy - 11) < (xx - 50) * .75) & (xx < 65)] = (164, 55, 88, 255)
-        a[(np.abs(yy - 14) < 3) & (hull < .8)] = (*rgb('#241837'), 255)
-        a[(np.abs(yy - 14) < 2) & (hull < .7) & ((xx // 3) % 2 == 0)] = (*rgb(lamp), 255)
-        a[22:27, 20:36] = (*rgb('#241837'), 255)
-        a[23:25, 22:34:3] = (*rgb(lamp), 255)
-        blimp.append((ink(image(a)), 1, 1))
-    out['blimp'] = blimp
+    out['blimp'] = prop('blimp', 1, 1, 2)
     lantern = []
     for glow in ('#fff6b4', '#ffb0d8'):
         rows = ['...k...', '...k...', '.ggggg.', 'rrpppr.', 'rpwwpr.', 'rpwwpr.', 'rrppprr', '.rrrrr.', '.ggggg.', '...y...', '..y.y..']

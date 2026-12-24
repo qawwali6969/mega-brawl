@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -22,6 +23,10 @@ POSES = {
     "thrower": ("walk2", "walk3", "walk4", "attack3", "idle1", "walk0", (145, 111, 43), 11),
     "grappler": ("walk2", "attack3", "walk2", "attack2", "attack0", "walk0", (178, 81, 46), 14),
     "spinner": ("walk4", "attack0", "walk3", "attack3", "idle1", "walk5", (150, 100, 66), 12),
+    "lasher": ("walk2", "attack6", "walk1", "attack2", "attack6", "walk0", (190, 110, 66), 12),
+    "bomber": ("walk3", "attack0", "walk3", "attack4", "attack4", "walk0", (70, 68, 78), 14),
+    "skater": ("walk3", "attack0", "walk3", "attack1", "attack0", "walk4", (120, 68, 40), 12),
+    "ronin": ("walk3", "attack0", "walk3", "attack5", "attack5", "walk0", (190, 120, 70), 13),
 }
 
 
@@ -184,7 +189,8 @@ def main():
     path = ROOT / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     built = {}
-    for name in POSES:
+    # Name enemies on the command line to leave the other sheets untouched.
+    for name in sys.argv[1:] or POSES:
         with Image.open(ROOT / f"{name}.png") as sheet:
             atlas, entries = append_spawns(name, sheet.convert("RGBA"), manifest[name])
         manifest[name].update(entries)

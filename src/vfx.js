@@ -74,6 +74,18 @@ export function actorVfx(actor, tick) {
       back.push(stamp('cyclone', colors ?? palettes.cyan, 0, -30, beat + 3, way, actor.boss ? 1.3 : .8));
       front.push(stamp('cyclone', colors ?? palettes.cyan, 0, -17, beat, way, actor.boss ? 1.15 : .7));
       break;
+    case 'skate':
+      if (actor.timer > 38 || actor.timer <= 26) back.push(stamp('bolt', palettes.gold, -way * 24, -5, beat, way, .45));
+      break;
+    case 'lob':
+      if (actor.timer < 36 && actor.timer >= 28) front.push(stamp('flash', palettes.piston, way * 24, -48, Math.floor((35 - actor.timer) / 2), way, .8));
+      break;
+    case 'parry':
+      front.push(stamp('barrier', palettes.gold, way * 20, -32, beat, way, .8));
+      break;
+    case 'slash':
+      if (actor.timer < 17 && actor.timer > 7) front.push(stamp('sweep', palettes.steel, way * 30, -26, Math.floor((16 - actor.timer) / 3), way, .8));
+      break;
     case 'guard':
       front.push(stamp('barrier', colors, way * 23, -30, beat, way, big));
       break;
@@ -105,6 +117,8 @@ export function actorVfx(actor, tick) {
         front.push(stamp('barrier', palettes.steel, way * 22, -30, beat, way));
       } else if (actor.kind === 'brawler' && ((actor.timer <= 20 && actor.timer > 15) || (actor.timer <= 8 && actor.timer > 3))) {
         front.push(stamp('claws', palettes.dust, way * 22, -30, 2, way, .7));
+      } else if ((actor.kind === 'lasher' || actor.kind === 'skater') && actor.timer <= 13 && actor.timer > 7) {
+        front.push(stamp('flash', palettes.steel, way * 34, -34, Math.floor((13 - actor.timer) / 2), way, .8));
       }
       break;
   }

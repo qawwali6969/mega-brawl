@@ -7,9 +7,14 @@ const stats = {
   blocker: { hp: 42, speed: .67, range: 23, tell: 21 },
   jumper: { hp: 30, speed: 1.01, range: 71, tell: 24 },
   heavy: { hp: 66, speed: .56, range: 28, tell: 38 },
-  thrower: { hp: 26, speed: 1.05, range: 135, tell: 22, attack: 'throw', duration: 20 },
+  thrower: { hp: 26, speed: 1.05, range: 135, tell: 22, attack: 'throw', duration: 20, space: 58 },
   grappler: { hp: 50, speed: .78, range: 44, tell: 22, attack: 'lunge', duration: 16 },
   spinner: { hp: 34, speed: 1.12, range: 86, tell: 20, attack: 'spin', duration: 30 },
+  // `close` picks a melee strike inside that distance; `space` is the gap a ranged enemy keeps.
+  lasher: { hp: 36, speed: .98, range: 84, tell: 26, attack: 'lash', duration: 44, close: 30, stop: 62 },
+  bomber: { hp: 44, speed: .76, range: 142, tell: 30, attack: 'lob', duration: 54, space: 62 },
+  skater: { hp: 28, speed: 1.36, range: 128, tell: 24, attack: 'skate', duration: 64, close: 30 },
+  ronin: { hp: 48, speed: .82, range: 42, tell: 14, attack: 'parry', duration: 48 },
 };
 const strikes = {
   punk1: { damage: 6, range: 23, depth: 9, height: 12 },
@@ -24,6 +29,12 @@ const strikes = {
   knife: { damage: 9, range: 8, depth: 5, height: 12, bothSides: true },
   grapple: { damage: 18, range: 18, depth: 10, height: 10, launch: 4.5 },
   cyclone: { damage: 12, range: 23, depth: 13, height: 14, launch: 2.9, bothSides: true },
+  lash: { damage: 8, range: 90, reach: 20, depth: 6, height: 16, push: 0 },
+  kick: { damage: 11, range: 31, depth: 10, height: 16, launch: 2.8 },
+  skate: { damage: 10, range: 20, depth: 9, height: 14, launch: 2.6 },
+  slash: { damage: 17, range: 45, depth: 11, height: 16, launch: 3.6 },
+  firebomb: { damage: 13, range: 21, depth: 9, height: 16, launch: 2.6, bothSides: true },
+  fire: { damage: 6, range: 19, depth: 6, height: 7, push: 1.4, bothSides: true },
   bossSpin: { damage: 18, range: 31, depth: 16, height: 16, launch: 3.5, bothSides: true },
   molten: { damage: 17, range: 12, depth: 9, height: 14, bothSides: true },
   shuriken: { damage: 11, range: 8, depth: 5, height: 12, bothSides: true },
@@ -239,16 +250,25 @@ function chargeSuper(world, hero) {
   hero.superMeter = Math.min(hero.maxSuper, hero.superMeter + 8 + Math.min(12, (world.combo || 0) * 2));
 }
 
+const SLASH_TICKS = 26;
+function counter(world, enemy) {
+  enemy.mode = enemy.pose = 'slash';
+  enemy.timer = SLASH_TICKS;
+  enemy.telegraph = true;
+  world.particle('label', enemy.x, enemy.y, 50, 'COUNTER');
+}
+
 function damage(world, attacker, target, move) {
   const juggle = !move.team && !target.hero && target.down > 0 && target.z > 0 && target.juggleCount < 4;
   if (target.hp <= 0 || target.invuln || target.attack?.move.immune
     || (!move.team && ((target.down && !juggle) || !intersects(attacker, target, move)))) return false;
   const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
-  const guarding = !juggle && (target.kind === 'blocker' || target.mode === 'guard') &&
+  const guarding = !juggle && (target.kind === 'blocker' || target.mode === 'guard' || target.mode === 'parry') &&
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
   if (guarding && !move.launch) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
     world.impact(target.x, target.y, target.z + 23, 'block', 3, 'clang', way);
+    if (target.mode === 'parry' && attacker.hero) counter(world, target);
     return true;
   }
   const amount = target.hero ? Math.round(move.damage * difficultyFor(world.difficulty).damage) : move.damage;
@@ -329,7 +349,38 @@ function strikeHeroes(world, attacker, move) {
   return connected;
 }
 
+const LOB_TICKS = 38, LOB_GRAVITY = .3;
+const FIRE_TICKS = 100;
+function lob(world, enemy, hero) {
+  const x = enemy.x + enemy.facing * 18, z = 52;
+  const landingX = limitX(world, enemy, hero.x), landingY = clamp(hero.y, TOP, BOTTOM);
+  (world.projectiles ??= []).push({
+    sprite: 'firebomb', x, y: enemy.y, z, facing: enemy.facing, ttl: LOB_TICKS, landingX, landingY,
+    vx: (landingX - x) / LOB_TICKS, vy: (landingY - enemy.y) / LOB_TICKS, vz: LOB_GRAVITY * (LOB_TICKS + 1) / 2 - z / LOB_TICKS,
+  });
+}
+
+// A firebomb always lands on its marker, then burns there; the flames can be jumped.
+function updateFire(world, projectile) {
+  const burning = projectile.sprite === 'fire';
+  if (burning) {
+    projectile.age++;
+    if (projectile.age > 8 && projectile.ttl > 16) strikeHeroes(world, projectile, strikes.fire);
+    return --projectile.ttl > 0;
+  }
+  projectile.x += projectile.vx;
+  projectile.y += projectile.vy;
+  projectile.z += projectile.vz -= LOB_GRAVITY;
+  if (--projectile.ttl > 0) return true;
+  Object.assign(projectile, { sprite: 'fire', x: projectile.landingX, y: projectile.landingY, z: 0, facing: 1, age: 0, ttl: FIRE_TICKS });
+  strikeHeroes(world, projectile, strikes.firebomb);
+  hitExplosiveBarrel(world, projectile, strikes.firebomb);
+  world.impact(projectile.x, projectile.y, 8, 'dust', 2, 'heavy', 0, 2);
+  return true;
+}
+
 export function updateProjectile(world, projectile) {
+  if (projectile.sprite === 'firebomb' || projectile.sprite === 'fire') return updateFire(world, projectile);
   const speed = projectile.owner === 'hero' ? 1 : difficultyFor(world.difficulty).speed;
   projectile.x += projectile.vx * speed;
   projectile.y += (projectile.vy ?? 0) * speed;
@@ -528,7 +579,7 @@ function inGrabRange(hero, enemy, facing) {
 
 function tryGrab(world, hero, facing) {
   const target = world.enemies.find(enemy => enemy.hp && !enemy.boss && !enemy.down && !enemy.z && !enemy.held
-    && !['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin'].includes(enemy.mode)
+    && !['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin', 'skate'].includes(enemy.mode)
     && !hero.expiredGrabs.has(enemy) && inGrabRange(hero, enemy, facing));
   if (!target) return;
   Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt' });
@@ -702,8 +753,8 @@ function approach(enemy, hero, speed, lane, stop) {
   if (Math.abs(dy) > 1) enemy.y += clamp(dy, -speed * .74, speed * .74);
 }
 
-const activeAttacks = new Set(['wind', 'rush', 'leap', 'strike', 'throw', 'lunge', 'spin']);
-const THROWER_SPACE = 58;
+const activeAttacks = new Set(['wind', 'rush', 'leap', 'strike', 'throw', 'lunge', 'spin', 'lash', 'lob', 'skate', 'parry', 'slash']);
+const spaceOf = enemy => stats[enemy.kind]?.space ?? 0;
 
 function canAttack(enemy, hero) {
   return Math.abs(hero.x - enemy.x) <= (enemy.boss ? 112 : stats[enemy.kind].range)
@@ -729,7 +780,7 @@ export function coordinateEnemies(world) {
 
 function coordinate(hero, group, attackSlots) {
   const [solo] = group;
-  if (group.length === 1 && solo.kind === 'thrower' && solo.mode === 'approach') {
+  if (group.length === 1 && spaceOf(solo) && solo.mode === 'approach') {
     solo.flank = dir(solo.x - hero.x);
   }
   const left = group.filter(enemy => enemy.flank === -1);
@@ -755,7 +806,7 @@ function coordinate(hero, group, attackSlots) {
   if (!hero.hp) return;
   const distance = enemy => Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
   const available = group.filter(enemy => enemy.mode === 'approach' && enemy.cooldown <= 1
-    && (enemy.kind !== 'thrower' || Math.abs(enemy.x - hero.x) >= THROWER_SPACE));
+    && Math.abs(enemy.x - hero.x) >= spaceOf(enemy));
   available.sort((a, b) => Number(canAttack(b, hero)) - Number(canAttack(a, hero)) || distance(a) - distance(b));
   for (const enemy of available.slice(0, Math.max(0, attackSlots - busy.length))) enemy.slot = true;
 }
@@ -788,7 +839,7 @@ function windup(world, enemy, hero, dx) {
   enemy.enraged = enemy.boss && (enemy.phase ? enemy.phase === 3 : enemy.hp <= enemy.maxHP / 2);
   enemy.pattern = enemy.boss
     ? profile.moves[enemy.turn++ % profile.moves.length]
-    : (stats[enemy.kind].attack ?? { dasher: 'rush', jumper: 'leap' }[enemy.kind] ?? 'strike');
+    : Math.abs(dx) <= stats[enemy.kind].close ? 'strike' : (stats[enemy.kind].attack ?? { dasher: 'rush', jumper: 'leap' }[enemy.kind] ?? 'strike');
   const tell = enemy.boss ? (enemy.enraged ? profile.fastTell ?? profile.tell : profile.tell) : stats[enemy.kind].tell;
   enemy.timer = enemyTicks(tell, difficultyFor(world.difficulty));
   enemy.telegraph = true;
@@ -810,7 +861,7 @@ function execute(enemy, hero) {
     enemy.leapY = clamp((hero.y - enemy.y) / 24, -1.1, 1.1);
   } else {
     const bossDuration = { slam: 24, dash: 22, guard: 34, throw: 28, spin: 32, blink: 19 };
-    enemy.timer = info?.duration ?? (enemy.mode === 'rush' ? (enemy.enraged ? 31 : 27) :
+    enemy.timer = (enemy.mode !== 'strike' && info?.duration) || (enemy.mode === 'rush' ? (enemy.enraged ? 31 : 27) :
       enemy.boss ? bossDuration[enemy.mode] : enemy.kind === 'brawler' ? 23 : 17);
     if (info?.attack) enemy.pose = enemy.mode;
     if (enemy.mode === 'spin') {
@@ -860,6 +911,45 @@ function wallBounce(world, enemy, vx) {
   enemy.wallBounced = enemy.bounce = true;
   world.impact(enemy.x, enemy.y, enemy.z + 18, 'block', 3, 'heavy', way, 2);
   world.particle('label', enemy.x, enemy.y, enemy.z + 40, 'WALL BOUNCE');
+}
+
+// The chain only bites at a distance: it drags the hero in, and a kick follows once the stun wears off.
+function lash(world, enemy, difficulty) {
+  if (enemy.timer === 32) {
+    for (const hero of party(world)) {
+      if (!damage(world, enemy, hero, strikes.lash)) continue;
+      enemy.connected = true;
+      if (!hero.hp) continue;
+      // Speed decays by .89 a tick, so this covers the gap down to kicking distance.
+      hero.vx = -enemy.facing * Math.max(0, Math.abs(hero.x - enemy.x) - 24) * .11;
+      hero.invuln = 12;
+    }
+    world.sound('clang');
+  }
+  if (enemy.timer === 8 && enemy.connected) strikeHeroes(world, enemy, strikes.kick);
+  if (!enemy.connected && enemy.timer < 20) enemy.pose = 'follow';
+  if (!--enemy.timer) recover(enemy, 24, difficulty);
+}
+
+const SKATE_BRAKE = 38, SKATE_TURN = 26;
+// Two passes with a braking turn between them, when the skater lines up with the hero again.
+function skate(world, enemy, hero, pace, difficulty) {
+  if (enemy.timer > SKATE_BRAKE || enemy.timer <= SKATE_TURN) {
+    const x = enemy.x;
+    enemy.x += enemy.facing * 5 * pace;
+    bounds(world, enemy);
+    if (!enemy.connected) enemy.connected = strikeHeroes(world, enemy, strikes.skate);
+    if (Math.abs(enemy.x - x) < .5) enemy.timer = enemy.timer > SKATE_BRAKE ? SKATE_BRAKE + 1 : 1;
+  } else {
+    enemy.x += enemy.facing * 2.4 * pace * (enemy.timer - SKATE_TURN) / (SKATE_BRAKE - SKATE_TURN);
+    enemy.y += clamp(hero.y - enemy.y, -1.5 * pace, 1.5 * pace);
+    if (enemy.timer === SKATE_BRAKE) world.particle('dust', enemy.x, enemy.y, 1);
+    if (enemy.timer === SKATE_TURN + 1) {
+      enemy.facing = dir(hero.x - enemy.x);
+      enemy.connected = false;
+    }
+  }
+  if (!--enemy.timer) recover(enemy, 24, difficulty);
 }
 
 function updateEnemySpawn(enemy) {
@@ -947,7 +1037,7 @@ export function updateEnemy(world, enemy, index) {
     const range = enemy.boss ? 112 : info.range;
     const wrongSide = enemy.flank && dx * enemy.flank > 0;
     const slotted = enemy.slot !== false && !enemy.cooldown;
-    if (enemy.kind === 'thrower' && !wrongSide && Math.abs(dx) < THROWER_SPACE) {
+    if (!wrongSide && Math.abs(dx) < spaceOf(enemy)) {
       recover(enemy, 16, difficulty);
     } else if (slotted && !wrongSide && canAttack(enemy, hero) && hero.hp) windup(world, enemy, hero, dx);
     else {
@@ -955,7 +1045,7 @@ export function updateEnemy(world, enemy, index) {
       if (enemy.flank && (!slotted || wrongSide)) pace(world, enemy, hero, speed, beat, slotted);
       else {
         const lane = hero.y + (enemy.cooldown ? (index % 2 ? 7 : -7) : 0);
-        approach(enemy, hero, speed, lane, enemy.kind === 'thrower' ? THROWER_SPACE : Math.min(range - 3, 28));
+        approach(enemy, hero, speed, lane, spaceOf(enemy) || (info?.stop ?? Math.min(range - 3, 28)));
       }
       enemy.pose = oldX === enemy.x && oldY === enemy.y ? breathing(beat) : walk;
     }
@@ -1019,7 +1109,7 @@ export function updateEnemy(world, enemy, index) {
     if (enemy.kind === 'brawler') {
       if (enemy.timer === 20) strikeHeroes(world, enemy, strikes.punk1);
       if (enemy.timer === 8) strikeHeroes(world, enemy, strikes.punk2);
-    } else if (enemy.timer === 13) strikeHeroes(world, enemy, enemy.kind === 'heavy' ? strikes.slam : strikes.shield);
+    } else if (enemy.timer === 13) strikeHeroes(world, enemy, enemy.kind === 'heavy' ? strikes.slam : info.close ? strikes.kick : strikes.shield);
     if (!--enemy.timer) recover(enemy, 26, difficulty);
   } else if (enemy.mode === 'throw') {
     enemy.pose = enemy.timer > (enemy.phase === 2 ? 8 : 9) ? 'throw' : 'follow';
@@ -1054,10 +1144,37 @@ export function updateEnemy(world, enemy, index) {
     enemy.spinY = enemy.y - oldY;
     if (!enemy.connected && enemy.timer > 7) enemy.connected = strikeHeroes(world, enemy, enemy.boss ? strikes.bossSpin : strikes.cyclone);
     if (!--enemy.timer) recover(enemy, 22, difficulty);
+  } else if (enemy.mode === 'lash') {
+    lash(world, enemy, difficulty);
+  } else if (enemy.mode === 'lob') {
+    // The bomber gloats after a throw, which is the opening to rush him.
+    if (enemy.timer === 36) {
+      lob(world, enemy, hero);
+      world.sound('jump');
+    }
+    if (!--enemy.timer) recover(enemy, 26, difficulty);
+  } else if (enemy.mode === 'skate') {
+    skate(world, enemy, hero, paceScale, difficulty);
+  } else if (enemy.mode === 'parry') {
+    enemy.facing = dir(dx);
+    if (!--enemy.timer) {
+      enemy.mode = enemy.pose = 'slash';
+      enemy.timer = SLASH_TICKS;
+      enemy.telegraph = true;
+    }
+  } else if (enemy.mode === 'slash') {
+    if (enemy.timer <= 18) enemy.telegraph = false;
+    if (enemy.timer <= 18 && enemy.timer > 13) enemy.x += enemy.facing * 3 * paceScale;
+    if (enemy.timer === 14) {
+      bounds(world, enemy);
+      strikeHeroes(world, enemy, strikes.slash);
+      world.sound('punch');
+    }
+    if (!--enemy.timer) recover(enemy, 30, difficulty);
   } else if (enemy.mode === 'retreat') {
     enemy.facing = dir(dx);
     const next = limitX(world, enemy, enemy.x - enemy.facing * speed * 1.25);
-    const sidestep = enemy.kind === 'thrower' && Math.abs(dx) < THROWER_SPACE && next === enemy.x;
+    const sidestep = Math.abs(dx) < spaceOf(enemy) && next === enemy.x;
     if (sidestep) enemy.y += (hero.y < (TOP + BOTTOM) / 2 ? 1 : -1) * speed;
     enemy.pose = next !== enemy.x || sidestep ? walk : 'idle';
     enemy.x = next;

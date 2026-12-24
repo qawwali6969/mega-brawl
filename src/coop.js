@@ -95,7 +95,7 @@ const enemyFields = [
   'mode', 'timer', 'pattern', 'telegraph', 'stage', 'phase', 'landingX', 'landingY', 'spinX', 'spinY',
   'spawnType', 'spawnTick', 'spawnDuration', 'pitFall',
 ];
-const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age'];
+const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age', 'ttl', 'landingX', 'landingY'];
 const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label', 'color', 'size', 'harmless'];
 const worldFields = [
   'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'comboSlot', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',

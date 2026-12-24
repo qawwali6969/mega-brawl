@@ -1,7 +1,7 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
-import { comboSheet, drawActor, drawBossPortrait, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
+import { comboSheet, drawActor, drawBossPortrait, drawEnemyFx, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
@@ -195,7 +195,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       world.maxCombo = Math.max(world.maxCombo, world.combo);
     },
     defeat(enemy, way, lootSpot = enemy) {
-      const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, thrower: 300, grappler: 450, spinner: 400, boss: 1800 };
+      const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, thrower: 300, grappler: 450, spinner: 400, lasher: 400, bomber: 450, skater: 350, ronin: 550, boss: 1800 };
       score(points[enemy.kind]);
       world.defeated++;
       world.totalDefeated++;
@@ -1210,6 +1210,17 @@ function actorShadow(obj, x, y) {
   const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
   shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
 }
+function chain(enemy, x, y) {
+  const { timer } = enemy;
+  if (enemy.mode !== 'lash' || timer > 38 || timer <= 18) return;
+  const [index, reach] = timer > 32 ? [0, 27] : timer > 27 ? [1, 25] : timer > 22 ? [2, 25] : [0, 12];
+  drawEnemyFx(ctx, 'chain', index, x + enemy.facing * reach, y - (timer > 32 ? 40 : timer > 24 ? 34 : 27), enemy.facing);
+}
+function drawFire(fire, x, y) {
+  const { ttl, age } = fire;
+  const index = age < 4 ? 0 : age < 9 ? 1 : ttl < 7 ? 7 : ttl < 16 ? 6 : 2 + Math.floor(age / 6) % 4;
+  drawEnemyFx(ctx, 'fire', index, x, y);
+}
 function dropBounce(obj) {
   return Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3);
 }
@@ -1244,7 +1255,7 @@ function actorGround(obj, x, y) {
     return;
   }
   const dodge = obj.pose === 'dodge';
-  if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush') || obj.mode === 'dash') {
+  if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush') || obj.mode === 'dash' || (obj.mode === 'skate' && (obj.timer > 38 || obj.timer <= 26))) {
     const way = dodge ? obj.dodgeDir : obj.facing;
     const tint = dodge ? 'brightness(0) invert(94%) sepia(70%) saturate(700%) hue-rotate(125deg)' : undefined;
     for (const [distance, opacity] of [[16,.18],[8,.32]]) {
@@ -1264,6 +1275,7 @@ function actorGround(obj, x, y) {
   for (const effect of effects.back) drawEffect(ctx, effect, x, y - obj.z);
   drawActor(ctx, obj, x, y, world.tick);
   for (const effect of effects.front) drawEffect(ctx, effect, x, y - obj.z);
+  chain(obj, x, y);
   if (obj.weapon && !['down', 'hurt', 'dodge', 'grab', 'throw'].includes(obj.pose)
       && (!obj.invuln || obj.hitFlash || world.tick % 6 < 3)) {
     const art = items[obj.weapon.kind];
@@ -1276,17 +1288,17 @@ function actorGround(obj, x, y) {
   }
 }
 const projectilePalettes = {
-  molten: palettes.piston, shuriken: palettes.violet, volt: palettes.toxic, energy: palettes.gold,
+  molten: palettes.piston, firebomb: palettes.piston, shuriken: palettes.violet, volt: palettes.toxic, energy: palettes.gold,
 };
 const bossTells = ['dust', 'cyan', 'violet', 'piston', 'violet', 'gold', 'toxic', 'gold'];
 function directionalTells() {
   for (const enemy of world.enemies) {
     const x = Math.round(enemy.x - world.camera), y = Math.round(enemy.y);
-    if (enemy.mode === 'wind' && ['rush', 'dash', 'throw', 'lunge', 'spin', 'slam', 'blink'].includes(enemy.pattern)) {
+    if (enemy.mode === 'wind' && ['rush', 'dash', 'throw', 'lunge', 'spin', 'slam', 'blink', 'lash', 'skate'].includes(enemy.pattern)) {
       const color = world.tick % 8 < 4 ? cream : '#fc7b75';
       for (let i = 0; i < 3; i++) {
-        const p = x + enemy.facing * (12 + i * (enemy.pattern === 'throw' ? 19 : 10));
-        const lane = y + (enemy.pattern === 'throw' ? -11 : 7);
+        const p = x + enemy.facing * (12 + i * (['throw', 'lash'].includes(enemy.pattern) ? 19 : 10));
+        const lane = y + (['throw', 'lash'].includes(enemy.pattern) ? -11 : 7);
         spr(ctx, 'chevron', p, lane, { flip: enemy.facing < 0, tint: enemy.pattern === 'spin' ? '#8cebf1' : color });
       }
     } else if (enemy.kind === 'dasher' && enemy.mode === 'rush') {
@@ -1353,6 +1365,10 @@ function scene() {
     if (boss.stage !== 2) ring('red', x, y, rx, ry);
     spr(ctx, 'target', x, y, { tint: color });
   }
+  for (const { sprite, landingX, landingY } of world.projectiles) {
+    if (sprite !== 'firebomb') continue;
+    spr(ctx, 'target', Math.round(landingX - world.camera), Math.round(landingY), { tint: world.tick % 8 < 4 ? '#ff7a4a' : '#ffd272' });
+  }
   const fighters = team().filter(hero => !hero.out);
   const drawables = [
     ...[...fighters, ...world.enemies].map(obj => [obj, 'actor']),
@@ -1378,8 +1394,9 @@ function scene() {
     if (x < -36 || x > VIEW_W + 36) continue;
     if (kind === 'actor') actorGround(obj, x, y);
     else if (kind === 'fx') drawParticle(obj, x, y);
+    else if (obj.sprite === 'fire') drawFire(obj, x, y);
     else if (kind === 'projectile') {
-      const art = items[obj.sprite];
+      const art = items[obj.sprite === 'firebomb' ? 'molten' : obj.sprite];
       ctx.save();
       ctx.translate(x, y - obj.z);
       ctx.scale(obj.facing, 1);

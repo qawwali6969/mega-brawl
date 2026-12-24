@@ -5,6 +5,13 @@ Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
+Four enemies need their own answer:
+
+- **Lasher:** her chain drags you in for a kick. Sidestep it, get close, or dodge before the kick.
+- **Bomber:** his firebomb lands on the marked spot and burns. Step off the marker, or jump the flames, and rush him while he gloats.
+- **Skater:** he rams past you, brakes, and comes back along your new lane.
+- **Ronin:** light hits on his raised sword get countered. Grab him or use a finisher.
+
 After choosing a solo fighter, choose a mode and difficulty. Use up/down to switch rows, left/right to pick an option, and Hit, Jump, or Enter/Start to confirm. On a touchscreen, tap each option and then the confirmation button.
 
 - **Story:** Choose an unlocked stage; on touchscreens, tap it twice. Clearing a stage unlocks the next one on this browser.

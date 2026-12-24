@@ -924,13 +924,14 @@ test('spinner sweeps diagonally and can hit behind its facing', () => {
   assert.equal(spinner.mode, 'retreat');
 });
 
-test('all eight regular enemy sheets exist and every frame lies inside its sheet', () => {
+test('every regular enemy sheet exists and every frame lies inside its sheet', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
   for (const [kind, counts] of Object.entries({
     ...Object.fromEntries(['brawler', 'dasher', 'blocker', 'heavy'].map(name => [name, { walk: 6, attack: 4, idle: 2 }])),
     jumper: { walk: 4, air: 3, idle: 2 },
     ...Object.fromEntries(['thrower', 'grappler', 'spinner'].map(name => [name, { walk: 6, attack: 4, idle: 2 }])),
+    ...Object.fromEntries(['lasher', 'bomber', 'skater', 'ronin'].map(name => [name, { walk: 8, attack: 7, idle: 2 }])),
   })) {
     const png = readFileSync(new URL(kind + '.png', root));
     assert.equal(png.toString('ascii', 1, 4), 'PNG');
@@ -977,7 +978,7 @@ test('each hero has dedicated rising, falling, dodge and landing cels', () => {
 test('each regular enemy has three bounded entry cels per spawn type and selects them in order', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
-  for (const kind of ['brawler', 'dasher', 'blocker', 'jumper', 'heavy', 'thrower', 'grappler', 'spinner']) {
+  for (const kind of ['brawler', 'dasher', 'blocker', 'jumper', 'heavy', 'thrower', 'grappler', 'spinner', 'lasher', 'bomber', 'skater', 'ronin']) {
     const png = readFileSync(new URL(kind + '.png', root));
     const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
     for (const animKind of ['manhole', 'window', 'door']) {
@@ -1078,13 +1079,13 @@ test('every frame the game can ask for exists in its sheet', () => {
     boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex', boss4: 'boss_slag_titan',
     boss5: 'boss_kage_viper', boss6: 'boss_rail_crusher', boss7: 'boss_dr_volt', boss8: 'boss_lord_kronos',
   };
-  const enemies = [['brawler'], ['dasher'], ['blocker'], ['jumper'], ['heavy'], ['thrower'], ['grappler'], ['spinner'], ...stages.map((_, stage) => ['boss', stage])];
+  const enemies = [['brawler'], ['dasher'], ['blocker'], ['jumper'], ['heavy'], ['thrower'], ['grappler'], ['spinner'], ['lasher'], ['bomber'], ['skater'], ['ronin'], ...stages.map((_, stage) => ['boss', stage])];
   for (const [kind, stage] of enemies) {
     const enemy = makeEnemy(kind, 0, 0, stage ?? 0, 1);
     const name = sheets[enemy.sprite] ?? enemy.sprite;
-    const attack = { dasher: 'rush', jumper: 'leap', thrower: 'throw', grappler: 'lunge', spinner: 'spin' }[kind] ?? 'strike';
+    const attack = { dasher: 'rush', jumper: 'leap', thrower: 'throw', grappler: 'lunge', spinner: 'spin', lasher: 'lash', bomber: 'lob', skater: 'skate', ronin: 'slash' }[kind] ?? 'strike';
     const modes = kind === 'boss'
-      ? ['wind', 'rush', 'leap', 'dash', 'guard', 'slam', 'throw', 'spin', 'blink', 'roar'] : ['wind', attack];
+      ? ['wind', 'rush', 'leap', 'dash', 'guard', 'slam', 'throw', 'spin', 'blink', 'roar'] : ['wind', attack, ...(kind === 'lasher' || kind === 'skater' ? ['strike'] : kind === 'ronin' ? ['parry'] : [])];
     for (let timer = 0; timer < 48; timer++) {
       for (const mode of ['approach', 'recover', 'retreat', ...modes]) {
         for (const pose of ['idle', 'breath', 'run1', 'run2', 'hurt', 'down', 'wind', 'air', 'dive', 'follow', 'cross', 'dash', 'guard', 'roar', 'slam', 'throw', 'spin', 'blink', ...(kind === 'boss' ? ['run3', 'run4'] : []), ...(kind === 'thrower' || kind === 'grappler' || kind === 'spinner' ? ['run3', 'run4', attack] : [])]) {
@@ -1192,7 +1193,7 @@ test('eight distinct stages have valid props, regular waves, and a final boss zo
     }
     assert.equal(makeEnemy('boss', 100, 184, i, -1).sprite, 'boss' + (i + 1));
   }
-  assert.equal(kinds.size, 8);
+  assert.equal(kinds.size, 12);
   assert.deepEqual(seenLoot, new Set(lootKinds));
   assert.ok(Object.hasOwn(weapons, stages[0].props[0][3]));
   assert.ok(Object.hasOwn(scoreBonuses, stages[0].props[1][3]));
@@ -1334,4 +1335,133 @@ test('redrawn bosses show their own frames for their signature moves', async () 
   }
   assert.deepEqual(moveFrame(boss('boss1', 'dash', 3), manifest.boss_dock_king, 0), ['attack', 3]);
   assert.equal(manifest.boss_portraits.length, 8);
+});
+
+test('lasher whips from range, drags the hero in, then kicks unless the hero dodges', () => {
+  for (const dodging of [false, true]) {
+    const lasher = activeFoe('lasher', 175);
+    const world = arena([lasher]);
+    enemyFrame(world);
+    assert.equal(lasher.pattern, 'lash');
+    while (lasher.mode === 'wind') enemyFrame(world);
+    while (!lasher.connected) enemyFrame(world);
+    assert.equal(world.hero.hp, 92);
+    assert.ok(world.hero.vx > 0 && !world.hero.down);
+    while (lasher.mode === 'lash') {
+      heroFrames(world, 1, dodging && lasher.timer < 14 ? new Map([[0, 'dodge']]) : undefined);
+      enemyFrame(world);
+      if (lasher.timer === 15) assert.ok(lasher.x - world.hero.x < 36);
+    }
+    assert.equal(world.hero.hp, dodging ? 92 : 81);
+    assert.equal(lasher.mode, 'retreat');
+  }
+});
+
+test('lasher whip misses a sidestep and point-blank range, where she kicks instead', () => {
+  const sidestep = activeFoe('lasher', 175);
+  const world = arena([sidestep]);
+  Object.assign(sidestep, { mode: 'lash', timer: 33, connected: false });
+  world.hero.y = 194;
+  enemyFrame(world);
+  assert.equal(world.hero.hp, 100);
+  const close = activeFoe('lasher', 124);
+  const melee = arena([close]);
+  enemyFrame(melee);
+  assert.equal(close.pattern, 'strike');
+  while (close.mode !== 'retreat') enemyFrame(melee);
+  assert.equal(melee.hero.hp, 89);
+});
+
+test('bomber lobs onto the marked spot and leaves a fire that burns out and can be jumped', () => {
+  const bomber = activeFoe('bomber', 210);
+  const world = arena([bomber]);
+  while (!world.projectiles.length) enemyFrame(world);
+  const [bomb] = world.projectiles;
+  assert.deepEqual([bomb.sprite, bomb.landingX, bomb.landingY], ['firebomb', 100, 184]);
+  world.hero.x = 40;
+  world.enemies = [];
+  let peak = 0;
+  while (bomb.sprite === 'firebomb') {
+    enemyFrame(world);
+    peak = Math.max(peak, bomb.z);
+  }
+  assert.ok(peak > 70);
+  assert.deepEqual([bomb.sprite, bomb.x, bomb.y, bomb.z], ['fire', 100, 184, 0]);
+  assert.equal(world.hero.hp, 100);
+  for (let tick = 0; tick < 12; tick++) enemyFrame(world);
+  Object.assign(world.hero, { x: 100, z: 20 });
+  enemyFrame(world);
+  assert.equal(world.hero.hp, 100);
+  world.hero.z = 0;
+  enemyFrame(world);
+  enemyFrame(world);
+  assert.equal(world.hero.hp, 94);
+  for (let tick = 0; tick < 100; tick++) enemyFrame(world);
+  assert.equal(world.projectiles.length, 0);
+});
+
+test('skater rams past the hero, brakes, and comes back for a second pass on the new lane', () => {
+  const skater = activeFoe('skater', 200);
+  const world = arena([skater]);
+  world.hero.x = 130;
+  enemyFrame(world);
+  assert.equal(skater.pattern, 'skate');
+  while (skater.mode === 'wind') enemyFrame(world);
+  world.hero.y = 200;
+  while (skater.timer > 38) enemyFrame(world);
+  assert.equal(world.hero.hp, 100);
+  assert.ok(skater.x < world.hero.x);
+  while (skater.timer > 26) enemyFrame(world);
+  assert.equal(skater.facing, 1);
+  while (skater.mode === 'skate') enemyFrame(world);
+  assert.equal(world.hero.hp, 90);
+});
+
+test('ronin parry counters a light hit but breaks on a finisher or a grab', () => {
+  const parrying = () => Object.assign(activeFoe('ronin', 122), { mode: 'parry', pose: 'parry', timer: 40 });
+  const ronin = parrying();
+  const world = arena([ronin]);
+  heroFrames(world, 5, new Map([[0, 'attack']]));
+  assert.equal(ronin.hp, 48);
+  assert.equal(ronin.mode, 'slash');
+  while (ronin.mode === 'slash') enemyFrame(world);
+  assert.equal(world.hero.hp, 83);
+
+  const broken = parrying();
+  const finisher = arena([broken]);
+  finisher.hero.attack = { move: heroes.rivet.combo[2], tick: 6, hit: new Set() };
+  heroFrames(finisher, 1);
+  assert.equal(broken.hp, 48 - 23);
+  assert.ok(broken.down);
+
+  const seized = parrying();
+  const grab = arena([seized]);
+  seized.x = 114;
+  heroFrames(grab, 1, undefined, key => key === 'right');
+  assert.ok(seized.held);
+});
+
+test('ronin slashes on his own when nobody tests the parry', () => {
+  const ronin = activeFoe('ronin', 135);
+  const world = arena([ronin]);
+  const seen = [];
+  for (let tick = 0; tick < 110; tick++) {
+    enemyFrame(world);
+    if (ronin.mode !== seen.at(-1)) seen.push(ronin.mode);
+  }
+  assert.deepEqual(seen.slice(0, 4), ['wind', 'parry', 'slash', 'retreat']);
+  assert.equal(world.hero.hp, 83);
+});
+
+test('the newer enemies walk through eight frames and use at least six attack frames', () => {
+  const modes = { lasher: ['lash', 'strike'], bomber: ['wind', 'lob'], skater: ['wind', 'skate', 'strike'], ronin: ['parry', 'slash'] };
+  for (const [kind, list] of Object.entries(modes)) {
+    const walk = new Set(), attack = new Set();
+    for (let tick = 0; tick < 64; tick++) walk.add(frameFor({ kind, sprite: kind, pose: 'run1' }, tick)[1]);
+    for (const mode of [...list, 'wind']) {
+      for (let timer = 0; timer < 64; timer++) attack.add(frameFor({ kind, sprite: kind, mode, pose: mode, timer }, 0)[1]);
+    }
+    assert.equal(walk.size, 8, kind);
+    assert.ok(attack.size >= 6, `${kind} ${[...attack]}`);
+  }
 });

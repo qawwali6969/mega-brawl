@@ -230,7 +230,8 @@ test('hero specials and every enemy and boss attack have a VFX sprite', () => {
     assert.equal(count(hero), normal + 1);
   }
   const attacks = [['dasher', 'rush', 10], ['jumper', 'leap', 0], ['grappler', 'lunge', 12], ['spinner', 'spin', 20],
-    ['thrower', 'throw', 14], ['heavy', 'strike', 10], ['blocker', 'strike', 12], ['brawler', 'strike', 18]];
+    ['thrower', 'throw', 14], ['heavy', 'strike', 10], ['blocker', 'strike', 12], ['brawler', 'strike', 18],
+    ['lasher', 'strike', 12], ['bomber', 'lob', 32], ['skater', 'skate', 50], ['ronin', 'parry', 20], ['ronin', 'slash', 12]];
   for (const [kind, mode, timer] of attacks) {
     assert.ok(count({ ...makeEnemy(kind, 0, 184, 0, 1), mode, timer }), `${kind} ${mode}`);
   }

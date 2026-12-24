@@ -11,6 +11,7 @@ HEROES = {"rivet": 58, "nika": 56, "goran": 66}
 ENEMIES = {
     "brawler": 56, "dasher": 56, "blocker": 56, "jumper": 56, "heavy": 64,
     "thrower": 56, "grappler": 60, "spinner": 56,
+    "lasher": 57, "bomber": 58, "skater": 57, "ronin": 60,
     "boss_dock_king": 72, "boss_iron_warden": 72, "boss_queen_vex": 72,
     "boss_slag_titan": 72, "boss_kage_viper": 72, "boss_rail_crusher": 72,
     "boss_dr_volt": 72, "boss_lord_kronos": 72,
@@ -68,6 +69,13 @@ GRID_SHEETS = {
         "throw": [(0, 4), (0, 5)],
     },
 }
+# Enemies drawn as a 3x4 raw/<name>_move.png and a 2x4 raw/<name>_fight.png grid.
+# The first figure of each is the neutral stance that sets that sheet's scale.
+MOVE_GRID, FIGHT_GRID = (3, 4), (2, 4)
+PAIRED = ("lasher", "bomber", "skater", "ronin")
+# Rows of raw/chain_sheet.png as (top, bottom, x spans to keep): the grip and spare links are cut away.
+CHAIN = ((30, 146, ((190, 482),)), (600, 720, ((204, 516), (1291, 1506))), (435, 521, ((204, 516), (1291, 1492))))
+CHAIN_SCALE, FIRE_WIDTH = .135, 46
 PORTRAIT = 168
 CAR_WIDTH, BIKE_SCALE = 216, .11
 # Seated heights: a little shorter than each hero stands.
@@ -203,6 +211,11 @@ def center_x(art, top, bottom):
     return sum(columns) / len(columns)
 
 
+def center_y(art):
+    rows = [i // art.width for i, a in enumerate(art.getchannel("A").tobytes()) if a]
+    return sum(rows) / len(rows)
+
+
 def sole_x(art):
     sole = art.getchannel("A").crop((0, art.height - max(3, art.height // 9), art.width, art.height))
     left, _, right, _ = sole.getbbox()
@@ -260,13 +273,18 @@ def animations(name, height):
     return anims
 
 
-def grid_cells(image, rows, columns):
-    """Every figure of a grid sheet, with the loose effects that fall in its cell."""
-    masks = {}
+def grid_cells(image, rows, columns, loose=True):
+    """Every figure of a grid sheet, with the loose effects that fall in its cell unless `loose` is off."""
+    masks, largest = {}, {}
     for pixels, (left, top, right, bottom) in blobs(image):
         if len(pixels) <= 12:
             continue
         cell = ((top+bottom) * rows // (2*image.height), (left+right) * columns // (2*image.width))
+        if not loose:
+            if len(pixels) < largest.get(cell, 0):
+                continue
+            largest[cell] = len(pixels)
+            masks.pop(cell, None)
         mask = masks.setdefault(cell, bytearray(image.width * image.height))
         for i in pixels:
             mask[i] = 255
@@ -308,6 +326,49 @@ def grid_animations(name, height):
     layout = {"walk": WALK, "idle": [(0, 0), (0, 1)], "hurt": [(3, 2)], "down": [(3, 3)], **GRID_SHEETS[name]}
     scale = height / cells[0, 0].height
     return {anim: [(outline(cut(cells[cell], scale)), 0) for cell in picks] for anim, picks in layout.items()}
+
+
+def paired_animations(name, height):
+    def cells(sheet, grid):
+        found = grid_cells(open_raw(f"{name}_{sheet}.png"), *grid, loose=False)
+        scale = height / found[0, 0].height
+        return [(outline(cut(found[row, column], scale)), 0) for row in range(grid[0]) for column in range(grid[1])]
+
+    idle, breath, hurt, down, *walk = cells("move", MOVE_GRID)
+    return {"walk": walk, "attack": cells("fight", FIGHT_GRID)[1:], "idle": [idle, breath], "hurt": [hurt], "down": [down]}
+
+
+def build_enemy_fx():
+    """The lasher's chain at three lengths and the bomber's ground fire, as [x, y, w, h, anchor x, anchor y]."""
+    raw = open_raw("chain_sheet.png")
+    chain = []
+    for top, bottom, spans in CHAIN:
+        art = Image.new("RGBA", (sum(right - left for left, right in spans), bottom - top))
+        x = 0
+        for left, right in spans:
+            art.paste(raw.crop((left, top, right, bottom)), (x, 0))
+            x += right - left
+        # Lift the steel so the links read against the night streets.
+        art = Image.merge("RGBA", [band.point(lambda v: min(255, round(v*1.7))) for band in art.split()])
+        art = shrink(art, CHAIN_SCALE)
+        chain.append((art, 0, round(center_y(art.crop((0, 0, 4, art.height))))))
+    cells = grid_cells(open_raw("fire_sheet.png"), 2, 4)
+    scale = FIRE_WIDTH / cells[0, 1].width
+    fire = [cut(cells[row, column], scale) for row in range(2) for column in range(4)]
+    fire = [(art, art.width // 2, art.height - 4) for art in fire]
+
+    rows, metadata, y = {"chain": chain, "fire": fire}, {}, 0
+    sheet = Image.new("RGBA", (max(sum(art.width + 2 for art, *_ in row) for row in rows.values()),
+                               sum(max(art.height for art, *_ in row) + 2 for row in rows.values())))
+    for name, row in rows.items():
+        colors, x = palette([art for art, *_ in row]), 0
+        for art, ax, ay in row:
+            sheet.paste(quantize(art, colors), (x, y))
+            metadata.setdefault(name, []).append([x, y, art.width, art.height, ax, ay])
+            x += art.width + 2
+        y += max(art.height for art, *_ in row) + 2
+    sheet.save(ROOT / "sprites" / "enemy_fx.png", optimize=True)
+    return metadata
 
 
 def key_black(art):
@@ -444,7 +505,8 @@ def quantize(art, colors):
 
 
 def build_sheet(name, height):
-    anims = (grid_animations if name in GRID_SHEETS else animations)(name, height)
+    build = paired_animations if name in PAIRED else grid_animations if name in GRID_SHEETS else animations
+    anims = build(name, height)
     colors = palette([art for frames in anims.values() for art, _ in frames])
     anims = {anim: [(quantize(art, colors), lift) for art, lift in frames] for anim, frames in anims.items()}
     # The supplied sheets have hit reactions but no lying frames. Bake that pose from the reaction.
@@ -505,7 +567,7 @@ def main():
     path = ROOT / "sprites" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     for name, height in (HEROES | ENEMIES).items():
-        if any((ROOT / "raw" / f"{name}_{sheet}.png").exists() for sheet in ("walk", "sheet")):
+        if any((ROOT / "raw" / f"{name}_{sheet}.png").exists() for sheet in ("walk", "sheet", "move")):
             manifest[name] = build_sheet(name, height)
         elif name in manifest:
             print(f"Keeping existing {name}: no raw art")
@@ -515,6 +577,8 @@ def main():
         manifest["portraits"] = build_portraits()
     if all((ROOT / "raw" / f"{name}_portrait.png").exists() for name in BOSSES):
         manifest["boss_portraits"] = build_boss_portraits()
+    if all((ROOT / "raw" / f"{name}_sheet.png").exists() for name in ("chain", "fire")):
+        manifest["enemy_fx"] = build_enemy_fx()
     if (ROOT / "raw" / "bonus_car_sheet.png").exists():
         build_car()
     if (ROOT / "raw" / "bonus_hoverbike.png").exists():

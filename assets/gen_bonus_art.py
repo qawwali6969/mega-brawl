@@ -1,113 +1,8 @@
-"""Car Smash and Hoverbike Run art: rendered vehicles and hand-built backdrops."""
+"""Car Smash and Hoverbike Run art: debris, obstacles and backdrops."""
 import numpy as np
 from PIL import Image, ImageDraw
 
 from px import Mat, ball, box, cyl, image, ink, noise, prism, render, rgb, tube
-
-CAR_W, CAR_H = 212, 92
-BIKE_W, BIKE_H = 104, 52
-
-
-def car(damage, sway=0):
-    """A long-hood muscle coupe in five states of wreckage, nose to the right."""
-    crush = (0, 0, 4, 11, 20)[damage]
-    dent = (0, .35, .8, 1.3, 1.9)[damage]
-
-    def bend(p, amp):
-        # Long diagonal creases, as folded sheet metal, rather than round pockmarks.
-        x, y = p[..., 0], p[..., 1]
-        fold = np.abs(np.sin(x * .085 + y * .16 + np.sin(x * .035))) - .5
-        return amp * 1.5 * np.clip(.6 + np.sin(x * .045 + 2), .15, 1.2) * fold
-
-    def scorch(p, base):
-        if damage < 2:
-            return base
-        x, y = p[:, 0], p[:, 1]
-        scrape = (np.abs(((x + y * 2.6) % 31) - 2) < .7) & (np.sin(x * .11) > .9 - damage * .4) & (y > 18)
-        base[scrape] = rgb('#b9b2ac')
-        base[y < 17 + damage * 2] *= .7
-        return base
-
-    def panels(p, base):
-        x, y = p[:, 0], p[:, 1]
-        base = scorch(p, base)
-        seam = (np.abs(x + 27) < .6) | (np.abs(x - 24) < .6)
-        base[seam & (y > 15) & (y < 42)] *= .25
-        base[(np.abs(y - 25) < .7) & (np.abs(x) < 86)] *= .5
-        stripe = (np.abs(p[:, 2]) > 3) & (np.abs(p[:, 2]) < 9) & (y > 37)
-        base[stripe] = rgb('#d9d4c4')
-        return base
-
-    body = [(-97, 16), (-98, 35), (-91, 41), (-62, 43), (-30, 43), (28, 41), (66, 39), (93, 35), (99, 29),
-            (99, 19), (92, 13), (-88, 12)]
-    roof = [(-64, 42), (-36, 62 - crush), (-20, 65 - crush), (8, 64 - crush), (18, 61 - crush), (38, 41)]
-    wheels = (-62, 64)
-
-    def shell(p):
-        d = prism(p, body, 30, 6)
-        for x in wheels:
-            d = np.maximum(d, -cyl(p, (x, 16, 0), 21, 40))
-        return d + bend(p, dent)
-
-    def cab(p):
-        return prism(p, roof, 24, 5) + bend(p, dent * .7)
-
-    def glass(p):
-        side = [(-55, 43), (-34, 59 - crush), (-19, 61 - crush), (-19, 43)]
-        front = [(-14, 43), (-14, 61 - crush), (7, 60 - crush), (15, 58 - crush), (31, 43)]
-        d = np.minimum(prism(p, side, 25, 1), prism(p, front, 25, 1))
-        if damage >= 3:
-            d = np.maximum(d, -(np.sin(p[..., 0] * .4) * 8 - p[..., 1] + 56 - crush))
-        return d
-
-    def cracks(p, base):
-        if damage:
-            x, y = p[:, 0] - 8, p[:, 1] - (53 - crush)
-            angle, radius = np.arctan2(y, x), np.hypot(x, y)
-            web = (np.abs(np.sin(angle * 5 + radius * .09)) < .13) | ((radius % 6 < .8) & (radius < 18))
-            base[web & (radius < 10 + damage * 9)] = (215, 240, 250)
-        return base
-
-    paint = Mat('#8e1420', 'paint', panels)
-    chrome = Mat('#b8c4d4', 'metal')
-    dark = Mat('#15121c')
-    tire = Mat('#24222c', tex=lambda p, b: np.where((np.abs(np.sin(p[:, 0] * 1.3) * np.sin(p[:, 1] * 1.3)) > .7)[:, None], b * .6, b))
-    parts = [(shell, paint), (cab, paint), (glass, Mat('#1d3f5c', 'glass', cracks)),
-             (lambda p: box(p, (0, 10.5, 0), (40, 3.5, 30), 1.5), Mat('#4a4f60', 'metal')),
-             (lambda p: box(p, (98, 17, 0), (4, 4, 30), 1.5), chrome),
-             (lambda p: box(p, (-97, 19, 0), (4, 4, 30), 1.5), chrome),
-             (lambda p: box(p, (97, 29, 18), (3, 3.5, 7), 1), Mat('#fff3c0', 'emit') if damage < 2 else dark),
-             (lambda p: box(p, (-97.5, 32, 18), (2.5, 4, 8), 1), Mat('#ff4a30', 'emit')),
-             (lambda p: box(p, (99, 24, 0), (1.5, 6, 14), .5), Mat('#2a2734', 'metal')),
-             (lambda p: tube(p, (-70, 10, 27), (-99, 11, 27), 3), chrome),
-             (lambda p: box(p, (-30, 34, 30.6), (5, 1.3, 1), .5), chrome),
-             (lambda p: tube(p, (26, 43, 27), (31, 47, 33), 2.2), chrome)]
-    if damage < 3:
-        parts.append((lambda p: prism(p, [(34, 39), (40, 46), (62, 44), (68, 38)], 11, 3) + bend(p, dent), Mat('#23202c', 'paint')))
-    running = []
-    for x in wheels:
-        flat = damage >= 3 and x > 0
-        cy = 13 if flat else 17
-        for z in (25, -25):
-            running += [
-                (lambda p, x=x, z=z, cy=cy: cyl(p, (x, cy, z), 17.5 if cy == 17 else 15, 8, r=4), tire),
-                (lambda p, x=x, z=z, cy=cy: np.maximum(cyl(p, (x, cy, z), 10.5, 9.4), -cyl(p, (x, cy, z + np.sign(z) * 9), 8, 4)), chrome),
-                (lambda p, x=x, z=z, cy=cy: cyl(p, (x, cy, z), 8, 5.6), Mat('#3a3f52', 'metal')),
-                (lambda p, x=x, z=z, cy=cy: np.min([tube(p, (x, cy, z + np.sign(z) * 7), (x + 9 * np.cos(a), cy + 9 * np.sin(a), z + np.sign(z) * 7), 1.6) for a in np.arange(5) * 1.2566 + .3], 0), chrome),
-            ]
-        parts.append((lambda p, x=x: np.maximum(cyl(p, (x, 17, 0), 22.5, 30.5), -cyl(p, (x, 16, 0), 19.5, 40)) + np.maximum(0, 20 - p[..., 1]) + bend(p, dent * .6), paint))
-    if damage >= 2:
-        hood = [(36, 40), (48, 55 + damage * 2), (54, 54 + damage * 2), (70, 40)] if damage < 4 else [(40, 33), (78, 46), (82, 42), (52, 29)]
-        parts.append((lambda p: prism(p, hood, 24, 1.5) + bend(p, 1.4), Mat('#6d121d', 'paint', scorch)))
-        parts.append((lambda p: box(p, (52, 36, 0), (15, 6, 20), 3) + bend(p, 2), Mat('#4c4a55', 'metal')))
-    # The body rocks on its springs while the wheels stay planted.
-    parts = [(lambda p, f=f: f(p - np.array([0, sway, 0])), m) for f, m in parts] + running
-    if damage == 4:
-        squash = lambda f: (lambda p: f(p * np.array([1, 1.55, 1]) + np.array([0, 2.5, 0]) + np.stack(
-            [0 * p[..., 0], np.sin(p[..., 0] * .11) * 6 + np.sin(p[..., 0] * .037) * 5, 0 * p[..., 0]], -1)) * .6)
-        parts = [(squash(f), m) for f, m in parts]
-    return render(parts, CAR_W, CAR_H, (CAR_W / 2, CAR_H - 9), yaw=-.2, pitch=.2, colors=40, dither=9)
-
 
 def debris(kind):
     paint, chrome = Mat('#8e1420', 'paint'), Mat('#b8c4d4', 'metal')
@@ -120,42 +15,6 @@ def debris(kind):
         [(lambda p: prism(p, [(-8, -9), (9, -2), (-3, 10)], 2), Mat('#5fb4d8', 'glass'))],
     ]
     return render(parts[kind], 28, 28, (14, 14), yaw=-.4, pitch=.35, colors=16)
-
-
-def bike(phase, boost=False, rival=False):
-    """Side-on combat hoverbike, nose right; the rider is composited by the game."""
-    wave = np.sin(phase * np.pi / 4)
-    hull = Mat('#7c1030' if rival else '#1d5868', 'paint', lambda p, b: np.where(
-        ((np.abs(p[:, 0] + 2) < .6) | (np.abs(p[:, 0] - 19) < .6) | ((np.abs(p[:, 1] - 21) < .6) & (p[:, 0] < 16)))[:, None], b * .3, b))
-    gun = Mat('#565d72', 'metal')
-    steel = Mat('#aab6c8', 'metal')
-    flame = Mat('#ffb24a' if rival else '#7ffcff', 'emit')
-    core = Mat('#fff4d0', 'emit')
-    trim = Mat('#ffce38', 'paint', lambda p, b: np.where((((p[:, 0] + p[:, 1]) % 8) < 4)[:, None], b, b * .15))
-    jet = (27 if boost else 13) + 5 * wave + (phase % 2) * 3
-    pad = 7 + 1.5 * wave
-    parts = [
-        (lambda p: prism(p, [(-28, 16), (-32, 27), (-14, 30), (-4, 25), (12, 27), (22, 34), (35, 28), (46, 20),
-                             (37, 14), (10, 11), (-18, 12)], 10, 4), hull),
-        (lambda p: prism(p, [(-20, 11), (-14, 18), (20, 18), (27, 12), (16, 7), (-12, 7)], 12, 3), gun),
-        (lambda p: prism(p, [(-30, 28), (-38, 36), (-31, 36), (-18, 30)], 3, 1), hull),
-        (lambda p: prism(p, [(20, 33), (27, 42), (33, 40), (31, 31)], 8, 2), Mat('#3f9ec0', 'glass')),
-        (lambda p: box(p, (-10, 29, 0), (13, 2.5, 7), 2), Mat('#251c22')),
-        (lambda p: tube(p, (-30, 19, 9), (-6, 17, 11), 6, 5), steel),
-        (lambda p: cyl(p, (-32, 19, 9), 4.5, 3, axis=0), Mat('#181420')),
-        (lambda p: tube(p, (-34, 19, 9), (-34 - jet, 19, 9), 4, .3), flame),
-        (lambda p: tube(p, (-34, 19, 12), (-34 - jet * .5, 19, 12), 2, .3), core),
-        (lambda p: cyl(p, (-18, 7, 7), 9, 3.5, axis=1, r=2), gun),
-        (lambda p: cyl(p, (23, 7, 7), 9, 3.5, axis=1, r=2), gun),
-        (lambda p: cyl(p, (-18, 3.6 - .7 * wave, 7), pad, 1, axis=1), flame),
-        (lambda p: cyl(p, (23, 3.6 + .7 * wave, 7), pad, 1, axis=1), flame),
-        (lambda p: tube(p, (6, 15, 13), (36, 15, 13), 2.6), steel),
-        (lambda p: tube(p, (31, 22, 9), (50, 20, 9), 2.4, .6), steel),
-        (lambda p: tube(p, (16, 26, 6), (20, 38, 9), 1.7), Mat('#20202a', 'metal')),
-        (lambda p: box(p, (3, 21, 11.4), (11, 2.6, 1), .4), trim),
-        (lambda p: box(p, (40, 21, 8), (3, 2, 3), 1), Mat('#fff0a0', 'emit')),
-    ]
-    return render(parts, BIKE_W, BIKE_H, (56, BIKE_H - 3), yaw=-.18, pitch=.16, colors=32)
 
 
 def obstacle(kind):

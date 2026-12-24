@@ -178,7 +178,7 @@ test('empty teams and missing sprite assets do not break the bonus interlude', (
 
 test('bonus vehicles animate across multiple sprite frames', () => {
   assert.equal(frameCount('car'), 20);
-  assert.equal(frameCount('bike'), 20);
-  const bikes = new Set(Array.from({ length: 16 }, (_, i) => frame('bike', i).slice(0, 4).join()));
-  assert.ok(bikes.size >= 8);
+  assert.equal(frameCount('bike'), 13);
+  const bikes = new Set(Array.from({ length: 13 }, (_, i) => frame('bike', i).slice(0, 4).join()));
+  assert.equal(bikes.size, 13);
 });

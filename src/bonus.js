@@ -5,7 +5,7 @@ import { pixelText } from './pixels.js';
 const CAR_X = 160;
 const CAR_Y = 147;
 const CAR_HALF = 88;
-const LANES = [101, 137, 173];
+const LANES = [115, 149, 183];
 const CAR_HP = 120;
 const CAR_TIME = 30 * 60;
 const COURSE_LENGTH = 3600;
@@ -282,18 +282,7 @@ function drawCar(ctx, bonus, fighter) {
   }
 }
 
-// The bike hides the rider's legs, so only the upper body of the character is drawn.
-function rider(ctx, fighter, who, x, y, tick) {
-  if (!fighter) return;
-  ctx.save();
-  ctx.beginPath?.();
-  ctx.rect?.(x - 60, y - 90, 120, 90);
-  ctx.clip?.();
-  fighter(ctx, { ...who, z: 0, invuln: 0 }, x, y + 20, tick);
-  ctx.restore();
-}
-
-function drawBike(ctx, bonus, fighter) {
+function drawBike(ctx, bonus) {
   highway(ctx, bonus);
   const actors = [...bonus.obstacles.map(o => ({ ...o, y: LANES[o.lane] })),
     ...bonus.players.filter(p => p.shields)].sort((a, b) => a.y - b.y);
@@ -308,27 +297,24 @@ function drawBike(ctx, bonus, fighter) {
           label(ctx, '!', 299, p.y - 17, gold, 2);
         }
       } else if (p.kind === 'rival') {
-        shadow(ctx, p.x, p.y + 2, 74);
-        rider(ctx, fighter, { sprite: 'dasher', kind: 'dasher', pose: 'idle', facing: -1, hp: 1 }, p.x - 4, p.y - 22, bonus.tick);
-        spr(ctx, 'bike', p.x, p.y + 2, { index: 12 + (bonus.tick >> 1) % 8 });
+        shadow(ctx, p.x, p.y + 2, 86);
+        spr(ctx, 'bike', p.x, p.y + 2, { index: 8 + (bonus.tick >> 2) % 4 });
       } else {
         shadow(ctx, p.x, p.y + 2, p.kind === 'ring' ? 24 : 46);
         spr(ctx, p.kind === 'ring' ? 'boost_ring' : 'barrier_' + p.kind, p.x, p.y + 2);
       }
       continue;
     }
-    shadow(ctx, p.x, p.y + 3, 74);
+    shadow(ctx, p.x, p.y + 3, 86);
     const altitude = Math.round(p.z) + (bonus.tick % 12 < 6 ? 1 : 0);
     if (p.iframes > 40 && bonus.tick % 6 < 3) ctx.filter = 'brightness(2.4)';
     else if (p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
-    if (p.boost) {
-      for (let i = 0; i < 3; i++) spr(ctx, 'fx_flame_cyan', p.x - 56 - i * 12, p.y - 14 - altitude, { index: bonus.tick + i, flip: false });
-    }
-    rider(ctx, fighter, { ...p, facing: 1, pose: p.swing ? 'cross' : 'idle' }, p.x - 4, p.y - 22 - altitude, bonus.tick);
-    spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: p.boost ? 8 + (bonus.tick >> 1) % 4 : (bonus.tick >> 1) % 8 });
+    const step = (bonus.tick >> 2) % 4;
+    const changing = p.y !== LANES[p.lane];
+    spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: p.boost ? 4 + step : changing ? 12 : step });
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
-    spr(ctx, 'arrow', p.x - 4, p.y - 70 - altitude, { tint: colors[p.slot] });
+    spr(ctx, 'arrow', p.x - 30, Math.max(47, p.y - 72 - altitude), { tint: colors[p.slot] });
     if (p.swing) spr(ctx, 'fx_sweep_gold', p.x + 34, p.y - 30 - altitude, { index: Math.floor((12 - p.swing) / 3) });
   }
   tile(ctx, 'highway_near', 0, 192, VIEW_W, bonus.distance * 2.2);
@@ -356,19 +342,21 @@ function drawEffects(ctx, bonus) {
   }
 }
 
-function hud(ctx, bonus) {
+function hud(ctx, bonus, fade) {
+  panel(ctx, 'panel', 0, 207, 320, 17);
+  if (bonus.kind === 'car') center(ctx, 'ATTACK / JUMP ATTACK / SPECIAL', 212, '#d4b3c9');
+  else center(ctx, 'CHANGE LANES / JUMP / ATTACK / BOOST', 212, '#c0b8de');
+  ctx.globalAlpha = fade;
   panel(ctx, 'panel', 0, 0, 320, 40);
   label(ctx, 'BONUS STAGE', 10, 8, gold);
   label(ctx, title[bonus.kind], 10, 22);
   label(ctx, 'PTS ' + bonus.points, 309, 8, gold, 1, 'right');
-  panel(ctx, 'panel', 0, 207, 320, 17);
   if (bonus.kind === 'car') {
     const time = Math.ceil(bonus.remaining / 60);
     center(ctx, String(time).padStart(2, '0'), 9, time <= 10 ? '#ff7781' : cream, 3);
     label(ctx, 'CAR', 227, 24, '#ffb29f');
     panel(ctx, 'gauge', 248, 21, 64, 12);
     meter(ctx, 250, 23, 60, bonus.hp / CAR_HP, '#ea626b');
-    center(ctx, 'ATTACK / JUMP ATTACK / SPECIAL', 212, '#d4b3c9');
   } else {
     const progress = bonus.distance / COURSE_LENGTH;
     center(ctx, Math.floor(progress * 100) + '/100', 8, mint, 2);
@@ -380,8 +368,8 @@ function hud(ctx, bonus) {
         spr(ctx, p.shields > i ? 'pip_on' : 'pip_off', x + i * 6, 22, p.shields > i ? { tint: colors[p.slot] } : {});
       }
     }
-    center(ctx, 'CHANGE LANES / JUMP / ATTACK / BOOST', 212, '#c0b8de');
   }
+  ctx.globalAlpha = 1;
 }
 
 export function drawBonus(ctx, bonus, fighter) {
@@ -391,10 +379,11 @@ export function drawBonus(ctx, bonus, fighter) {
   ctx.save();
   if (bonus.shake) ctx.translate(bonus.tick % 2 ? -2 : 2, bonus.tick % 3 - 1);
   if (bonus.kind === 'car') drawCar(ctx, bonus, fighter);
-  else drawBike(ctx, bonus, fighter);
+  else drawBike(ctx, bonus);
   drawEffects(ctx, bonus);
   ctx.restore();
-  hud(ctx, bonus);
+  // A rider jumping behind the top bar stays visible through it.
+  hud(ctx, bonus, bonus.kind === 'hoverbike' && bonus.players.some(p => p.shields && p.y - p.z < 110) ? .55 : 1);
   if (bonus.phase === 'intro' || bonus.phase === 'result') {
     const intro = bonus.phase === 'intro';
     panel(ctx, 'panel', 36, 66, 248, intro ? 76 : 104);

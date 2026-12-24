@@ -1,7 +1,7 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
-import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
+import { comboSheet, drawActor, drawBossPortrait, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
@@ -1032,7 +1032,7 @@ function plate(x, y, w, h, trim = '#c9915a') {
   meter(ctx, x + 4, y + 1, w - 8, 1, trim, 1);
 }
 // Head-and-shoulders crop of each boss idle frame.
-const bossFaces = [[10, 0], [17, 0], [17, 0], [19, 0], [22, 0], [18, 0], [9, 4], [16, 0]];
+const bossFaces = [[10, 0], [17, 0], [17, 0], [26, 3], [28, 0], [18, 0], [13, 0], [26, 0]];
 function bossFace(stage, x, y, size, facing = -1) {
   const [fx, fy] = bossFaces[stage];
   ctx.save();
@@ -1318,8 +1318,7 @@ function bossEntrance() {
   ctx.save();
   ctx.globalAlpha = fade;
   veil(ctx, 0, 0, VIEW_W, VIEW_H);
-  const [, , , height] = artFrame('boss_portrait', stage);
-  spr(ctx, 'boss_portrait', 160 + Math.round((1 - ease) * 150), Math.max(171, height - 12), { index: stage });
+  drawBossPortrait(ctx, stage, 160 + Math.round((1 - ease) * 150), 182);
   spr(ctx, 'boss_name', 160 - Math.round((1 - ease) * 200), 187, { index: stage });
   if (age % 30 < 20) centered('WARNING // BOSS', 6, 8, '#ff625b');
   centered(stages[stage].district, 209, 8, '#c5e7ff');

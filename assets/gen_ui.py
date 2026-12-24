@@ -1,4 +1,4 @@
-"""Title lettering, menu furniture, combat tells and the boss intro portraits."""
+"""Title lettering, menu furniture and combat tells."""
 import json
 from pathlib import Path
 
@@ -13,10 +13,6 @@ WARM = ['#ffffcf', '#ffee99', '#ffca62', '#db764c', '#fff2a0', '#ffa759', '#ec5c
 COOL = ['#fff6d6', '#aaddfb', '#7fb4f0', '#3b59af', '#eefbff', '#a0d4fa', '#5386d4']
 BOSSES = ['DOCK KING', 'IRON WARDEN', 'QUEEN VEX', 'SLAG TITAN', 'KAGE VIPER', 'RAIL CRUSHER', 'DR. VOLT', 'LORD KRONOS']
 # The most dramatic frame of each boss sheet, how many rows of it make a waist-up crop, and its rim light.
-POSES = [('attack', 0, 50, '#ffb45c'), ('attack', 2, 52, '#7fe8ff'), ('attack', 2, 48, '#ff6f9c'), ('attack', 2, 52, '#ffd060'),
-         ('attack', 0, 52, '#e8a0ff'), ('attack', 2, 52, '#ffc23c'), ('attack', 0, 52, '#8cff6a'), ('attack', 0, 52, '#ffe08a')]
-
-
 def chrome(word, scale, colors, gap=2):
     """Slanted arcade lettering with an extruded side and a heavy outline."""
     w = len(word) * (5 * scale + gap) - gap
@@ -45,48 +41,6 @@ def chrome(word, scale, colors, gap=2):
     return Image.fromarray(a)
 
 
-def portrait(stage):
-    manifest = json.loads((ROOT / 'sprites' / 'manifest.json').read_text())
-    name = 'boss_' + BOSSES[stage].lower().replace('.', '').replace(' ', '_')
-    anim, index, rows, light = POSES[stage]
-    x, y, w, h = manifest[name][anim][index][:4]
-    cut = Image.open(ROOT / 'sprites' / (name + '.png')).convert('RGBA').crop((x, y, x + w, y + min(h, rows)))
-    cut = cut.crop(cut.getbbox())
-    a = scale3x(np.array(cut))
-    solid = a[..., 3] > 128
-    a[~solid] = 0
-    hh, ww = solid.shape
-    yy, xx = np.mgrid[0:hh, 0:ww]
-    color = a[..., :3].astype(float)
-    pad = np.pad(solid, 2)
-    # A thin coloured rim from behind, upper right.
-    rim = solid & (~pad[2:-2, 4:] | ~pad[:-4, 2:-2])
-    color[rim] = color[rim] * .35 + rgb(light) * .65
-    out = np.dstack([np.clip(color, 0, 255).astype(np.uint8), np.where(solid, 255, 0).astype(np.uint8)])
-    # The torso dissolves into the black backdrop instead of ending on a hard crop.
-    fade = np.clip((yy - hh * .88) / (hh * .12), 0, 1)
-    out[fade > (BAYER[yy % 4, xx % 4] - BAYER.min()) / (np.ptp(BAYER) or 1) * .98 + .01, 3] = 0
-    return Image.fromarray(out)
-
-
-def scale3x(a):
-    """AdvMAME3x: triples a sprite while keeping its outlines and diagonals crisp."""
-    p = np.pad(a, ((1, 1), (1, 1), (0, 0)), 'edge')
-    h, w = a.shape[:2]
-    at = lambda dy, dx: p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
-    A, B, C, D, E, F, G, H, I = [at(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
-    eq = lambda x, y: (x == y).all(-1)
-    live = ~eq(B, H) & ~eq(D, F)
-    db, bf, dh, hf = eq(D, B) & live, eq(B, F) & live, eq(D, H) & live, eq(H, F) & live
-    cells = [(db, D), ((db & ~eq(E, C)) | (bf & ~eq(E, A)), B), (bf, F),
-             ((db & ~eq(E, G)) | (dh & ~eq(E, A)), D), (None, E), ((bf & ~eq(E, I)) | (hf & ~eq(E, C)), F),
-             (dh, D), ((dh & ~eq(E, I)) | (hf & ~eq(E, G)), H), (hf, F)]
-    out = np.zeros((h * 3, w * 3, a.shape[2]), a.dtype)
-    for n, (mask, source) in enumerate(cells):
-        out[n // 3::3, n % 3::3] = E if mask is None else np.where(mask[..., None], source, E)
-    return out
-
-
 def build():
     out = {}
     centre = lambda im: (im, im.width // 2, im.height // 2)
@@ -98,10 +52,6 @@ def build():
     for name in BOSSES:
         art = chrome(name, 3, WARM, gap=2)
         out['boss_name'].append(centre(art))
-    out['boss_portrait'] = []
-    for i in range(8):
-        art = portrait(i)
-        out['boss_portrait'].append((art, art.width // 2, art.height))
 
     def two(w, h, top, mid, low, rim='#141027'):
         a = np.zeros((h, w, 4))

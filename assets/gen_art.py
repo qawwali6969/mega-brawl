@@ -53,13 +53,12 @@ def scenic(name):
     return name.startswith(('landmark_', 'dawn_', 'cloud', 'sega'))
 
 
-def strip(frames, path):
-    sheet = Image.new('RGBA', (sum(f[0].width for f in frames), max(f[0].height for f in frames)))
-    x = 0
-    for frame in frames:
-        sheet.paste(frame[0], (x, 0))
-        x += frame[0].width
-    sheet.save(path, optimize=True)
+def vehicle(name, count, anchor):
+    """Equal frames of a strip cut by prepare_sprites.py, resting on their bottom row."""
+    strip = Image.open(ROOT / 'sprites' / (name + '.png')).convert('RGBA')
+    width = strip.width // count
+    return [(strip.crop((i * width, 0, (i + 1) * width, strip.height)), anchor(width), strip.height - 1)
+            for i in range(count)]
 
 
 def pack(art):
@@ -90,9 +89,6 @@ def main():
     with ProcessPoolExecutor() as pool:
         for part in pool.map(_run, range(5)):
             art.update(part)
-    # Standalone copies of the bonus stage vehicles.
-    strip(art['car'], ROOT / 'sprites' / 'bonus_car.png')
-    strip(art['bike'], ROOT / 'sprites' / 'bonus_hoverbike.png')
     icon = Image.new('RGBA', (16, 16), '#17122a')
     for x, y, w, h in ((3, 4, 2, 9), (11, 4, 2, 9), (5, 6, 2, 2), (9, 6, 2, 2), (7, 8, 2, 2)):
         icon.paste('#ffbd76', (x, y, x + w, y + h))
@@ -116,10 +112,10 @@ def bonus_art():
     stand = lambda im, ax, ay: (im, ax, ay)
     sky, far, rail, road, near = bonus.highway_layers()
     return {
-        'car': [stand(bonus.car(i, sway), bonus.CAR_W // 2, bonus.CAR_H - 9) for i in range(5) for sway in (0, -2, 2, -1)],
+        'car': vehicle('bonus_car', 20, lambda width: width // 2),
         'car_debris': [centre(bonus.debris(i)) for i in range(5)],
-        'bike': [stand(bonus.bike(i % 8, boost, rival), 56, bonus.BIKE_H - 3)
-                 for count, boost, rival in ((8, False, False), (4, True, False), (8, False, True)) for i in range(count)],
+        # Noses sit at the right edge, about 46px ahead of the rider's seat.
+        'bike': vehicle('bonus_hoverbike', 13, lambda width: width - 48),
         'barrier_low': [stand(bonus.obstacle('low'), 24, 27)],
         'barrier_tall': [stand(bonus.obstacle('tall'), 26, 56)],
         'boost_ring': [stand(bonus.obstacle('ring'), 22, 44)],

@@ -93,9 +93,19 @@ function drawSpawnPoints(ctx,spawnPoints,camera,floor){
     ctx.drawImage(spawnAtlas.image,sx,sy,w,h,x,Math.round(sp.y)-ay,w,h);
   }
 }
-function tile(ctx,art,x,y){
-  const start=-((x%art.width)+art.width)%art.width;
-  for(let a=start;a<VIEW_W;a+=art.width)ctx.drawImage(art,a,y);
+function tile(ctx,art,x,y,mirror=false){
+  const width=art.width, period=mirror?width*2:width;
+  const offset=((x%period)+period)%period;
+  for(let a=0-offset%width,flip=offset>=width;a<VIEW_W;a+=width,flip=mirror&&!flip){
+    if(!flip)ctx.drawImage(art,a,y);
+    else {
+      ctx.save();
+      ctx.translate(a+width,0);
+      ctx.scale(-1,1);
+      ctx.drawImage(art,0,y);
+      ctx.restore();
+    }
+  }
 }
 function wash(ctx,name,opacity,y,height){
   ctx.globalAlpha=opacity;
@@ -160,7 +170,7 @@ function ambience(ctx,stage,camera,tick){
 export function drawStage(ctx,stage,camera,tick,spawnPoints=[]){
   const [sky,far,near,street]=stageArt[stage]??[];
   if(!sky)return veil(ctx,0,0,VIEW_W,224);
-  ctx.drawImage(sky,0,0);
+  tile(ctx,sky,Math.floor(camera*.06+tick/12),0,true);
   if(stage===2){
     const [,,width]=frame('cloud');
     for(let x=-(Math.floor(camera*.12+tick*.11)%width);x<VIEW_W;x+=width)spr(ctx,'cloud',x,0);

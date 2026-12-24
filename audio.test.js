@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { stages } from './src/levels.js';
+
+let run = 0;
+async function audioHarness() {
+  const notes = [];
+  const gains = [];
+  const intervals = new Set();
+  const timeouts = [];
+  const parameter = () => ({
+    value: 1,
+    setValueAtTime(value, time) {
+      assert.ok(value > 0 && Number.isFinite(value) && Number.isFinite(time));
+      this.value = value;
+    },
+    exponentialRampToValueAtTime(value, time) {
+      assert.ok(value > 0 && Number.isFinite(value) && Number.isFinite(time));
+      this.ramp = value;
+    },
+    setTargetAtTime(value) { this.target = value; },
+  });
+  const connect = target => target;
+  const context = {
+    currentTime: 0,
+    state: 'running',
+    destination: {},
+    createGain() {
+      const gain = { gain: parameter(), connect, disconnect() { this.disconnected = true; } };
+      gains.push(gain);
+      return gain;
+    },
+    createOscillator() {
+      const frequency = parameter();
+      return {
+        frequency, connect,
+        start(time) { notes.push({ time, start: frequency.value, end: frequency.ramp }); },
+        stop() {},
+      };
+    },
+  };
+  globalThis.window = {
+    AudioContext: globalThis.AudioContext = function () { return context; },
+    setInterval(callback) { intervals.add(callback); return callback; },
+    clearInterval(callback) { intervals.delete(callback); },
+    setTimeout(callback) { timeouts.push(callback); },
+  };
+  const audio = await import(`./src/audio.js?run=${run++}`);
+  return {
+    audio, notes, gains, context, intervals,
+    advance(seconds) {
+      for (let elapsed = 0; elapsed < seconds; elapsed += .045) {
+        context.currentTime += .045;
+        for (const tick of intervals) tick();
+      }
+    },
+    flushTails() { timeouts.splice(0).forEach(callback => callback()); },
+  };
+}
+
+const melody = notes => notes.filter(note => note.start === note.end && note.start >= 220)
+  .map(note => Math.round(69 + 12 * Math.log2(note.start / 440)));
+
+test('all stages and bosses have distinctive looping FM melodies', async () => {
+  const { audio, notes, advance, intervals, flushTails } = await audioHarness();
+  audio.unlockAudio();
+  const stageOpenings = [64, 73, 66, 59, 69, 62, 75, 80];
+  const bossOpenings = [64, 58, 83, 57, 68, 60, 82, 67];
+  const signatures = new Set();
+  assert.equal(stages.length, stageOpenings.length);
+  assert.equal(stages.length, bossOpenings.length);
+  for (const [index, stage] of stages.entries()) {
+    for (const boss of [false, true]) {
+      const label = boss ? stage.boss : stage.name;
+      notes.length = 0;
+      audio.startMusic(index, boss);
+      flushTails();
+      advance(14);
+      const pitches = melody(notes);
+      assert.equal(pitches[0], (boss ? bossOpenings : stageOpenings)[index], label);
+      const signature = pitches.slice(0, 8);
+      assert.equal(signatures.has(signature.join(',')), false, label);
+      signatures.add(signature.join(','));
+      const [firstHat, secondHat] = notes.filter(note => note.start === 6700);
+      const loopStart = firstHat.time + 32 * (secondHat.time - firstHat.time);
+      assert.deepEqual(melody(notes.filter(note => note.time >= loopStart - .0001)).slice(0, 8), signature, label);
+      assert.equal(intervals.size, 1, label);
+      if (label === 'LORD KRONOS') assert.deepEqual(signature, [67, 68, 67, 73, 74, 73, 68, 67]);
+    }
+  }
+});
+
+test('stage and boss changes fade old notes and stopping music leaves effects active', async () => {
+  const { audio, notes, gains, intervals, advance, flushTails } = await audioHarness();
+  audio.unlockAudio();
+  audio.startMusic(0);
+  audio.startMusic(0);
+  assert.equal(gains.filter(node => node.gain.target === 0).length, 0);
+  const stageBus = gains[1];
+  notes.length = 0;
+  audio.startMusic(7, true);
+  assert.equal(stageBus.gain.target, 0);
+  assert.equal(melody(notes)[0], 67);
+  flushTails();
+  assert.equal(stageBus.disconnected, true);
+  assert.equal(intervals.size, 1);
+  audio.stopMusic();
+  audio.stopMusic();
+  notes.length = 0;
+  advance(.5);
+  assert.equal(intervals.size, 0);
+  assert.equal(notes.length, 0);
+  audio.sound('clear');
+  assert.ok(notes.length > 0);
+});
+
+test('mute silences new notes and effects, and unmute continues the selected track', async () => {
+  const { audio, notes, gains, advance, intervals } = await audioHarness();
+  audio.toggleMute();
+  audio.unlockAudio();
+  assert.equal(gains[0].gain.value, 0);
+  audio.startMusic(0);
+  advance(.5);
+  audio.sound('select');
+  assert.equal(notes.length, 0);
+
+  audio.startMusic(7, true);
+  advance(.5);
+  assert.equal(notes.length, 0);
+  audio.toggleMute();
+  assert.equal(gains[0].gain.target, .85);
+  advance(.5);
+  assert.deepEqual(melody(notes).slice(0, 3), [74, 73, 68]);
+  assert.equal(intervals.size, 1);
+
+  audio.toggleMute();
+  assert.equal(gains[0].gain.target, 0);
+  notes.length = 0;
+  advance(.5);
+  assert.equal(notes.length, 0);
+});
+
+test('missing audio and unknown stages do not start a timer', async () => {
+  const { audio, notes, intervals } = await audioHarness();
+  const AudioContext = window.AudioContext;
+  delete window.AudioContext;
+  audio.unlockAudio();
+  audio.startMusic(0);
+  audio.stopMusic();
+  assert.equal(intervals.size, 0);
+  window.AudioContext = AudioContext;
+  audio.unlockAudio();
+  audio.startMusic(stages.length);
+  audio.startMusic(-1, true);
+  assert.equal(intervals.size, 0);
+  assert.equal(notes.length, 0);
+});

@@ -1,6 +1,6 @@
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { drawActor, drawPortrait, spritesReady } from './actors.js';
-import { COMBO_TICKS, SHOCK_TICKS, canCollectFood, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } from './entities.js';
+import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
@@ -52,14 +52,15 @@ function finish(victory) {
   stopMusic();
 }
 
-function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0, maxCombo = 0) {
+function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0, maxCombo = 0, weapon = null) {
   const stage = stages[stageIndex];
   const hero = makeHero(47, 184, roster[pick]);
   hero.hp = heroHP;
+  hero.weapon = weapon;
   world = {
     hero, stage, stageIndex, lives, score: points, totalDefeated, sound, tick: 0, camera: 0, nextZone: 0,
     intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
-    props: stage.props.map(([x, y, sprite, food]) => ({ x, y, z: 0, sprite, food })),
+    props: stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
     combo: 0, comboTimer: 0, maxCombo, defeated: 0,
     impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
@@ -105,8 +106,9 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
       sound('ko');
     },
     breakProp(prop, way) {
-      drop(prop.x, prop.y, prop.food);
-      world.impact(prop.x, prop.y, 9, 'dust', 3, 'heavy', way);
+      drop(prop.x, prop.y, prop.loot);
+      const metal = prop.sprite === 'barrel';
+      world.impact(prop.x, prop.y, 9, metal ? 'block' : 'dust', 3, metal ? 'clang' : 'heavy', way);
       score(50);
     },
     loseLife() {
@@ -293,7 +295,7 @@ function step() {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) finish(true);
       else {
-        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score, world.totalDefeated, world.maxCombo);
+        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score, world.totalDefeated, world.maxCombo, world.hero.weapon);
         mode = 'play';
       }
     }
@@ -330,19 +332,33 @@ function step() {
   coordinateEnemies(world);
   world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
   world.enemies = world.enemies.filter(enemy => enemy.hp || enemy.down);
-  world.projectiles = world.projectiles.filter(knife => updateProjectile(world, knife));
+  world.projectiles = world.projectiles.filter(projectile => updateProjectile(world, projectile));
   world.props = world.props.filter(prop => !prop.broken);
   for (const particle of world.particles) {
     if (particle.sprite === 'shock') updateShockwave(world, particle);
   }
-  world.drops = world.drops.filter(food => {
+  world.drops = world.drops.filter(drop => {
     const hero = world.hero;
-    food.age++;
-    if (!canCollectFood(hero, food)) return true;
-    const hp = Math.min(hero.maxHP - hero.hp, hero.maxHP * (food.sprite === 'pizza' ? .25 : .5));
-    hero.hp += hp;
-    world.particle('label', food.x, food.y, 21, '+' + hp + ' HP');
-    sound('food');
+    const { sprite, x, y } = drop;
+    drop.age++;
+    if (!canCollectDrop(hero, drop)) return true;
+    const weapon = Object.hasOwn(weapons, sprite);
+    let label;
+    if (weapon) {
+      const { uses } = weapons[sprite];
+      hero.weapon = { kind: sprite, uses, maxUses: uses };
+      label = sprite.toUpperCase();
+    } else if (Object.hasOwn(scoreBonuses, sprite)) {
+      const points = scoreBonuses[sprite];
+      score(points);
+      label = points;
+    } else {
+      const hp = Math.min(hero.maxHP - hero.hp, hero.maxHP * (sprite === 'pizza' ? .25 : .5));
+      hero.hp += hp;
+      label = hp + ' HP';
+    }
+    world.particle('label', x, y, weapon ? 58 : 21, '+' + label);
+    sound(weapon ? 'select' : 'food');
     return false;
   });
   if (world.hero.hp) encounters();
@@ -386,6 +402,15 @@ function hud() {
   text('1P', 33, 5, { color: gold });
   text(heroes[world.hero.sprite].name, 50, 5);
   bar(32, 17, 89, world.hero.hp / world.hero.maxHP, ['#fff688','#ccea53','#639e4d']);
+  const weapon = world.hero.weapon;
+  if (weapon) {
+    const art = items[weapon.kind];
+    rect(92, 26, 53, 8, ink);
+    ctx.drawImage(art, 94, 26 + Math.floor((8 - art.height) / 2));
+    for (let i = 0; i < weapon.maxUses; i++) {
+      rect(115 + i * 6, 28, 5, 4, i < weapon.uses ? gold : '#564364');
+    }
+  }
   text('×' + world.lives, 125, 18, { color: gold });
   text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
   text(world.stage.name, 164, 18, { color: gray });
@@ -470,6 +495,16 @@ function actorGround(obj, x, y) {
     ctx.globalAlpha = 1;
   }
   drawActor(ctx, obj, x, y, world.tick);
+  if (obj.weapon && !['down', 'hurt', 'dodge', 'grab', 'throw'].includes(obj.pose)
+      && (!obj.invuln || obj.hitFlash || world.tick % 6 < 3)) {
+    const art = items[obj.weapon.kind];
+    const swing = obj.attack?.move === weapons[obj.weapon.kind] && obj.attack.tick >= obj.attack.move.frame;
+    ctx.save();
+    ctx.translate(x, Math.round(y - obj.z));
+    ctx.scale(obj.facing, 1);
+    ctx.drawImage(art, swing ? 20 : 10, swing ? -37 : -34);
+    ctx.restore();
+  }
 }
 function directionalTells() {
   for (const enemy of world.enemies) {
@@ -535,7 +570,7 @@ function scene() {
   }
   const drawables = [
     ...[world.hero, ...world.enemies].map(obj => [obj, 'actor']),
-    ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'food']),
+    ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'drop']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
     ...world.particles.map(obj => [obj, 'fx']),
   ].sort(([a], [b]) => a.y - b.y);
@@ -554,8 +589,8 @@ function scene() {
     }
     else {
       const art = items[obj.sprite];
-      const bounce = kind === 'food' ? Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3) : 0;
-      shadow(ctx, x, y, bounce, kind === 'food' ? 8 : 10, kind === 'food' ? .29 : .12);
+      const bounce = kind === 'drop' ? Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3) : 0;
+      shadow(ctx, x, y, bounce, kind === 'drop' ? 8 : 10, kind === 'drop' ? .29 : .12);
       ctx.drawImage(art, x - Math.floor(art.width / 2), y - art.height - bounce);
     }
   }

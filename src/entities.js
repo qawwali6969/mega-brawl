@@ -83,6 +83,12 @@ export const heroes = {
   },
 };
 export const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+export const weapons = {
+  pipe: { name: 'Lead Pipe', kind: 'melee', damage: 20, range: 40, depth: 12, height: 15, frame: 5, duration: 19, pose: 'cross', uses: 5 },
+  bat: { name: 'Baseball Bat', kind: 'melee', damage: 26, range: 36, depth: 15, height: 16, launch: 3.8, frame: 7, duration: 23, pose: 'finish', uses: 4 },
+  knife: { name: 'Throwing Knife', kind: 'throw', damage: 18, range: 10, depth: 8, height: 14, speed: 5.8, ttl: 55, frame: 4, duration: 15, pose: 'jab', uses: 3 },
+};
+export const scoreBonuses = { coin: 250, gold: 500 };
 export const COMBO_TICKS = 110;
 export function comboRank(count) {
   if (count >= 25) return 'SS';
@@ -104,7 +110,7 @@ export function makeHero(x, y, kind = 'rivet') {
   return {
     ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
     jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Map(),
-    dodge: 0, dodgeCooldown: 0, dodgeDir: 1,
+    dodge: 0, dodgeCooldown: 0, dodgeDir: 1, weapon: null,
   };
 }
 
@@ -129,9 +135,22 @@ function bounds(world, actor) {
   actor.y = clamp(actor.y, TOP, BOTTOM);
 }
 
+function inPickupRange(hero, drop) {
+  return hero.hp > 0 && !hero.down && hero.z <= 10 && drop.age >= 13
+    && Math.abs(drop.x - hero.x) <= 13 && Math.abs(drop.y - hero.y) <= 14;
+}
+
 export function canCollectFood(hero, food) {
-  return hero.hp > 0 && !hero.down && hero.z <= 10 && hero.hp < hero.maxHP && food.age >= 13
-    && Math.abs(food.x - hero.x) <= 13 && Math.abs(food.y - hero.y) <= 14;
+  return hero.hp < hero.maxHP && inPickupRange(hero, food);
+}
+
+export function canCollectDrop(hero, drop) {
+  const { sprite } = drop;
+  if (sprite === 'pizza' || sprite === 'chicken') return canCollectFood(hero, drop);
+  if (!inPickupRange(hero, drop)) return false;
+  if (Object.hasOwn(scoreBonuses, sprite)) return true;
+  return Object.hasOwn(weapons, sprite)
+    && (!hero.weapon || (hero.weapon.kind === sprite && hero.weapon.uses < hero.weapon.maxUses));
 }
 
 function slidePastProps(world, hero, x, y) {
@@ -245,18 +264,50 @@ export function updateProjectile(world, projectile) {
   projectile.y += projectile.vy ?? 0;
   if (--projectile.ttl <= 0 || projectile.x < 0 || projectile.x > world.stage.length) return false;
   if (world.lock && (projectile.x < world.camera || projectile.x > world.camera + VIEW_W)) return false;
+  if (projectile.owner === 'hero') {
+    // Actor and prop collision heights start at their feet, below the drawn knife.
+    const attacker = { ...projectile, z: projectile.z - 11 };
+    const { move } = projectile;
+    return !world.enemies.some(enemy => damage(world, attacker, enemy, move))
+      && !world.props.some(prop => hitProp(world, attacker, prop, move));
+  }
   return !damage(world, projectile, world.hero, strikes[projectile.sprite] ?? strikes.knife);
 }
 
+function hitProp(world, attacker, prop, move) {
+  if (prop.broken || !intersects(attacker, prop, move)) return false;
+  prop.broken = true;
+  world.breakProp(prop, attacker.facing);
+  return true;
+}
+
 function heroAttack(world, hero, move, hit) {
+  let connected = false;
   for (const enemy of world.enemies) {
-    if (!hit.has(enemy) && damage(world, hero, enemy, move)) hit.add(enemy);
+    if (!hit.has(enemy) && damage(world, hero, enemy, move)) {
+      hit.add(enemy);
+      connected = true;
+    }
   }
   for (const prop of world.props) {
-    if (prop.broken || !intersects(hero, prop, move)) continue;
-    prop.broken = true;
-    world.breakProp(prop, hero.facing);
+    if (hitProp(world, hero, prop, move)) connected = true;
   }
+  return connected;
+}
+
+function useWeapon(world, hero, move) {
+  if (--hero.weapon.uses <= 0) {
+    hero.weapon = null;
+    if (move.kind === 'melee') world.particle('label', hero.x, hero.y, 42, 'BROKE!');
+  }
+}
+
+function throwKnife(world, hero, move) {
+  world.projectiles.push({
+    owner: 'hero', sprite: 'knife', move, x: hero.x + hero.facing * 14, y: hero.y, z: 22,
+    vx: hero.facing * move.speed, vy: 0, facing: hero.facing, ttl: move.ttl,
+  });
+  useWeapon(world, hero, move);
 }
 
 function startAttack(hero) {
@@ -268,6 +319,9 @@ function startAttack(hero) {
     hero.vz = Math.min(hero.vz, air.vz);
     hero.vx = hero.facing * air.vx;
     hero.chain = hero.chainTimer = 0;
+  } else if (hero.weapon) {
+    hero.chain = hero.chainTimer = 0;
+    hero.attack = { move: weapons[hero.weapon.kind], tick: 0, hit: new Set() };
   } else {
     hero.chain = hero.chainTimer ? hero.chain % 3 + 1 : 1;
     hero.chainTimer = 36;
@@ -426,13 +480,15 @@ export function updateHero(world, held, tap) {
           if (attack.tick === move.frame) throwTarget(world, hero, move);
           else holdTarget(world, hero);
         }
+      } else if (move.kind === 'throw') {
+        if (attack.tick === move.frame) throwKnife(world, hero, move);
       } else if (move.frames) {
         if (move.frames.includes(attack.tick)) {
           attack.hit.clear();
           heroAttack(world, hero, attack.tick === move.frames.at(-1) ? { ...move, launch: move.finalLaunch } : move, attack.hit);
         }
       } else if (attack.tick === move.frame || (move.air && attack.tick > move.frame && hero.z)) {
-        heroAttack(world, hero, move, attack.hit);
+        if (heroAttack(world, hero, move, attack.hit) && move.kind === 'melee') useWeapon(world, hero, move);
       }
       if (move.drift) hero.x += hero.facing * move.drift;
       if (attack.tick >= move.duration) hero.attack = null;

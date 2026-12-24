@@ -193,9 +193,9 @@ export function drawCallout(ctx, particle, x, y, viewWidth, comboShown = false) 
   const age = particle.life - particle.ttl;
   const [, , width, height] = frame(name);
   const half = Math.ceil(width / 2);
-  const top = BOSS_HUD_BOTTOM + Math.ceil(height / 2);
-  const cy = Math.max(top, y - 34 - Math.floor(Math.max(0, age - 5) / 4)) + (slam[age] ?? 0);
-  const left = comboShown && cy - height / 2 < COMBO_BOTTOM ? COMBO_RIGHT : 0;
-  const cx = Math.min(viewWidth - half, Math.max(left + half, x));
+  const cx = Math.max(half, Math.min(viewWidth - half, x));
+  // Beside the counter a word drops below it rather than sliding right, so two knockouts keep their own spots.
+  const ceiling = comboShown && cx - half < COMBO_RIGHT ? COMBO_BOTTOM : BOSS_HUD_BOTTOM;
+  const cy = Math.max(ceiling + Math.ceil(height / 2), y - 34 - Math.floor(Math.max(0, age - 5) / 4)) + (slam[age] ?? 0);
   spr(ctx, name, cx, cy);
 }

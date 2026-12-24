@@ -510,8 +510,11 @@ test('every combat word has a drawn sprite that fits the screen', async () => {
     drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 160, 88, VIEW_W);
     assert.equal(draws.length, 3, word);
     const beside = [];
-    drawCallout({ drawImage: (...args) => beside.push(args) }, { label: word, ttl: 20, life: CALLOUT_TICKS }, 0, 100, VIEW_W, true);
-    assert.ok(beside[0][5] >= 90 && beside[0][5] + beside[0][3] <= VIEW_W, word + ' clears the combo counter');
+    for (const x of [20, 100]) {
+      drawCallout({ drawImage: (...args) => beside.push(args) }, { label: word, ttl: 20, life: CALLOUT_TICKS }, x, 100, VIEW_W, true);
+    }
+    for (const [, , , w, , x, y] of beside) assert.ok((x >= 90 || y >= 112) && x + w <= VIEW_W, word + ' clears the combo counter');
+    if (word === 'KO!' || word === 'K.O.!') assert.ok(beside[1][5] - beside[0][5] >= 40, 'two knockouts stay apart');
     for (const [, , , w, h, x, y, dw, dh] of draws) {
       assert.ok(y >= 77, word + ' stays below the boss health panels');
       assert.ok(x >= 0 && x + w <= VIEW_W, word);

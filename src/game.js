@@ -1,4 +1,4 @@
-import { muted, sound, startMusic, toggleMute, unlockAudio } from './audio.js';
+import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { drawActor, drawPortrait, spritesReady } from './actors.js';
 import { COMBO_TICKS, SHOCK_TICKS, canCollectFood, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } from './entities.js';
 import { bindInput } from './input.js';
@@ -49,6 +49,7 @@ function finish(victory) {
   });
   world.best = loadBest(storage, scores);
   mode = victory ? 'victory' : 'over';
+  stopMusic();
 }
 
 function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0, maxCombo = 0) {
@@ -120,6 +121,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
       world.resetCombo();
     },
   };
+  startMusic(stageIndex);
 }
 
 function kick(x, y, duration) {
@@ -175,7 +177,6 @@ function play() {
   load(0);
   reset();
   mode = 'play';
-  startMusic();
   sound('select');
 }
 
@@ -242,6 +243,7 @@ function spawnWave() {
     world.enemies.push(enemy);
     if (enemy.boss) {
       world.bossIntro = bossIntroTicks;
+      startMusic(stageIndex, true);
       sound('alarm');
     }
   });
@@ -274,6 +276,7 @@ function encounters() {
   if (world.nextZone === stage.zones.length) {
     world.clearTimer = 152;
     score(1000);
+    stopMusic();
     sound('clear');
     mode = 'clear';
   } else {

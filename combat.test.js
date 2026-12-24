@@ -667,6 +667,8 @@ test('combo rank rises at each threshold and stays blank below two hits', () => 
   for (const [from, to, rank] of [[0, 1, ''], [2, 3, 'D'], [4, 6, 'C'], [7, 10, 'B'], [11, 15, 'A'], [16, 24, 'S'], [25, 30, 'SS']]) {
     for (let count = from; count <= to; count++) assert.equal(comboRank(count), rank, String(count));
   }
+  for (let count = 31; count <= 34; count++) assert.equal(comboRank(count), 'SS', String(count));
+  for (const count of [35, 36, 100]) assert.equal(comboRank(count), 'SSS', String(count));
 });
 
 test('hit flash lights a damaged actor, expires, and does not light a guarding foe', () => {

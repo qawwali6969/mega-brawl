@@ -85,17 +85,25 @@ export function frameFor(entity, tick) {
   return entity.sprite in heroes ? heroFrame(entity, tick) : enemyFrame(entity);
 }
 
+async function loadSheet(name, frames) {
+  const image = new Image();
+  image.src = new URL(name + '.png', spriteRoot).href;
+  await image.decode();
+  sheets.set(name, { image, frames });
+}
+
 export const spritesReady = (async () => {
   const response = await fetch(new URL('manifest.json', spriteRoot));
   if (!response.ok) throw new Error(`Sprite manifest: HTTP ${response.status}`);
   const manifest = await response.json();
-  await Promise.all(Object.entries(manifest).map(async ([name, frames]) => {
-    const image = new Image();
-    image.src = new URL(name + '.png', spriteRoot).href;
-    await image.decode();
-    sheets.set(name, { image, frames });
-  }));
+  const { combo, ...required } = manifest;
+  if (combo) loadSheet('combo', combo).catch(error => console.warn('Combo sprites unavailable', error));
+  await Promise.all(Object.entries(required).map(([name, frames]) => loadSheet(name, frames)));
 })();
+
+export function comboSheet() {
+  return sheets.get('combo');
+}
 
 export function drawPortrait(ctx, name, x, y) {
   const { image, frames } = sheets.get('portraits');

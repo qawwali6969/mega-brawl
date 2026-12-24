@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { drawCombo } from './src/combo.js';
 
 const empty = () => {};
 const context = () => new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 0 }) : empty, set: () => true });
@@ -7,8 +9,76 @@ globalThis.document = { createElement: () => ({ getContext: context }) };
 const { INPUT_GUARD, LINE_WIDTH, bossDialogues, startDialogue, typedLength, updateDialogue, wrap } = await import('./src/dialogue.js');
 const { CALLOUT_TICKS, actorVfx, addCallout, drawCallout, drawEffect } = await import('./src/vfx.js');
 const { drawStage, landmarkPositions } = await import('./src/scenery.js');
-const { heroes, makeEnemy, makeHero } = await import('./src/entities.js');
+const { COMBO_TICKS, heroes, makeEnemy, makeHero } = await import('./src/entities.js');
 const { stages, VIEW_W } = await import('./src/levels.js');
+
+const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
+
+test('combo atlas contains distinct PNG frames for all ranks, digits and HITS', () => {
+  const png = readFileSync(new URL('./assets/sprites/combo.png', import.meta.url));
+  assert.equal(png.toString('ascii', 12, 16), 'IHDR');
+  const ranks = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'].map(rank => 'rank_' + rank);
+  const digits = Array.from('0123456789', digit => 'digit_' + digit);
+  assert.deepEqual(Object.keys(comboFrames).sort(), [...ranks, ...digits, 'label_HITS'].sort());
+  const occupied = new Set();
+  for (const [x, y, w, h] of Object.values(comboFrames)) {
+    assert.ok([x, y, w, h].every(Number.isInteger));
+    assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0);
+    assert.ok(x + w <= png.readUInt32BE(16) && y + h <= png.readUInt32BE(20));
+    for (let px = x; px < x + w; px++) for (let py = y; py < y + h; py++) {
+      const position = px + ',' + py;
+      assert.ok(!occupied.has(position), position);
+      occupied.add(position);
+    }
+  }
+});
+
+test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer', () => {
+  const image = {};
+  const render = timer => {
+    const sprites = [];
+    const rects = [];
+    const ctx = {
+      save: empty, restore: empty,
+      fillRect(...args) { rects.push(args); },
+      drawImage(source, ...args) {
+        assert.equal(source, image);
+        assert.equal(this.imageSmoothingEnabled, false);
+        sprites.push(args);
+      },
+    };
+    drawCombo(ctx, { image, frames: comboFrames }, 35, timer, 6, 39);
+    return { sprites, rects };
+  };
+  const hit = render(COMBO_TICKS);
+  const rest = render(COMBO_TICKS / 2);
+  assert.deepEqual(hit.sprites.map(args => args.slice(0, 4)),
+    ['rank_SSS', 'digit_3', 'digit_5', 'label_HITS'].map(key => comboFrames[key]));
+  for (let i = 0; i < 3; i++) {
+    assert.ok(hit.sprites[i][5] < rest.sprites[i][5]);
+    assert.ok(hit.sprites[i][7] > rest.sprites[i][7]);
+  }
+  assert.deepEqual(hit.sprites[3], rest.sprites[3]);
+  for (const [, , , , x, y, w, h] of hit.sprites) {
+    assert.ok(x >= 6 && y >= 39 && x + w <= 90 && y + h <= 59);
+  }
+  assert.deepEqual(hit.rects, [[6, 39, 84, 22], [6, 59, 84, 2]]);
+  assert.deepEqual(rest.rects.at(-1), [6, 59, 42, 2]);
+});
+
+test('combo HUD is hidden below two hits and falls back to text without a loaded atlas', () => {
+  const rects = [];
+  const ctx = {
+    save: empty, restore: empty,
+    fillRect(...args) { rects.push(args); },
+    drawImage() { assert.fail('should not draw a sprite'); },
+  };
+  drawCombo(ctx, undefined, 1, COMBO_TICKS, 6, 39);
+  assert.deepEqual(rects, []);
+  drawCombo(ctx, undefined, 2, COMBO_TICKS, 6, 39);
+  assert.ok(rects.some(([, , w, h]) => w === 1 && h === 1));
+  assert.deepEqual(rects.at(-1), [6, 59, 84, 2]);
+});
 
 test('every boss has a short exchange that fits the dialogue box in the pixel font', () => {
   assert.equal(bossDialogues.length, stages.length);

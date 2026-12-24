@@ -1,4 +1,5 @@
-import { VIEW_W } from './levels.js';
+import { landmarks } from './landmarks.js';
+import { VIEW_W, stages } from './levels.js';
 import { pixelText } from './pixels.js';
 
 const ink='#100e26';
@@ -408,8 +409,8 @@ function penthouse(p){
     }
   });
 }
-const landmarks=[docks,metro,heliport,foundry,bazaar,freight,lab,penthouse];
-const scenes=palettes.map((p,i)=>[vista(p,i),distance(p,i),landmarks[i](p),floor(p,i)]);
+const districts=[docks,metro,heliport,foundry,bazaar,freight,lab,penthouse];
+const scenes=palettes.map((p,i)=>[vista(p,i),distance(p,i),districts[i](p),floor(p,i)]);
 const dawn={
   sky:['#33234f','#5d3d68','#955980','#c47991','#e39491','#f4b193','#ffd29a'],
   far:'#775778',city:'#473555',edge:'#915f78',windows:['#a07387','#fba181','#ffd291'],
@@ -433,12 +434,74 @@ export function drawDawn(ctx,tick){
   ctx.fillStyle=dawn.city;
   ctx.fillRect(0,152,VIEW_W,72);
 }
+const PARALLAX=.68;
+// The first set piece greets the player; the second stands behind the boss arena.
+export function landmarkPositions(stage){
+  return [128,Math.floor((stages[stage].length-VIEW_W)*PARALLAX)+112];
+}
+function drawLandmarks(ctx,stage,camera,tick){
+  landmarkPositions(stage).forEach((at,i)=>{
+    const piece=landmarks[stage][i];
+    const x=at-Math.floor(camera*PARALLAX);
+    if(x>=VIEW_W+70 || x+piece.width<=-70)return;
+    ctx.save();
+    ctx.translate(x,0);
+    piece.draw((a,b,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(a,b,w,h);},ctx,tick);
+    ctx.restore();
+  });
+}
+function ambience(ctx,stage,camera,tick){
+  const R=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
+  if(stage===0){
+    for(let i=0;i<4;i++){
+      const x=((i*97+Math.floor(tick/2)-Math.floor(camera*.2))%360+360)%360-20;
+      const y=31+i*9+Math.round(Math.sin(tick/20+i)*3), flap=(tick+i*9)%30<15?-2:1;
+      R(x-4,y+flap,4,1,'#c5e7ff');R(x,y,2,2,'#fff4cf');R(x+2,y+flap,4,1,'#c5e7ff');
+    }
+  } else if(stage===1){
+    const lit=Math.floor(tick/90)%4;
+    for(let i=0;i<4;i++){
+      const x=((i*104+60-Math.floor(camera*.28))%416+416)%416-40;
+      R(x,21,14,3,i===lit&&tick%8<4?'#3d5c4c':'#d6ecac');
+      R(x-4,24,22,2,'#d6ecac22');
+    }
+  } else if(stage===2){
+    const x=((Math.floor(tick/5)-Math.floor(camera*.1))%440+440)%440-70;
+    R(x+8,38,38,3,'#5d3264');R(x+2,41,50,10,'#7b3f72');R(x+8,51,38,3,'#3b204f');R(x+52,39,7,14,'#a43758');
+    R(x+20,54,14,4,'#241837');R(x+10,44,34,3,tick%40<30?'#ffc982':'#7b3f72');
+  } else if(stage===3){
+    ctx.globalAlpha=.08+Math.sin(tick/25)*.04;R(0,96,VIEW_W,52,'#ff7036');ctx.globalAlpha=1;
+  } else if(stage===4){
+    for(let x=-(Math.floor(camera*.45)%40),i=0;x<VIEW_W+40;x+=40,i++){
+      const y=51+Math.round(Math.sin(tick/35+x/70)*2);
+      R(x,y-6,40,1,'#2d174a');
+      R(x+17,y-6,1,4,'#9d4389');R(x+14,y-2,7,8,'#ff56b6');R(x+15,y,5,4,tick%48<24?'#fff6b4':'#ffb0d8');
+    }
+  } else if(stage===5){
+    const x=VIEW_W-((tick*6+Math.floor(camera))%520);
+    R(x,30,4,118,'#1d374c');R(x-9,34,22,2,'#1d374c');R(x-7,42,18,2,'#1d374c');
+  } else if(stage===6){
+    if(tick%90<45){ctx.globalAlpha=.07;R(0,0,VIEW_W,148,'#ff5a5a');ctx.globalAlpha=1;}
+    for(const at of [70,250]){
+      R(at-4,12,9,6,'#426c6c');R(at-2,14,5,3,tick%90<45?'#ff5a5a':'#6a2438');
+    }
+  } else {
+    const strike=tick%260;
+    if(strike<10&&strike%4<2){
+      let x=70+(Math.floor(tick/260)*83)%190;
+      for(let y=0;y<76;y+=4){R(x,y,2,5,'#fff0bc');x+=((y*7+Math.floor(tick/260))%5)-2;}
+      ctx.globalAlpha=.12;R(0,0,VIEW_W,148,'#fff0bc');ctx.globalAlpha=1;
+    }
+  }
+}
 export function drawStage(ctx,stage,camera,tick){
   const [sky,far,near,street]=scenes[stage];
   ctx.drawImage(sky,0,0);
   if(stage===2)tile(ctx,cloud,Math.floor(camera*.12+tick*.11),0);
   tile(ctx,far,Math.floor(camera*.28),0);
-  tile(ctx,near,Math.floor(camera*.68),0);
+  tile(ctx,near,Math.floor(camera*PARALLAX),0);
+  drawLandmarks(ctx,stage,camera,tick);
+  ambience(ctx,stage,camera,tick);
   tile(ctx,street,Math.floor(camera),148);
   if(stage===2){
     const R=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};

@@ -103,6 +103,12 @@ export function drawPortrait(ctx, name, x, y) {
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
+export function drawSheetFrame(ctx, sprite, anim, index, x, y) {
+  const { image, frames } = sheets.get(sheetNames[sprite] ?? sprite);
+  const [sx, sy, w, h] = frames[anim][index];
+  ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
+}
+
 export function drawActor(ctx, entity, x, y, tick, tint) {
   if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash && entity.pose !== 'dodge') return;
   const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);

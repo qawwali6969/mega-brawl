@@ -309,6 +309,7 @@ function heroAttack(world, hero, move, hit) {
   for (const prop of world.props) {
     if (hitProp(world, hero, prop, move)) connected = true;
   }
+  if (connected && move.cost) world.callout?.('BOOM!', hero.x + hero.facing * 26, hero.y, 46);
   return connected;
 }
 

@@ -28,9 +28,10 @@ const trainHits = new WeakMap();
 function hurt(world, actor, damage, vx, vy, lift) {
   if (!actor?.hp || actor.out || actor.invuln || actor.dodge || actor.mode === 'spawn') return false;
   actor.hp = Math.max(0, actor.hp - damage);
-  Object.assign(actor, { vx, vy, hitFlash: 6, attack: null, queued: 0, telegraph: false });
+  Object.assign(actor, { vx, vy, hitFlash: 6, attack: null, queued: 0, telegraph: false, reaction: 'hurt' });
   if (lift || !actor.hp) {
     Object.assign(actor, { vz: lift || 2.2, bounce: true, down: actor.hp ? 23 : 45, pose: 'down' });
+    if (vx) actor.facing = -Math.sign(vx);
   } else {
     actor.stun = 12;
     if (!actor.down) actor.pose = 'hurt';

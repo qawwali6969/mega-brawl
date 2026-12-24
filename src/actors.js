@@ -94,9 +94,17 @@ function enemyFrame(entity) {
   return ['idle', pose === 'breath' ? 1 : 0];
 }
 
+const RISE_TICKS = 10;
+const DEFEAT_BLINK = 20;
+export const TELL_FLASH = 8;
+
 export function frameFor(entity, tick) {
   const { pose } = entity;
-  if (pose === 'hurt' || pose === 'down') return [pose, 0];
+  if (pose === 'hurt') return [entity.reaction ?? 'hurt', 0];
+  if (pose === 'down') {
+    if (entity.z > 6 || entity.vz > 2) return ['fly', 0];
+    return [entity.hp > 0 && entity.down > 0 && entity.down <= RISE_TICKS ? 'rise' : 'down', 0];
+  }
   if (pose.startsWith('run')) {
     const length = entity.sprite === 'jumper' ? 4 : entity.sprite in attackFrames ? 8 : 6;
     return ['walk', Math.floor(tick / stride[entity.sprite]) % length];
@@ -165,6 +173,7 @@ export function drawEnemyFx(ctx, anim, index, x, y, facing = 1) {
 export function drawActor(ctx, entity, x, y, tick, tint) {
   if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash
       && entity.pose !== 'dodge' && entity.mode !== 'spawn') return;
+  if (entity.kind && entity.hp === 0 && !entity.z && entity.down < DEFEAT_BLINK && tick % 4 >= 2) return;
   const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
   const { pose } = entity;
   const [anim, index] = moveFrame(entity, frames, tick);
@@ -187,6 +196,7 @@ export function drawActor(ctx, entity, x, y, tick, tint) {
   }
   if (tint) ctx.filter = tint;
   else if (entity.hitFlash > 0) ctx.filter = 'brightness(2.4) contrast(1.2)';
+  else if (entity.mode === 'wind' && entity.timer <= TELL_FLASH) ctx.filter = tick % 4 < 2 ? 'brightness(1.9)' : 'none';
   else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
   draw(0, 0);
   ctx.restore();

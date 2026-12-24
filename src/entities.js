@@ -18,8 +18,8 @@ const stats = {
 };
 const strikes = {
   punk1: { damage: 6, range: 23, depth: 9, height: 12 },
-  punk2: { damage: 8, range: 25, depth: 10, height: 12 },
-  shield: { damage: 10, range: 25, depth: 10, height: 14 },
+  punk2: { damage: 8, range: 25, depth: 10, height: 12, gut: true },
+  shield: { damage: 10, range: 25, depth: 10, height: 14, gut: true },
   rush: { damage: 11, range: 21, depth: 10, height: 14, launch: 2.6 },
   jump: { damage: 13, range: 23, depth: 12, height: 17, launch: 2.7 },
   slam: { damage: 16, range: 35, depth: 15, height: 15, launch: 3.4 },
@@ -40,6 +40,7 @@ const strikes = {
   shuriken: { damage: 11, range: 8, depth: 5, height: 12, bothSides: true },
   volt: { damage: 13, range: 10, depth: 7, height: 13, bothSides: true },
   energy: { damage: 15, range: 10, depth: 8, height: 14, bothSides: true },
+  body: { damage: 10, range: 18, depth: 11, height: 26, launch: 2.6, bothSides: true },
 };
 const bossProfiles = [
   { moves: ['rush', 'leap'], tell: 39, fastTell: 23, rush: 4.4, fastRush: 5.6, speed: 1.18 },
@@ -115,6 +116,9 @@ export function comboRank(count) {
 }
 
 const DODGE_TICKS = 16;
+// Slipping a hit this soon after starting a dodge counts as perfect.
+const PERFECT_TICKS = 10;
+const PERFECT_CHARGE = 20;
 export const REVIVE_TICKS = 360;
 export const REVIVE_HOLD = 90;
 export const TEAM_SPECIAL_WINDOW = 25;
@@ -216,7 +220,8 @@ function slidePastProps(world, hero, x, y) {
 function motion(actor) {
   if (actor.vx) {
     actor.x += actor.vx;
-    actor.vx *= .89;
+    // Thrown bodies keep their speed until they land, so a toss carries into the crowd.
+    actor.vx *= actor.thrownBy && actor.z ? .97 : .89;
     if (Math.abs(actor.vx) < .15) actor.vx = 0;
   }
   if (actor.vy) {
@@ -258,7 +263,18 @@ function counter(world, enemy) {
   world.particle('label', enemy.x, enemy.y, 50, 'COUNTER');
 }
 
+function slipHit(world, attacker, target, move) {
+  // Standing flames are not a timed hit, so rolling through them earns nothing.
+  if (move === strikes.fire || !target.dodge || target.perfect || DODGE_TICKS - target.dodge > PERFECT_TICKS || !intersects(attacker, target, move)) return;
+  target.perfect = true;
+  target.superMeter = Math.min(target.maxSuper, target.superMeter + PERFECT_CHARGE);
+  world.slowMo = Math.max(world.slowMo ?? 0, 18);
+  world.particle('label', target.x, target.y, 54, 'PERFECT!');
+  world.sound('perfect');
+}
+
 function damage(world, attacker, target, move) {
+  if (target.hero && target.hp > 0) slipHit(world, attacker, target, move);
   const juggle = !move.team && !target.hero && target.down > 0 && target.z > 0 && target.juggleCount < 4;
   if (target.hp <= 0 || target.invuln || target.attack?.move.immune
     || (!move.team && ((target.down && !juggle) || !intersects(attacker, target, move)))) return false;
@@ -274,6 +290,8 @@ function damage(world, attacker, target, move) {
   const amount = target.hero ? Math.round(move.damage * difficultyFor(world.difficulty).damage) : move.damage;
   target.hp = Math.max(0, target.hp - amount);
   target.hitFlash = 5;
+  target.reaction = move.gut || move.pose === 'cross' ? 'gut' : 'hurt';
+  if (!target.hero) world.focusOn?.(target);
   const armor = !move.team && target.hp > 0 && ((target.kind === 'heavy' && target.mode === 'wind') ||
     (target.boss && ['wind', 'rush', 'leap', 'dash', 'spin', 'slam'].includes(target.mode)));
   if (!armor) {
@@ -288,12 +306,14 @@ function damage(world, attacker, target, move) {
       target.vx = way * (move.launch ? move.launch * .85 : 1.1);
       target.vz = move.launch ? Math.max(2.4, 3.2 - target.juggleCount * .3)
         : Math.max(1.8, 2.7 - target.juggleCount * .3);
+      target.facing = -dir(target.vx);
       target.bounce = true;
       world.particle('label', target.x, target.y, target.z + 42, 'JUGGLE!');
     } else if (move.launch || !target.hp) {
       target.down = target.hp ? 26 : 45;
       target.vx = dir(target.x - attacker.x) * (move.launch || 2.4);
       target.vz = move.launch ? 3.5 : 2.2;
+      target.facing = -dir(target.vx);
       target.bounce = true;
     } else {
       target.stun = target.kind ? 12 : 16;
@@ -316,7 +336,7 @@ function damage(world, attacker, target, move) {
   if (guarding || heavyArmor) world.particle('label', target.x, target.y, target.z + 42, guarding ? 'GUARD BREAK' : 'ARMOR');
   if (!move.team) {
     world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
-      move.launch ? 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch', way,
+      move.launch ? move.damage >= 26 ? 7 : 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch', way,
       move.air || move === strikes.slam || move === strikes.shock ? 3 : 0);
   }
   return true;
@@ -582,7 +602,7 @@ function tryGrab(world, hero, facing) {
     && !['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin', 'skate'].includes(enemy.mode)
     && !hero.expiredGrabs.has(enemy) && inGrabRange(hero, enemy, facing));
   if (!target) return;
-  Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt' });
+  Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt', reaction: 'hurt' });
   hero.grab = { target, timer: 70 };
   hero.chain = hero.chainTimer = 0;
   hero.pose = 'grab';
@@ -609,16 +629,39 @@ function throwTarget(world, hero, move) {
   releaseGrab(hero);
   target.x = limitX(world, target, hero.x + way * 17);
   target.hp = Math.max(0, target.hp - move.damage);
-  Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down' });
+  Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down', thrownBy: hero, bowled: new Set() });
+  world.focusOn?.(target);
   world.registerHit(hero);
   chargeSuper(world, hero);
   if (!target.hp) world.defeat(target, way);
   world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3);
 }
 
+// A thrown body knocks over everyone it flies through.
+function bowl(world, enemy) {
+  const { thrownBy: by, bowled } = enemy;
+  const body = { x: enemy.x, y: enemy.y, z: enemy.z, facing: dir(enemy.vx), by };
+  for (const other of world.enemies) {
+    if (other === enemy || bowled.has(other) || other.held || other.mode === 'spawn' || other.pitFall) continue;
+    if (!damage(world, body, other, strikes.body)) continue;
+    bowled.add(other);
+    world.particle('label', other.x, other.y, 58, 'STRIKE!');
+  }
+}
+
+// Moves an actor, reporting the moment a knocked-down body hits the floor.
+function fall(world, actor) {
+  const falling = actor.down && actor.bounce;
+  const landed = motion(actor);
+  if (falling && !actor.bounce) world.thud?.(actor);
+  return landed;
+}
+
 function startDodge(world, hero, direction) {
   hero.dodge = DODGE_TICKS;
   hero.dodgeCooldown = 28;
+  // Already untouchable, so there is nothing to slip.
+  hero.perfect = hero.invuln > 0;
   hero.dodgeDir = hero.facing = direction || hero.facing;
   hero.invuln = Math.max(hero.invuln, DODGE_TICKS);
   hero.attack = null;
@@ -638,7 +681,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
   if (hero.dodgeCooldown) hero.dodgeCooldown--;
   if (hero.chainTimer) hero.chainTimer--;
   if (hero.landing) hero.landing--;
-  const landed = motion(hero);
+  const landed = fall(world, hero);
   if (landed) {
     hero.airUsed = false;
     if (hero.attack?.move.air) {
@@ -707,6 +750,9 @@ export function updateHero(world, held, tap, hero = world.hero) {
       const { move } = attack;
       hero.pose = move.pose;
       attack.tick++;
+      if (attack.tick === Math.max(1, move.frame - 2) && !move.toss) {
+        world.sound(move.launch || move.cost ? 'swing' : 'whoosh');
+      }
       if (move.toss) {
         if (hero.grab) {
           if (attack.tick === move.frame) throwTarget(world, hero, move);
@@ -844,6 +890,8 @@ function windup(world, enemy, hero, dx) {
   enemy.timer = enemyTicks(tell, difficultyFor(world.difficulty));
   enemy.telegraph = true;
   enemy.pose = 'wind';
+  if (enemy.boss || enemy.kind === 'heavy') world.sound('charge');
+  else if (enemy.pattern !== 'strike') world.sound('tell');
   if (enemy.boss && enemy.pattern === 'leap') {
     enemy.landingX = limitX(world, enemy, enemy.x + clamp(dx, -112, 112));
     enemy.landingY = clamp(hero.y, TOP, BOTTOM);
@@ -985,7 +1033,11 @@ export function updateEnemy(world, enemy, index) {
   const { vx } = enemy;
   const canWallBounce = enemy.hp > 0 && enemy.down && (enemy.z > 0 || enemy.vz > 0)
     && !enemy.wallBounced && Math.abs(vx) >= 1.8;
-  const landed = motion(enemy);
+  const landed = fall(world, enemy);
+  if (enemy.thrownBy) {
+    if (landed || !enemy.down) enemy.thrownBy = null;
+    else if (enemy.z > 0 && Math.abs(enemy.vx) >= 1) bowl(world, enemy);
+  }
   if (!enemy.z) enemy.juggleCount = 0;
   if (landed || !enemy.down) enemy.wallBounced = false;
   if (!enemy.hp) {

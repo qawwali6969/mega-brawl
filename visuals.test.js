@@ -383,15 +383,22 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     assert.deepEqual(loaded.availableSpawnPoints(points, 80), [door]);
     const ctx = context();
     const calls = [];
-    const renderer = new Proxy(ctx, { get: (target, key) => key === 'drawImage'
-      ? (image, ...args) => calls.push([image.path, ...args]) : target[key] });
+    let transform = [];
+    const overrides = {
+      translate: (...args) => transform.push(...args),
+      scale: (...args) => transform.push(...args),
+      restore: () => { transform = []; },
+      drawImage(image, ...args) { calls.push([image.path, ...args, ...(image.path?.endsWith('/sky.png') ? transform : [])]); },
+    };
+    const renderer = new Proxy(ctx, { get: (target, key) => overrides[key] ?? target[key] });
     loaded.drawStage(renderer, 0, 80, 0, points);
     const cel = (point, frame) => {
       const [sx, sy, w, h, ax, ay] = spawnFrames[point.kind][frame];
       return ['stages/spawns.png', sx, sy, w, h, point.x - 80 - ax, point.y - ay, w, h];
     };
     assert.deepEqual(calls.filter(([path]) => path), [
-      ['stage0/sky.png', 0, 0], ['stage0/far.png', -22, 0], ['stage0/near.png', -54, 0],
+      ['stage0/sky.png', -4, 0], ['stage0/sky.png', 0, 0, 636, 0, -1, 1],
+      ['stage0/far.png', -22, 0], ['stage0/near.png', -54, 0],
       cel(door, 0), cel(window, 2), ['stage0/street.png', -80, 148], cel(hatch, 1),
     ]);
     advance(points, 8);
@@ -402,6 +409,22 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     calls.length = 0;
     loaded.drawStage(renderer, 1, 80, 0);
     assert.ok(calls.length === 1 && calls.every(([path]) => !path), 'a failed stage is blanked, not drawn procedurally');
+    for (const stage of [0, 2, 3, 4, 5, 6, 7]) {
+      const path = `stage${stage}/sky.png`;
+      const skyDraws = (camera, tick) => {
+        calls.length = 0;
+        loaded.drawStage(renderer, stage, camera, tick);
+        return calls.filter(([src]) => src === path).map(([, ...args]) => args);
+      };
+      assert.deepEqual(skyDraws(0, 0), [[0, 0]]);
+      assert.deepEqual(skyDraws(.5, 11), [[0, 0]]);
+      assert.deepEqual(skyDraws(0, 12), [[-1, 0], [0, 0, 639, 0, -1, 1]]);
+      assert.deepEqual(skyDraws(17, 0), skyDraws(0, 12));
+      assert.deepEqual(skyDraws(0, 320 * 12), [[0, 0, 320, 0, -1, 1]]);
+      assert.deepEqual(skyDraws(-1, 0), [[0, 0, 1, 0, -1, 1], [1, 0]]);
+      assert.deepEqual(skyDraws(0, 639 * 12), skyDraws(-1, 0));
+      assert.deepEqual(skyDraws(0, 640 * 12), skyDraws(0, 0));
+    }
   } finally {
     release();
     globalThis.fetch = saved.fetch;

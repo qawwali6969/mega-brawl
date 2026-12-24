@@ -1335,3 +1335,110 @@ test('redrawn bosses show their own frames for their signature moves', async () 
   assert.deepEqual(moveFrame(boss('boss1', 'dash', 3), manifest.boss_dock_king, 0), ['attack', 3]);
   assert.equal(manifest.boss_portraits.length, 8);
 });
+
+const recording = world => {
+  world.labels = [];
+  world.sounds = [];
+  world.particle = (_sprite, _x, _y, _z, label) => { if (label) world.labels.push(label); };
+  world.sound = name => world.sounds.push(name);
+  return world;
+};
+
+test('slipping a hit early in a dodge charges super and slows time once', () => {
+  for (const [delay, perfect, invuln = 0] of [[2, true], [13, false], [2, false, 40]]) {
+    const enemy = makeEnemy('brawler', 118, 184, 0, -1);
+    const world = recording(arena([enemy]));
+    const { hero } = world;
+    hero.invuln = invuln;
+    updateHero(world, nobody, key => key === 'dodge');
+    for (let i = 0; i < delay; i++) updateHero(world, nobody, () => false);
+    for (let i = 0; i < 2; i++) {
+      Object.assign(enemy, { x: hero.x + 18, y: hero.y, mode: 'strike', timer: 20 });
+      updateEnemy(world, enemy, 0);
+    }
+    assert.equal(hero.hp, 100);
+    assert.equal(hero.superMeter, perfect ? 20 : 0);
+    assert.equal(world.labels.filter(label => label === 'PERFECT!').length, perfect ? 1 : 0);
+    assert.equal(world.slowMo > 0, perfect);
+  }
+});
+
+test('a thrown body bowls over the foes behind it but spares held and distant ones', () => {
+  const thrown = makeEnemy('brawler', 115, 184, 0, -1);
+  const behind = makeEnemy('brawler', 145, 186, 0, -1);
+  const farLane = makeEnemy('brawler', 145, 205, 0, -1);
+  for (const enemy of [thrown, behind, farLane]) enemy.mode = 'approach';
+  const world = recording(arena([thrown, behind, farLane]));
+  const { hero } = world;
+  hero.grab = { target: thrown, timer: 70 };
+  thrown.held = true;
+  updateHero(world, nobody, key => key === 'attack');
+  let knocked = false;
+  for (let i = 0; i < 60; i++) {
+    updateHero(world, nobody, () => false);
+    updateEnemy(world, thrown, 0);
+    if (behind.down) knocked = true;
+    updateEnemy(world, behind, 1);
+  }
+  assert.ok(knocked);
+  assert.equal(behind.hp, 20);
+  assert.equal(farLane.hp, 30);
+  assert.equal(world.combo, 2);
+  assert.ok(world.labels.includes('STRIKE!'));
+});
+
+test('knockdowns fly, thud on the floor, lie flat and rise facing the blow', () => {
+  const enemy = makeEnemy('brawler', 121, 184, 0, 1);
+  enemy.mode = 'approach';
+  enemy.hp = 60;
+  const world = recording(arena([enemy]));
+  let thuds = 0;
+  world.thud = () => { thuds++; };
+  heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
+  assert.ok(enemy.down);
+  assert.equal(enemy.facing, -1);
+  const seen = [];
+  while (enemy.down) {
+    updateEnemy(world, enemy, 0);
+    const [anim] = frameFor(enemy, 0);
+    if (enemy.down && seen.at(-1) !== anim) seen.push(anim);
+  }
+  assert.deepEqual(seen, ['fly', 'down', 'rise']);
+  assert.equal(thuds, 1);
+  assert.equal(frameFor({ ...enemy, pose: 'down', z: 0, vz: 0, hp: 0, down: 5 }, 0)[0], 'down');
+});
+
+test('body blows and head hits use different recoil poses, and dangerous windups are audible', () => {
+  const enemy = makeEnemy('heavy', 121, 184, 0, -1);
+  const world = recording(arena([enemy]));
+  const poses = [];
+  world.impact = () => poses.push(enemy.reaction);
+  heroFrames(world, 24, new Map([[0, 'attack'], [9, 'attack']]));
+  assert.deepEqual(poses, ['hurt', 'gut']);
+  assert.ok(world.sounds.includes('whoosh'));
+  for (const [kind, cue] of [['heavy', 'charge'], ['dasher', 'tell'], ['brawler', undefined]]) {
+    const foe = makeEnemy(kind, 118, 184, 0, -1);
+    Object.assign(foe, { mode: 'approach', cooldown: 0 });
+    const scene = recording(arena([foe]));
+    updateEnemy(scene, foe, 0);
+    assert.equal(foe.mode, 'wind');
+    assert.equal(scene.sounds[0], cue);
+  }
+});
+
+test('every fighter has hand-posed reaction frames inside its sheet', () => {
+  const root = new URL('./assets/sprites/', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
+  for (const [name, frames] of Object.entries(manifest)) {
+    if (!frames.walk) continue;
+    const png = readFileSync(new URL(name + '.png', root));
+    for (const pose of ['gut', 'fly', 'down', 'rise']) {
+      const [x, y, w, h, anchor] = frames[pose][0];
+      assert.ok(x >= 0 && y >= 0 && x + w <= png.readUInt32BE(16) && y + h <= png.readUInt32BE(20), `${name}/${pose}`);
+      assert.ok(anchor > 0 && anchor < w, `${name}/${pose}`);
+    }
+    const [, , w, h] = frames.down[0];
+    assert.ok(w > h * 1.8, `${name} lies flat`);
+    assert.ok(frames.rise[0][3] < frames.idle[0][3], `${name} rises from a knee`);
+  }
+});

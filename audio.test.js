@@ -6,6 +6,7 @@ let run = 0;
 async function audioHarness() {
   const notes = [];
   const gains = [];
+  const sources = [];
   const intervals = new Set();
   const timeouts = [];
   const parameter = () => ({
@@ -30,6 +31,14 @@ async function audioHarness() {
       gains.push(gain);
       return gain;
     },
+    sampleRate: 100,
+    createBuffer: (_, length) => ({ getChannelData: () => new Float32Array(length) }),
+    createBufferSource() {
+      const source = { connect, start() { source.playing = true; }, stop() { source.playing = false; } };
+      sources.push(source);
+      return source;
+    },
+    createBiquadFilter: () => ({ frequency: parameter(), connect }),
     createOscillator() {
       const frequency = parameter();
       return {
@@ -47,7 +56,7 @@ async function audioHarness() {
   };
   const audio = await import(`./src/audio.js?run=${run++}`);
   return {
-    audio, notes, gains, context, intervals,
+    audio, notes, gains, sources, context, intervals,
     advance(seconds) {
       for (let elapsed = 0; elapsed < seconds; elapsed += .045) {
         context.currentTime += .045;
@@ -170,4 +179,20 @@ test('missing audio and unknown stages do not start a timer', async () => {
   audio.startMusic(-1, true);
   assert.equal(intervals.size, 0);
   assert.equal(notes.length, 0);
+});
+
+test('impacts layer noise and duck the music, and the stage bed stops with the track', async () => {
+  const { audio, gains, sources, flushTails } = await audioHarness();
+  audio.unlockAudio();
+  audio.startMusic(3);
+  const [bed] = sources;
+  assert.equal(bed.loop, true);
+  assert.equal(bed.playing, true);
+  audio.sound('ko');
+  assert.equal(sources.length, 2);
+  assert.equal(gains[1].gain.target, 1);
+  for (const name of ['whoosh', 'swing', 'thud', 'tell', 'charge', 'perfect']) assert.equal(audio.sound(name), true);
+  audio.stopMusic();
+  flushTails();
+  assert.equal(bed.playing, false);
 });

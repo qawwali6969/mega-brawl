@@ -39,3 +39,11 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 - A second impact frame for each finisher, so the held hit is not a still.
 - Reaction frames that keep the Blocker's shield and Kage Viper's blades; both vanish while they are hurt.
 - A two-frame turn for bosses, which currently flip instantly.
+
+## Hit effects and combat words
+
+`assets/sprites/fx` holds the drawn hits, slashes, auras, explosion and words. To redo one, save the new sheet as `assets/raw/fx_<sheet>.png` with a transparent background (not committed), check its grid at the top of `assets/prepare_effects.py`, then run `python3 assets/prepare_effects.py` and `python3 assets/gen_art.py`.
+
+- Draw recolored effects in the five flat tones listed there; `gen_fx.py` swaps them for each palette.
+- Never scale an effect at run time. Add a `_large` or `_small` strip instead, or its pixels stop matching the fighters.
+- Every combat word is its own sprite. A new callout needs a `call_<word>.png`; a status word without a `label_<word>.png` falls back to the pixel font.

@@ -46,9 +46,6 @@ def glows():
         'item_molten': top_left(orb(16, 14, ['#4a1c20', '#a82c24', '#f26a24', '#ffb32c', '#ffee90'], 1)),
         'item_energy': top_left(orb(22, 12, ['#5a2a08', '#c06a10', '#ffb624', '#ffe36a', '#ffffe8'], 2, spikes=.18)),
         'item_volt': top_left(orb(18, 14, ['#0c3c3a', '#14866a', '#3fe0a0', '#b6ff90', '#f8fff0'], 3, spikes=.55)),
-        'item_spark': top_left(orb(22, 22, ['#8a3014', '#f07820', '#ffc83c', '#fff0a0', '#ffffff'], 4, spikes=.7)),
-        'item_block': top_left(orb(22, 22, ['#143a68', '#2c80b8', '#5cd8f0', '#b8f4ff', '#ffffff'], 5, spikes=.6)),
-        'item_dust': top_left(orb(22, 10, ['#4c3c48', '#7a6470', '#a8908c', '#d4c0ac', '#efe2c8'], 6, spikes=.3)),
     }
 
 

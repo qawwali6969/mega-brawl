@@ -298,7 +298,7 @@ export function drawHazardEffect(ctx, particle, x, y) {
     spr(ctx, 'fx_eruption_' + splash[particle.label], x, y - 16, { index: Math.min(3, Math.floor(age / 4)) });
   } else {
     if (age < 14) spr(ctx, 'ring_gold', x, y, { index: Math.floor(Math.min(BLAST_RADIUS, 8 + age * 4) / 8) - 1 });
-    spr(ctx, 'explosion', x, y, { index: Math.min(9, Math.floor(age * 10 / particle.life)) });
+    spr(ctx, 'explosion', x, y, { index: Math.min(7, Math.floor(age * 8 / particle.life)) });
   }
 }
 

@@ -499,8 +499,45 @@ test('nine-slice panels reuse the same raster at different positions after the a
   }
 });
 
-test('the widest callout burst holds TEAM SUPER lettering', async () => {
-  const { frame } = await import('./src/art.js');
-  const { pixelWidth } = await import('./src/pixels.js');
-  assert.ok(frame('burst_royal', 4)[2] >= pixelWidth('TEAM SUPER!', 3) + 22);
+test('every combat word has a drawn sprite that fits the screen', async () => {
+  const { frame, frameCount } = await import('./src/art.js');
+  const { labelSprite } = await import('./src/vfx.js');
+  for (const word of ['POW!', 'BAM!', 'BOOM!', 'KO!', 'K.O.!', 'REVIVED!', 'TEAM SUPER!']) {
+    const draws = [];
+    const ctx = { drawImage: (...args) => draws.push(args) };
+    drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 0, 100, VIEW_W);
+    drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, VIEW_W, 100, VIEW_W);
+    drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 160, 88, VIEW_W);
+    assert.equal(draws.length, 3, word);
+    const beside = [];
+    for (const x of [20, 100]) {
+      drawCallout({ drawImage: (...args) => beside.push(args) }, { label: word, ttl: 20, life: CALLOUT_TICKS }, x, 100, VIEW_W, true);
+    }
+    for (const [, , , w, , x, y] of beside) assert.ok((x >= 90 || y >= 112) && x + w <= VIEW_W, word + ' clears the combo counter');
+    if (word === 'KO!' || word === 'K.O.!') assert.ok(beside[1][5] - beside[0][5] >= 40, 'two knockouts stay apart');
+    for (const [, , , w, h, x, y, dw, dh] of draws) {
+      assert.ok(y >= 77, word + ' stays below the boss health panels');
+      assert.ok(x >= 0 && x + w <= VIEW_W, word);
+      assert.deepEqual([dw, dh], [w, h], 'callouts are never stretched');
+    }
+  }
+  for (const word of ['STRIKE!', 'PERFECT!', 'JUGGLE!', 'GUARD', 'GUARD BREAK', 'ARMOR', 'SUPER!', 'BROKE!', 'LOW HP',
+    'DODGE', 'PHASE 2', 'FINAL PHASE', 'WALL BOUNCE', 'COUNTER', 'SPLASH!', 'SIZZLE!', 'WHOOSH!']) {
+    assert.ok(frame(labelSprite(word))[2] < VIEW_W / 2, word);
+  }
+  assert.equal(labelSprite('+80'), null);
+  assert.equal(labelSprite('-10 HP'), null);
+  assert.equal(frameCount('explosion'), 8);
+});
+
+test('hits play their whole animation and heavy blows use the larger burst', async () => {
+  const { drawHit } = await import('./src/vfx.js');
+  const { atlas } = await import('./src/atlas.js');
+  for (const [sprite, size, name, first] of [['spark', 1, 'hit_light', 1], ['spark', 2, 'hit_heavy', 0], ['block', 2, 'hit_block', 1], ['dust', 1, 'hit_dust', 0]]) {
+    const seen = new Set();
+    for (let ttl = 15; ttl > 0; ttl--) {
+      drawHit({ drawImage: (_image, sx, sy) => seen.add(atlas[name].findIndex(([x, y]) => x === sx && y === sy)) }, { sprite, size, ttl, life: 15 }, 0, 0);
+    }
+    assert.deepEqual([...seen], [0, 1, 2, 3, 4].slice(first), name);
+  }
 });

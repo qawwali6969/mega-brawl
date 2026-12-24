@@ -6,7 +6,7 @@ import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
-import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons } from './entities.js';
+import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons } from './entities.js';
 import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, drawHazardWarnings, isHazardEffect, makeStageHazards, pitFallClip, updateHazards } from './hazards.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
@@ -18,7 +18,7 @@ import { canStartStage, loadUnlockedStages, moveStagePick, stageColumns, unlockN
 import { availableSpawnPoints, drawDawn, drawStage, initialStageReady, stageSpawnLayout, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBest, loadScores, loadSurvivalBest, loadSurvivalScores, moveInitialSlot, normalizeInitials, recordScore, recordSurvivalScore } from './scores.js';
 import { items, shadow } from './sprites.js';
-import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawTeamSuper, palettes, vfxFrames } from './vfx.js';
+import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawHit, drawTeamSuper, labelSprite, palettes, vfxFrames } from './vfx.js';
 
 const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -178,7 +178,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
       world.freeze = Math.max(world.freeze, freeze);
       kick(way * (freeze > 3 ? 4 : 2), lift, freeze + 3);
-      world.particle(sprite, x, y, z);
+      world.particle(sprite, x, y, z, '', effect === 'heavy' || effect === 'break' || freeze >= 5 ? 2 : 1);
       if (effect === 'break' || (sprite === 'spark' && effect === 'heavy')) {
         world.callout(effect === 'break' || freeze >= 6 ? 'BAM!' : 'POW!', x, y, z + 14);
       }
@@ -187,9 +187,9 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       burst(x, y, z, way, freeze > 3 ? 12 : 7, colors);
       cue(effect);
     },
-    particle(sprite, x, y, z, label = '') {
-      const ttl = sprite === 'label' ? 52 : sprite === 'dust' ? 15 : sprite === 'shock' ? SHOCK_TICKS : 12;
-      world.particles.push({ sprite, x, y, z, ttl, life: ttl, label });
+    particle(sprite, x, y, z, label = '', size = 1) {
+      const ttl = sprite === 'label' ? 52 : sprite === 'dust' ? 15 : sprite === 'shock' ? SHOCK_TICKS : size > 1 ? 15 : 12;
+      world.particles.push({ sprite, x, y, z, ttl, life: ttl, label, size });
     },
     shockwave(x, y, harmless = false) {
       world.particles.push({ sprite: 'shock', x, y, z: 0, facing: 1, ttl: SHOCK_TICKS, life: SHOCK_TICKS, harmless });
@@ -1195,30 +1195,21 @@ function drawParticle(obj, x, y) {
   const age = obj.life - obj.ttl;
   if (obj.sprite === 'callout' || obj.sprite === 'teamSuper') return;
   if (obj.sprite === 'label') {
-    const pad = Math.ceil(pixelWidth(obj.label) / 2) + 4;
-    const color = obj.label.startsWith('+') || ['JUGGLE!', 'STRIKE!'].includes(obj.label) ? mint
-      : obj.label === 'WALL BOUNCE' ? '#ff9aad'
-      : ['DODGE', 'ARMOR', 'SUPER!', 'PERFECT!'].includes(obj.label) ? '#83e4fa' : gold;
-    text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 15),
-      { color, size: 9, align: 'center' });
+    const word = labelSprite(obj.label);
+    const pad = Math.ceil((word ? artFrame(word)[2] : pixelWidth(obj.label)) / 2) + 4;
+    const left = clamp(x, pad, VIEW_W - pad), top = clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 15);
+    if (!word) text(obj.label, left, top, { color: obj.label.startsWith('+') ? mint : gold, size: 9, align: 'center' });
+    else if (obj.ttl > 8 || obj.ttl % 2) spr(ctx, word, left, Math.max(37, top - 14));
   } else if (obj.sprite === 'spark' && obj.color) {
-    ctx.globalAlpha = Math.min(1, obj.ttl / 6);
-    spr(ctx, 'twinkle', x, Math.round(y - obj.z), { index: obj.size > 1 ? 0 : 3, tint: obj.color });
-    ctx.globalAlpha = 1;
+    spr(ctx, 'ember', x, Math.round(y - obj.z), { index: obj.ttl < 5 ? 2 : obj.size > 1 ? 0 : 1, tint: obj.color });
   } else if (obj.sprite === 'shock') {
     if (!obj.harmless) {
       const [rx] = shockSize(age);
       const frames = vfxFrames('eruption', bossPalettes[world.stageIndex]);
       const art = frames[Math.min(frames.length - 1, Math.floor(age / 5))];
-      for (const way of [-1, 1]) ctx.drawImage(art, x + way * rx - art.width / 2, y - art.height + 4);
+      for (const way of [-1, 1]) ctx.drawImage(art, x + way * rx - art.width / 2, y - art.height + 2);
     }
-  } else if (obj.ttl < 4 && obj.ttl % 2) return;
-  else {
-    const art = items[obj.sprite];
-    const w = art.width + (obj.sprite === 'dust' ? age : age >= 5 ? 6 : 0);
-    const h = art.height + (obj.sprite === 'dust' ? 0 : age >= 5 ? 4 : 0);
-    ctx.drawImage(art, x - Math.floor(w / 2), y - obj.z - Math.floor(h / 2), w, h);
-  }
+  } else drawHit(ctx, obj, x, y - obj.z);
 }
 function ring(color, x, y, rx, ry) {
   const [sx, sy, w, h] = artFrame('ring_' + color, Math.max(0, Math.min(19, Math.round(rx / 8) - 1)));
@@ -1479,7 +1470,7 @@ function scene() {
   }
   for (const particle of world.particles) {
     if (particle.sprite !== 'callout') continue;
-    drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W);
+    drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W, Boolean(comboRank(world.combo)));
   }
   ctx.restore();
   drawHazardWarnings(ctx, world);

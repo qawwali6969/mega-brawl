@@ -1,10 +1,11 @@
 import { actorXBounds, clamp, party, primeBarrel, releaseGrab } from './entities.js';
 import { BOTTOM, TOP, VIEW_W } from './levels.js';
+import { frame, image, panel, spr, tile } from './art.js';
 import { pixelText } from './pixels.js';
 
 const TRAIN_SPEED = 14;
-const CAR_WIDTH = 52;
-const TRAIN_LENGTH = CAR_WIDTH * 3;
+const CAR_WIDTH = 78;
+const TRAIN_LENGTH = CAR_WIDTH * 2;
 const BLAST_RADIUS = 48;
 export const PIT_FALL_TICKS = 16;
 
@@ -188,95 +189,55 @@ export function updateHazards(world) {
   updatePits(world, world.hazards.filter(hazard => hazard.type === 'pit'), actors);
 }
 
-const ink = '#141027';
-const cream = '#fff3ce';
-const fill = (ctx, x, y, w, h, color) => {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), w, h);
-};
-
-function arc(ctx, x, y, segments, tick, dark, light) {
-  let dy = 0;
-  for (let i = 0; i < segments; i++) {
-    const next = (i * 11 + tick * 7 + i * tick) % 9 - 4;
-    const high = y + Math.min(dy, next);
-    fill(ctx, x + i * 4, high, 2, Math.abs(next - dy) + 2, dark);
-    fill(ctx, x + i * 4, y + next, 5, 3, dark);
-    fill(ctx, x + i * 4 + 1, high + 1, 1, Math.abs(next - dy) + 1, light);
-    fill(ctx, x + i * 4 + 1, y + next + 1, 4, 1, light);
-    dy = next;
-  }
-}
-
 function rails(ctx, hazard, camera, tick) {
   const { x, y, end, laneHalf, state } = hazard;
   const left = Math.max(x, Math.floor(camera));
   const right = Math.min(end, Math.ceil(camera + VIEW_W));
-  const near = y - laneHalf, far = y + laneHalf;
-  fill(ctx, left - camera, near - 3, right - left, far - near + 7, '#211c2f');
-  for (let tie = Math.ceil(left / 12) * 12; tie < right; tie += 12) {
-    fill(ctx, tie - camera, near - 3, 5, far - near + 7, '#573644');
-    fill(ctx, tie - camera + 1, near - 3, 4, 2, '#986250');
+  if (right <= left) return;
+  const top = y - laneHalf - 5;
+  tile(ctx, 'rail', Math.round(left - camera), top, right - left, left);
+  if (state !== 'warn') return;
+  const phase = Math.floor(tick / 6);
+  for (let mark = Math.ceil(left / 32) * 32; mark < right; mark += 32) {
+    const lamp = (mark / 32 + phase) % 2 ? 'rail_lamp' : 'rail_lamp2';
+    spr(ctx, lamp, mark - camera + 2, y - laneHalf);
+    spr(ctx, lamp, mark - camera + 2, y + laneHalf);
   }
-  for (const rail of [near, far]) {
-    fill(ctx, left - camera, rail, right - left, 3, '#675a75');
-    fill(ctx, left - camera, rail, right - left, 1, '#d0b8ae');
-    if (state !== 'warn') continue;
-    const phase = Math.floor(tick / 6);
-    for (let mark = Math.ceil(left / 32) * 32; mark < right; mark += 32) {
-      const lit = (mark / 32 + phase) % 2;
-      fill(ctx, mark - camera - 1, rail - 1, 6, 5, ink);
-      fill(ctx, mark - camera, rail, 4, 3, lit ? '#ff563f' : '#ffac52');
-      fill(ctx, mark - camera + 1, rail, 2, 1, lit ? '#ffb683' : cream);
-      if (lit) arc(ctx, mark - camera + 8, rail + 1, 2, phase, '#d35132', '#ffe192');
+}
+
+function electricTile(ctx, hazard, x, tick) {
+  const { y, w, h, state } = hazard;
+  const lit = Math.floor(tick / 5) % 2;
+  const name = state === 'active' ? 'tile_on' : state === 'warn' ? 'tile_warn' : 'tile_off';
+  const [sx, sy, size] = frame(name, lit);
+  for (let dx = 0; dx < w; dx += size) {
+    for (let dy = 0; dy < h; dy += size) {
+      const width = Math.min(size, w - dx), height = Math.min(size, h - dy);
+      ctx.drawImage(image, sx, sy, width, height, x + dx, y + dy, width, height);
     }
   }
-}
-
-function tile(ctx, hazard, x, tick) {
-  const { y, w, h, state } = hazard;
-  const on = state === 'active', warn = state === 'warn', lit = Math.floor(tick / 5) % 2;
-  const trim = on ? '#66fcff' : warn ? (lit ? '#f5c160' : '#98706a') : '#647382';
-  fill(ctx, x, y, w, h, ink);
-  fill(ctx, x + 1, y + 1, w - 2, h - 2, trim);
-  fill(ctx, x + 3, y + 3, w - 6, h - 6, on ? '#217899' : warn ? '#483953' : '#293550');
-  for (let gx = 5; gx < w - 5; gx += 7) {
-    fill(ctx, x + gx, y + 4, 3, h - 8, on ? '#5accde' : '#506077');
-    fill(ctx, x + gx, y + 4, 1, h - 8, on ? '#a9ffff' : '#788896');
-  }
-  for (const gx of [2, w - 4]) for (const gy of [2, h - 4]) fill(ctx, x + gx, y + gy, 2, 2, cream);
-  if (on) {
-    arc(ctx, x + 3, y + 5, Math.floor((w - 6) / 4), Math.floor(tick / 3), '#57efff', '#fbffff');
-    arc(ctx, x + 3, y + h - 5, Math.floor((w - 6) / 4), Math.floor(tick / 3) + 7, '#56c7ff', '#d1ffff');
-  } else if (warn) {
-    const sx = (Math.floor(tick / 3) * 7) % (w - 10);
-    arc(ctx, x + sx, y + (lit ? 1 : h - 2), 2, Math.floor(tick / 3), '#eaa04e', cream);
+  if (state === 'off') return;
+  const step = Math.floor(tick / 3);
+  for (let dx = 0; dx < w - 8; dx += 40) {
+    const [u, v, width, height] = frame('arc', step + dx / 40);
+    const span = Math.min(width, w - dx);
+    if (state === 'active') {
+      ctx.drawImage(image, u, v, span, height, x + dx, y - 3, span, height);
+      ctx.drawImage(image, u, v, span, height, x + dx, y + h - 11, span, height);
+    } else if (lit) ctx.drawImage(image, u, v, 12, height, x + (step * 7) % Math.max(1, w - 12), y - 7, 12, height);
   }
 }
-
-const pitColors = {
-  water: ['#142d52', '#225482', '#3f91ae', '#94ddd6'],
-  lava: ['#561e36', '#a33937', '#e96b38', '#ffc55d'],
-  void: ['#100d25', '#252042', '#514375', '#8277a5'],
-};
 
 function pitFloor(ctx, hazard, x, tick) {
   const { y, w, h, style } = hazard;
-  const [deep, mid, pale, bright] = pitColors[style];
-  fill(ctx, x, y, w, h, '#3e3448');
-  fill(ctx, x + 1, y + 1, w - 2, h - 2, ink);
-  fill(ctx, x + 3, y + 4, w - 6, h - 6, deep);
-  fill(ctx, x + 4, y + h - 5, w - 8, 3, mid);
-  for (let i = 0; i < Math.floor((w - 6) / 13); i++) {
-    const wave = (Math.floor(tick / 5) + i * 11) % 8;
-    fill(ctx, x + 4 + i * 13 + wave, y + h - 6 + wave % 3, 5, 1, pale);
-    if (wave < 3) fill(ctx, x + 6 + i * 13, y + h - 6 + wave % 3, 2, 1, bright);
+  const [sx, sy, fw, fh] = frame('pit_' + style, Math.floor(tick / 8));
+  for (let dx = 0; dx < w; dx += fw) {
+    for (let dy = 0; dy < h; dy += fh) {
+      const width = Math.min(fw, w - dx), height = Math.min(fh, h - dy);
+      ctx.drawImage(image, sx, sy, width, height, x + dx, y + dy, width, height);
+    }
   }
-  for (let stripe = 3; stripe < w - 6; stripe += 7) {
-    fill(ctx, x + stripe, y + 1, 4, 1, '#ffd078');
-    fill(ctx, x + stripe + 1, y + 2, 4, 1, '#b67847');
-  }
-  fill(ctx, x + 1, y + h - 1, w - 2, 1, '#a58a80');
+  panel(ctx, 'pit_rim', x, y, w, h);
 }
 
 export function drawHazardFloors(ctx, world) {
@@ -284,75 +245,17 @@ export function drawHazardFloors(ctx, world) {
     const { type, x, end, w } = hazard;
     if (!visible(world, x, end ?? x + (w ?? 0))) continue;
     if (type === 'train') rails(ctx, hazard, world.camera, world.tick);
-    if (type === 'electric') tile(ctx, hazard, Math.round(x - world.camera), world.tick);
+    if (type === 'electric') electricTile(ctx, hazard, Math.round(x - world.camera), world.tick);
     if (type === 'pit') pitFloor(ctx, hazard, Math.round(x - world.camera), world.tick);
   }
-}
-
-function drawBarrel(ctx, hazard, x, tick) {
-  const y = hazard.y - 22;
-  const flash = hazard.state === 'fuse' && tick % 4 < 2;
-  fill(ctx, x - 11, y + 3, 22, 19, ink);
-  fill(ctx, x - 9, y + 1, 18, 23, ink);
-  fill(ctx, x - 9, y + 4, 18, 16, flash ? '#fbba68' : '#7d223b');
-  fill(ctx, x - 7, y + 4, 12, 16, flash ? '#ffe899' : '#cd4047');
-  fill(ctx, x - 6, y + 5, 3, 14, flash ? cream : '#ff8070');
-  fill(ctx, x - 8, y + 2, 16, 2, '#e7644a');
-  fill(ctx, x - 9, y + 19, 18, 3, '#a42f43');
-  fill(ctx, x - 9, y + 9, 18, 7, ink);
-  for (const stripe of [-8, -2, 4]) {
-    for (let row = 0; row < 5; row++) fill(ctx, x + stripe + (row >> 1), y + 10 + row, 3, 1, flash ? cream : '#ffc65b');
-  }
-  if (hazard.state === 'fuse') arc(ctx, x - 2, y - 2, 2, tick, '#ff7145', cream);
-}
-
-function wheel(ctx, x, y, tick) {
-  fill(ctx, x - 4, y - 4, 8, 7, ink);
-  fill(ctx, x - 3, y - 3, 6, 5, '#625269');
-  fill(ctx, x - 2 + tick % 4, y - 2, 2, 2, '#d6bda8');
-}
-
-function locomotive(ctx, x, y, tick) {
-  fill(ctx, x + 1, y - 15, 48, 15, ink);
-  fill(ctx, x + 3, y - 13, 44, 10, '#a33a48');
-  fill(ctx, x + 3, y - 13, 44, 2, '#ed765d');
-  fill(ctx, x + 4, y - 25, 17, 17, ink);
-  fill(ctx, x + 6, y - 23, 13, 13, '#be4850');
-  fill(ctx, x + 3, y - 26, 19, 2, '#db987e');
-  fill(ctx, x + 8, y - 21, 9, 6, '#6ab7c6');
-  fill(ctx, x + 9, y - 20, 7, 1, '#d8f4da');
-  fill(ctx, x + 36, y - 21, 5, 8, ink);
-  fill(ctx, x + 35, y - 21, 7, 2, '#91697d');
-  fill(ctx, x + 45, y - 10, 5, 5, '#ff9c56');
-  fill(ctx, x + 47, y - 10, 3, 3, cream);
-  fill(ctx, x + 49, y - 9, 5, 1, '#ffe197');
-  fill(ctx, x + 46, y - 3, 7, 3, '#e1ab70');
-  for (const dx of [8, 24, 40]) wheel(ctx, x + dx, y, tick);
-  for (let i = 0; i < 5; i++) {
-    const age = (tick + i * 4) % 20;
-    fill(ctx, x + 38 - age * 2, y - 22 - age / 3, 2 + Math.floor(age / 5), 2, age < 7 ? '#cba8a7' : '#665777');
-  }
-}
-
-function car(ctx, x, y, index, tick) {
-  fill(ctx, x, y - 19, 49, 18, ink);
-  fill(ctx, x + 2, y - 17, 45, 14, index === 1 ? '#686079' : '#4d5e75');
-  fill(ctx, x + 2, y - 17, 45, 2, '#b1a0a3');
-  fill(ctx, x + 2, y - 6, 45, 2, '#eea85f');
-  for (const dx of [5, 19, 33]) {
-    fill(ctx, x + dx, y - 14, 11, 7, '#20283e');
-    fill(ctx, x + dx + 1, y - 13, 9, 1, '#8ad3d1');
-  }
-  fill(ctx, x + 47, y - 3, 6, 2, ink);
-  if (index === 2) fill(ctx, x + 1, y - 5, 3, 2, '#ff6c5e');
-  for (const dx of [8, 40]) wheel(ctx, x + dx, y, tick);
 }
 
 export function drawHazardObject(ctx, hazard, world) {
   const { camera, tick } = world;
   if (hazard.type === 'explosiveBarrel') {
     if (hazard.state !== 'spent' && visible(world, hazard.x - 12, hazard.x + 12)) {
-      drawBarrel(ctx, hazard, Math.round(hazard.x - camera), tick);
+      const look = hazard.state !== 'fuse' ? 0 : tick % 4 < 2 ? 2 : 1;
+      spr(ctx, 'tnt', hazard.x - camera, hazard.y, { index: look });
     }
   } else if (hazard.type === 'train' && hazard.state === 'active') {
     const { x, end, trainX, laneHalf, y } = hazard;
@@ -362,9 +265,12 @@ export function drawHazardObject(ctx, hazard, world) {
     ctx.beginPath();
     ctx.rect(Math.round(x - camera), 0, end - x, base + 4);
     ctx.clip();
-    car(ctx, nose - TRAIN_LENGTH, base, 2, tick);
-    car(ctx, nose - CAR_WIDTH * 2, base, 1, tick);
-    locomotive(ctx, nose - CAR_WIDTH, base, tick);
+    spr(ctx, 'train_car', nose - TRAIN_LENGTH, base, { index: 1 });
+    spr(ctx, 'train_loco', nose - CAR_WIDTH, base);
+    for (let i = 0; i < 5; i++) {
+      const age = (tick + i * 4) % 20;
+      spr(ctx, 'smoke', nose - 24 - age * 2, base - 46 - age / 3, { index: Math.floor(age / 5) });
+    }
     ctx.restore();
   }
 }
@@ -373,48 +279,25 @@ export function drawHazardWarnings(ctx, world) {
   for (const hazard of world.hazards ?? []) {
     if (hazard.type !== 'train' || hazard.state !== 'warn' || !visible(world, hazard.x, hazard.end)) continue;
     const red = world.tick % 12 < 6;
-    const x = 12, y = hazard.y - 16;
-    fill(ctx, x, y, 64, 14, ink);
-    fill(ctx, x, y, 64, 1, red ? '#ff6b55' : '#ffbc61');
-    fill(ctx, x, y + 13, 64, 1, red ? '#ff6b55' : '#ffbc61');
-    pixelText(ctx, '! TRAIN !', x + 32, y + 3, { align: 'center', color: red ? '#ff8c69' : cream });
+    const x = 10, y = hazard.y - 18;
+    panel(ctx, 'panel', x, y, 68, 18);
+    pixelText(ctx, '! TRAIN !', x + 34, y + 5, { align: 'center', color: red ? '#ff8c69' : '#fff6d4' });
   }
 }
 
 export const isHazardEffect = sprite => ['barrelBlast', 'tileZap', 'pitSplash'].includes(sprite);
 
+const splash = { water: 'steel', lava: 'piston', void: 'violet' };
+
 export function drawHazardEffect(ctx, particle, x, y) {
   const age = particle.life - particle.ttl;
   if (particle.sprite === 'tileZap') {
-    const tick = Math.floor(age / 2);
-    arc(ctx, x - 11, y - 12 - age, 5, tick, '#43d4fa', '#f0ffff');
-    arc(ctx, x - 7, y - 5 - age / 2, 4, tick + 1, '#6598ff', '#c4fbff');
+    spr(ctx, 'fx_bolt_cyan', x, y - 14 - age, { index: Math.floor(age / 2) });
   } else if (particle.sprite === 'pitSplash') {
-    const [, mid, pale, bright] = pitColors[particle.label];
-    const step = Math.floor(age / 2);
-    for (let i = -3; i <= 3; i++) {
-      const bx = x + i * step * .6, by = y - step * (18 - step) / (8 + Math.abs(i)) + Math.abs(i);
-      fill(ctx, bx, by, 3, 3, mid);
-      fill(ctx, bx, by, 2, 2, i % 2 ? pale : bright);
-    }
+    spr(ctx, 'fx_eruption_' + splash[particle.label], x, y - 16, { index: Math.min(3, Math.floor(age / 4)) });
   } else {
-    const rx = Math.min(BLAST_RADIUS, 4 + age * 3), ry = Math.max(2, Math.floor(rx / 3));
-    const palette = age < 11 ? ['#bd403b', '#fb8249', '#ffbe63', cream] : ['#37233d', '#704155', '#9d5459', '#e88764'];
-    if (age < 20) for (let i = 0; i < 40; i++) {
-      const angle = i / 40 * Math.PI * 2;
-      const dx = Math.cos(angle) * rx, dy = Math.sin(angle) * ry;
-      fill(ctx, x + dx - 2, y + dy, 5, 2, i % 2 ? palette[1] : palette[2]);
-    }
-    const size = Math.max(2, 9 - Math.floor(Math.abs(7 - age) / 2));
-    for (const [dx, dy, mult] of [[0, -2, 2], [-2, -1, 1], [2, -2, 1], [0, -4, 1], [-1, -3, 1], [1, -3, 1]]) {
-      const px = x + dx * (size + age / 2), py = y + dy * size - age / 2;
-      const s = size * mult;
-      fill(ctx, px - s, py - s + 2, s * 2, s * 2 - 4, palette[0]);
-      fill(ctx, px - s + 2, py - s, s * 2 - 4, s * 2, palette[0]);
-      fill(ctx, px - s + 2, py - s + 2, s * 2 - 4, s * 2 - 4, palette[1]);
-      fill(ctx, px - s / 2, py - s / 2, s, s, palette[2]);
-      if (age < 11) fill(ctx, px - 2, py - 3, 5, 5, palette[3]);
-    }
+    if (age < 14) spr(ctx, 'ring_gold', x, y, { index: Math.floor(Math.min(BLAST_RADIUS, 8 + age * 4) / 8) - 1 });
+    spr(ctx, 'explosion', x, y, { index: Math.min(9, Math.floor(age * 10 / particle.life)) });
   }
 }
 

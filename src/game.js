@@ -1,3 +1,4 @@
+import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
@@ -12,7 +13,7 @@ import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
 import { advanceArena, arenaFight, BOSS_RUSH_STAGES, DIFFICULTIES, GAME_MODES } from './modes.js';
 import { guestSession, hostSession, loadPeer } from './net.js';
-import { pixelText, pixelWidth } from './pixels.js';
+import { fontReady, pixelText, pixelWidth } from './pixels.js';
 import { canStartStage, loadUnlockedStages, moveStagePick, stageColumns, unlockNextStage } from './progress.js';
 import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBest, loadScores, loadSurvivalBest, loadSurvivalScores, moveInitialSlot, normalizeInitials, recordScore, recordSurvivalScore } from './scores.js';
@@ -1001,10 +1002,6 @@ const gold = '#ffd272';
 const gray = '#a9b9df';
 const mint = '#8cf1bb';
 
-function rect(x, y, width, height, color) {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, width, height);
-}
 function text(label, x, y, { size = 8, color = cream, align = 'left' } = {}) {
   pixelText(ctx, label, x, y, { color, align, scale: size >= 14 ? 2 : 1 });
 }
@@ -1012,48 +1009,27 @@ function centered(label, y, size = 8, color = cream) {
   text(label, 160, y, { size, color, align: 'center' });
 }
 function bar(x, y, w, hp, colors, ghost = hp) {
-  const [bright, middle, lower] = colors;
-  rect(x-1,y-1,w+2,10,ink);
-  rect(x,y,w,8,'#97602f');
-  rect(x,y,w,1,'#ffe6a0');
-  rect(x+1,y+1,w-2,6,'#2e1934');
-  rect(x+2,y+2,w-4,4,'#3d1830');
-  const inner = w - 4;
-  rect(x+2,y+2,Math.ceil(inner * Math.min(1, ghost)),4,'#fff0c0');
-  const width = Math.ceil(inner * hp);
   const low = hp > 0 && hp <= .25 && world.tick % 20 < 10;
-  rect(x+2,y+2,width,4,low ? '#ff5a5a' : middle);
-  rect(x+2,y+2,width,1,low ? '#ffd0c0' : bright);
-  rect(x+2,y+5,width,1,lower);
-  for (let i = 8; i < inner; i += 8) rect(x+2+i,y+2,1,4,'#10092470');
+  panel(ctx, 'gauge', x - 1, y - 1, w + 2, 10);
+  meter(ctx, x + 2, y + 2, w - 4, ghost, '#fff0c0', 4);
+  meter(ctx, x + 2, y + 2, w - 4, hp, low ? '#ff6a6a' : colors[0], 4);
 }
 function superBar(x, y, w, charge) {
   const full = charge >= 1;
   const pulse = full && world.tick % 24 < 12;
   const inner = w - 14;
-  const width = Math.ceil(inner * charge);
-  rect(x, y, w, 7, ink);
-  rect(x+12, y+1, inner, 5, '#1c2f4c');
-  rect(x+12, y+1, width, 5, pulse ? gold : full ? '#83e4fa' : '#3193c9');
-  rect(x+12, y+1, width, 1, pulse ? cream : '#c9f8ff');
-  if (full) for (let i = 0; i < inner; i++) {
-    const flare = (i * 7 + world.tick) % 11;
-    if (flare < 3) rect(x+12+i, y-flare, 1, flare + 1, flare ? '#fff0a0' : '#ff9a46');
-  } else if (width > 2) rect(x+12+(world.tick % width), y+2, 2, 3, '#c9f8ff90');
-  for (let i = 1; i < 4; i++) rect(x+12+Math.round(inner * i / 4), y+1, 1, 5, ink);
-  pixelText(ctx, 'S', x+3, y, { color: full ? '#83e4fa' : gray, shade: null });
+  panel(ctx, 'gauge', x + 10, y, inner + 4, 7);
+  meter(ctx, x + 12, y + 1, inner, charge, pulse ? gold : full ? '#83e4fa' : '#3193c9', 5);
+  pixelText(ctx, 'S', x + 3, y, { color: full ? '#83e4fa' : gray });
   if (full) {
-    rect(x+w-21, y, 19, 7, pulse ? cream : '#a7f4ff');
-    pixelText(ctx, 'MAX', x+w-3, y, { align: 'right', color: ink, shade: null });
+    meter(ctx, x + w - 21, y, 19, 1, pulse ? cream : '#a7f4ff', 7);
+    pixelText(ctx, 'MAX', x + w - 3, y, { align: 'right', color: '#3b3458' });
+    if (pulse) spr(ctx, 'twinkle', x + w - 21, y + 1, { index: (world.tick >> 2) % 3 });
   }
 }
 function plate(x, y, w, h, trim = '#c9915a') {
-  rect(x + 1, y, w - 2, h, ink);
-  rect(x, y + 1, w, h - 2, ink);
-  rect(x + 1, y + 1, w - 2, h - 2, '#1c1634e0');
-  rect(x + 2, y + 1, w - 4, 1, trim);
-  rect(x + 2, y + h - 2, w - 4, 1, '#5a3a5c');
-  for (const a of [x + 2, x + w - 3]) for (const b of [y + 3, y + h - 4]) rect(a, b, 1, 1, cream);
+  panel(ctx, 'panel', x, y, w, h);
+  meter(ctx, x + 4, y + 1, w - 8, 1, trim, 1);
 }
 // Head-and-shoulders crop of each boss idle frame.
 const bossFaces = [[10, 0], [17, 0], [17, 0], [19, 0], [22, 0], [18, 0], [9, 4], [16, 0]];
@@ -1071,17 +1047,13 @@ function bossFace(stage, x, y, size, facing = -1) {
 }
 function weaponMeter(weapon, x, y) {
   const art = items[weapon.kind];
-  rect(x, y, 53, 8, ink);
-  ctx.drawImage(art, x + 2, y + Math.floor((8 - art.height) / 2));
-  for (let i = 0; i < weapon.maxUses; i++) {
-    rect(x + 23 + i * 6, y + 2, 5, 4, i < weapon.uses ? gold : '#564364');
-  }
+  panel(ctx, 'gauge', x, y, 53, 9);
+  const scale = Math.min(1, 20 / art.width);
+  ctx.drawImage(art, x + 2, y + Math.floor((8 - art.height * scale) / 2), art.width * scale, art.height * scale);
+  for (let i = 0; i < weapon.maxUses; i++) spr(ctx, i < weapon.uses ? 'pip_on' : 'pip_off', x + 23 + i * 6, y + 1, i < weapon.uses ? { tint: gold } : {});
 }
 function portraitBadge(hero, x, rim) {
-  rect(x,4,24,25,ink);
-  rect(x+1,5,22,23,gold);
-  rect(x+2,6,20,21,'#24466f');
-  rect(x+2,6,20,1,rim);
+  spr(ctx, 'badge', x, 4, { index: rim === mint ? 1 : 0 });
   drawPortrait(ctx, hero.sprite + '_hud', x + 2, 6);
 }
 function soloPanel(hero) {
@@ -1118,7 +1090,8 @@ function teamPanel(hero) {
   if (hero.weapon) {
     superBar(x + 27, 24, 34, hero.superMeter / hero.maxSuper);
     const art = items[hero.weapon.kind];
-    ctx.drawImage(art, x + 63, 24 + Math.floor((7 - art.height) / 2));
+    const scale = Math.min(1, 22 / art.width);
+    ctx.drawImage(art, x + 63, 24 + Math.floor((7 - art.height * scale) / 2), art.width * scale, art.height * scale);
     text('×' + hero.weapon.uses, x + 101, 24, { align: 'right', color: gold });
   } else superBar(x + 27, 24, 74, hero.superMeter / hero.maxSuper);
 }
@@ -1135,13 +1108,12 @@ function hud() {
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
   if (boss && !world.bossIntro && !world.dialogue) {
     plate(92, 39, 160, 25, '#f87559');
-    rect(94, 41, 21, 21, '#f87559');
-    rect(95, 42, 19, 19, '#3a1c34');
+    panel(ctx, 'gauge', 94, 41, 21, 21);
     bossFace(boss.stage, 95, 42, 19);
     text(stages[boss.stage].boss, 181, 43, { align: 'center', color: gold });
     bar(119, 53, 126, boss.hp / boss.maxHP, ['#ffe49b','#f87559','#c3384d'], world.ghostBoss / boss.maxHP);
     if (boss.phase) {
-      rect(150, 65, 62, 11, ink);
+      panel(ctx, 'panel_dim', 148, 63, 66, 14);
       text('PHASE ' + boss.phase + '/3', 181, 67, { align: 'center', color: boss.phase === 3 ? '#ff987e' : gold });
     }
   }
@@ -1152,24 +1124,26 @@ function dialogueBox() {
   const bossTalking = speaker === 'boss';
   const hero = (team().find(member => !member.out) ?? world.hero).sprite;
   const slide = Math.max(0, 8 - (dialogue.index ? 8 : dialogue.tick)) * 14;
-  rect(0, 0, VIEW_W, VIEW_H, '#0b071aa0');
+  wash(.75);
   for (const [x, active, accent] of [[8 - slide, !bossTalking, '#83e4fa'], [244 + slide, bossTalking, '#ff625b']]) {
     const lift = active ? 0 : 4;
-    rect(x, 36 + lift, 68, 68, ink);
-    rect(x + 1, 37 + lift, 66, 66, active ? accent : '#575273');
-    rect(x + 2, 38 + lift, 64, 64, bossTalking === (x > 100) ? '#3b2a5c' : '#24213c');
-    for (let i = 0; i < 64; i += 4) rect(x + 2, 38 + lift + i, 64, 1, '#ffffff12');
+    panel(ctx, active ? 'panel' : 'panel_dim', x, 36 + lift, 68, 68);
+    meter(ctx, x + 4, 37 + lift, 60, 1, active ? accent : '#575273', 1);
     if (x < 100) drawPortrait(ctx, hero, x + 2, 38 + lift);
     else bossFace(world.stageIndex, x + 2, 38 + lift, 64);
-    if (!active) rect(x + 2, 38 + lift, 64, 64, '#0b071a90');
+    if (!active) {
+      ctx.globalAlpha = .55;
+      veil(ctx, x + 2, 38 + lift, 64, 64);
+      ctx.globalAlpha = 1;
+    }
   }
   centered('VS', 58, 16, world.tick % 2 ? gold : cream);
   plate(8, 108, 304, 52, bossTalking ? '#ff625b' : '#83e4fa');
   const name = bossTalking ? world.stage.boss : heroes[hero].name;
   const width = pixelWidth(name) + 10;
   const left = bossTalking ? 306 - width : 14;
-  rect(left, 104, width, 11, bossTalking ? '#ff625b' : '#83e4fa');
-  pixelText(ctx, name, left + 5, 106, { color: ink, shade: null });
+  plate(left, 102, width, 15, bossTalking ? '#ff625b' : '#83e4fa');
+  pixelText(ctx, name, left + 5, 106, { color: bossTalking ? '#ff8c82' : '#83e4fa' });
   let remaining = typedLength(dialogue);
   wrap(line).forEach((row, i) => {
     if (remaining > 0) text(row.slice(0, remaining), 18, 120 + i * 11);
@@ -1189,12 +1163,12 @@ function drawParticle(obj, x, y) {
       { color, size: 9, align: 'center' });
   } else if (obj.sprite === 'spark' && obj.color) {
     ctx.globalAlpha = Math.min(1, obj.ttl / 6);
-    rect(x, Math.round(y - obj.z), obj.size, obj.size, obj.color);
+    spr(ctx, 'twinkle', x, Math.round(y - obj.z), { index: obj.size > 1 ? 0 : 3, tint: obj.color });
     ctx.globalAlpha = 1;
   } else if (obj.sprite === 'shock') {
     const [rx, ry] = shockSize(age);
-    groundRing(x, y, rx, ry, obj.harmless ? '#ffe59ac0' : age % 4 < 2 ? '#ffc27590' : '#f98d7890', cream);
-    if (obj.harmless) groundRing(x, y, rx + 10, ry + 4, '#e6749a90', gold);
+    ring(obj.harmless ? 'gold' : age % 4 < 2 ? 'gold' : 'red', x, y, rx, ry);
+    if (obj.harmless) ring('pink', x, y, rx + 10, ry + 4);
     else {
       const frames = vfxFrames('eruption', bossPalettes[world.stageIndex]);
       const art = frames[Math.min(frames.length - 1, Math.floor(age / 5))];
@@ -1208,29 +1182,22 @@ function drawParticle(obj, x, y) {
     ctx.drawImage(art, x - Math.floor(w / 2), y - obj.z - Math.floor(h / 2), w, h);
   }
 }
-function groundRing(x, y, rx, ry, band, rim) {
-  const span = (w, h, dy) => Math.floor(w * Math.sqrt(1 - (dy / h) ** 2));
-  for (let dy = -ry; dy <= ry; dy++) {
-    const outer = span(rx, ry, dy);
-    const inner = ry > 5 && Math.abs(dy) < ry - 5 ? span(Math.max(1, rx - 10), ry - 5, dy) : -1;
-    if (inner >= 0) {
-      rect(x - outer, y + dy, outer - inner, 1, band);
-      rect(x + inner + 1, y + dy, outer - inner, 1, band);
-    } else rect(x - outer, y + dy, outer * 2 + 1, 1, band);
-    rect(x - outer, y + dy, 1, 1, rim);
-    rect(x + outer, y + dy, 1, 1, rim);
-  }
+function ring(color, x, y, rx, ry) {
+  const [sx, sy, w, h] = artFrame('ring_' + color, Math.max(0, Math.min(19, Math.round(rx / 8) - 1)));
+  ctx.drawImage(image, sx, sy, w, h, x - rx - 1, y - ry - 1, rx * 2 + 2, ry * 2 + 2);
+}
+function wash(opacity) {
+  ctx.globalAlpha = opacity;
+  veil(ctx, 0, 0, VIEW_W, VIEW_H);
+  ctx.globalAlpha = 1;
 }
 function revivePrompt(hero, x, y) {
   const active = hero.reviveProgress > 0;
   const color = active ? mint : world.tick % 30 < 15 ? gold : '#fb866e';
-  rect(x - 28, y - 3, 56, 23, ink);
-  rect(x - 27, y - 2, 54, 1, color);
-  text('REVIVE', x, y, { align: 'center', color });
-  rect(x - 24, y + 9, 48, 5, '#26324b');
-  rect(x - 24, y + 9, Math.ceil(48 * hero.reviveProgress / REVIVE_HOLD), 5, mint);
-  rect(x - 24, y + 16, 48, 2, '#36223d');
-  rect(x - 24, y + 16, Math.ceil(48 * hero.reviveTimer / REVIVE_TICKS), 2, color);
+  plate(x - 30, y - 4, 60, 27, color);
+  text('REVIVE', x, y + 1, { align: 'center', color });
+  meter(ctx, x - 24, y + 11, 48, hero.reviveProgress / REVIVE_HOLD, mint, 5);
+  meter(ctx, x - 24, y + 18, 48, hero.reviveTimer / REVIVE_TICKS, color, 2);
 }
 function actorGround(obj, x, y) {
   if (obj.pitFall) {
@@ -1280,27 +1247,26 @@ function actorGround(obj, x, y) {
 const projectilePalettes = {
   molten: palettes.piston, shuriken: palettes.violet, volt: palettes.toxic, energy: palettes.gold,
 };
+const bossTells = ['dust', 'cyan', 'violet', 'piston', 'violet', 'gold', 'toxic', 'gold'];
 function directionalTells() {
   for (const enemy of world.enemies) {
     const x = Math.round(enemy.x - world.camera), y = Math.round(enemy.y);
     if (enemy.mode === 'wind' && ['rush', 'dash', 'throw', 'lunge', 'spin', 'slam', 'blink'].includes(enemy.pattern)) {
       const color = world.tick % 8 < 4 ? cream : '#fc7b75';
-      if (enemy.pattern === 'spin') {
-        groundRing(x, y + 2, 23, 8, '#5de7e737', '#8cebf1');
-      }
+      if (enemy.pattern === 'spin') ring('cyan', x, y + 2, 26, 10);
       for (let i = 0; i < 3; i++) {
         const p = x + enemy.facing * (12 + i * (enemy.pattern === 'throw' ? 19 : 10));
         const lane = y + (enemy.pattern === 'throw' ? -11 : 7);
-        for (let j = -3; j <= 3; j++) {
-          const tip = p + enemy.facing * (3 - Math.abs(j));
-          rect(tip - 2, lane + j, 4, 1, ink);
-          rect(tip - 1, lane - 1 + j, 3, 1, enemy.pattern === 'spin' ? '#8cebf1' : color);
-        }
+        spr(ctx, 'chevron', p, lane, { flip: enemy.facing < 0, tint: enemy.pattern === 'spin' ? '#8cebf1' : color });
       }
     } else if (enemy.kind === 'dasher' && enemy.mode === 'rush') {
-      for (let i = 0; i < 3; i++) rect(x - enemy.facing * (17 + 7 * i), y - i * 4, 9 - i * 2, 1, '#ffc275');
+      for (let i = 0; i < 3; i++) spr(ctx, 'speed', x - enemy.facing * (22 + 7 * i), y - i * 6 - 6, { flip: enemy.facing < 0, tint: '#ffc275' });
     } else if (enemy.kind === 'jumper' && ['wind', 'leap'].includes(enemy.mode)) {
-      for (let i = 0; i < 3; i++) rect(x - enemy.facing * (11 + i * 5), y + 3 + i * 2, 4, 1, '#ce91ee');
+      for (let i = 0; i < 3; i++) spr(ctx, 'speed', x - enemy.facing * (14 + i * 5), y + 3 + i * 3, { flip: enemy.facing < 0, tint: '#ce91ee' });
+    }
+    if (enemy.boss && enemy.mode === 'wind') {
+      spr(ctx, 'twinkle', x + enemy.facing * 6, y - 66, { index: (world.tick >> 2) % 4, tint: bossPalettes[enemy.stage][2] });
+      spr(ctx, 'fx_flash_' + bossTells[enemy.stage], x + enemy.facing * 6, y - 66, { index: (world.tick >> 2) % 4 });
     }
   }
 }
@@ -1309,47 +1275,35 @@ function introBanner(eyebrow, title, remaining, total) {
   const x = Math.round((1 - slide) ** 2 * VIEW_W) * (remaining < 13 ? 1 : -1);
   ctx.save();
   ctx.translate(x, 34);
-  rect(0, 69, VIEW_W, 37, '#080713e8');
-  rect(0, 69, VIEW_W, 1, '#382845');
-  rect(0, 105, VIEW_W, 1, '#382845');
-  rect(32, 69, 60, 2, mint);
-  rect(228, 104, 60, 2, gold);
+  panel(ctx, 'panel_dim', -6, 68, VIEW_W + 12, 39);
+  meter(ctx, 32, 70, 60, 1, mint, 2);
+  meter(ctx, 228, 103, 60, 1, gold, 2);
   for (let i = 0; i < 3; i++) {
-    rect(26 + i * 4, 78 + i * 3, 12, 1, mint);
-    rect(281 - i * 4, 94 - i * 3, 12, 1, gold);
+    spr(ctx, 'speed', 36 + i * 4, 78 + i * 6, { tint: mint });
+    spr(ctx, 'speed', 284 - i * 4, 97 - i * 6, { flip: true, tint: gold });
   }
   centered(eyebrow, 75, 8, mint);
   centered(title, 86, 14, gold);
   ctx.restore();
 }
+// Full-screen splash: black, a waist-up portrait and the boss's name in arcade lettering.
 function bossEntrance() {
   const remaining = world.bossIntro;
   const age = bossIntroTicks - remaining;
-  const fade = Math.min(1, (age + 1) / 10, remaining / 12);
-  const ease = 1 - (1 - fade) ** 2;
-  const bars = Math.round(19 * ease);
-  const accent = '#ff625b';
-  const y = 42 - Math.round((1 - ease) * 12);
+  const fade = Math.min(1, (age + 1) / 8, remaining / 10);
+  const ease = 1 - (1 - Math.min(1, (age + 1) / 14)) ** 3;
+  const stage = world.stageIndex;
   ctx.save();
-  ctx.globalAlpha = .74 * ease;
-  rect(0, 0, VIEW_W, VIEW_H, '#10091d');
-  ctx.globalAlpha = 1;
-  for (const edge of [0, VIEW_H - bars]) rect(0, edge, VIEW_W, bars, '#080711');
-  rect(0, bars, VIEW_W, 1, '#6e2b43');
-  rect(0, VIEW_H - bars - 1, VIEW_W, 1, '#6e2b43');
-  ctx.globalAlpha = ease;
-  plate(108, y - 4, 104, 104, accent);
-  rect(112, y, 96, 96, '#31182e');
-  for (let i = 0; i < 96; i += 4) rect(112, y + i, 96, 1, '#4b233d');
-  bossFace(world.stageIndex, 112, y, 96);
-  for (const x of [36, 228]) {
-    rect(x, 152, 56, 1, '#75304b');
-    rect(x + (x < 100 ? 48 : 0), 152, 8, 2, accent);
-  }
-  centered('WARNING // BOSS', 147, 8, accent);
-  centered(world.stage.boss, 165, 14, '#ffe3ad');
-  ctx.globalAlpha = .42 * Math.max(0, 1 - age / 5);
-  rect(0, 0, VIEW_W, VIEW_H, '#ffd9ab');
+  ctx.globalAlpha = fade;
+  veil(ctx, 0, 0, VIEW_W, VIEW_H);
+  const [, , , height] = artFrame('boss_portrait', stage);
+  spr(ctx, 'boss_portrait', 160 + Math.round((1 - ease) * 150), Math.max(171, height - 12), { index: stage });
+  spr(ctx, 'boss_name', 160 - Math.round((1 - ease) * 200), 187, { index: stage });
+  if (age % 30 < 20) centered('WARNING // BOSS', 6, 8, '#ff625b');
+  centered(stages[stage].district, 209, 8, '#c5e7ff');
+  meter(ctx, 40, 204, 240, ease, '#ff625b', 1);
+  ctx.globalAlpha = .6 * Math.max(0, 1 - age / 5);
+  veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
   ctx.restore();
 }
 
@@ -1357,7 +1311,7 @@ function scene() {
   const offsetX = Math.round(world.shakeX), offsetY = Math.round(world.shakeY);
   const { lock } = world;
   const incoming = lock?.delay && lock.wave + 1 < lock.zone.waves.length;
-  if (offsetX || offsetY) rect(0, 0, VIEW_W, VIEW_H, ink);
+  if (offsetX || offsetY) veil(ctx, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
   ctx.translate(offsetX, offsetY);
   drawStage(ctx, world.stageIndex, world.camera, world.tick, world.spawnPoints);
@@ -1367,10 +1321,8 @@ function scene() {
     const x = Math.round(boss.landingX - world.camera), y = Math.round(boss.landingY);
     const color = world.tick % 12 < 6 ? '#f98d78' : '#fbb273';
     const [rx, ry] = shockSize(SHOCK_TICKS - 1);
-    if (boss.stage !== 2) groundRing(x, y, rx, ry, '#ed6c5328', '#f98d7870');
-    groundRing(x, y, 14, 7, '#ef775c70', color);
-    rect(x - 5, y, 11, 1, color);
-    rect(x, y - 3, 1, 7, color);
+    if (boss.stage !== 2) ring('red', x, y, rx, ry);
+    spr(ctx, 'target', x, y, { tint: color });
   }
   const fighters = team().filter(hero => !hero.out);
   const drawables = [
@@ -1378,7 +1330,7 @@ function scene() {
     ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'drop']),
     ...(world.hazards ?? []).filter(hazard => hazard.type === 'train' || hazard.type === 'explosiveBarrel').map(obj => [obj, 'hazard']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
-    ...world.particles.filter(obj => !isHazardEffect(obj.sprite)).map(obj => [obj, 'fx']),
+    ...world.particles.filter(obj => !isHazardEffect(obj.sprite) && obj.sprite !== 'shock').map(obj => [obj, 'fx']),
   ].sort(([a], [b]) => a.y - b.y);
   for (const [obj, kind] of drawables) {
     if (kind === 'hazard') {
@@ -1395,8 +1347,8 @@ function scene() {
       ctx.translate(x, y - obj.z);
       ctx.scale(obj.facing, 1);
       const [, mid, light] = projectilePalettes[obj.sprite] ?? palettes.steel;
-      for (let i = 1; i <= 5; i++) {
-        rect(-6 - i * 5, ((world.tick + i) % 3) - 1, 4, i < 3 ? 2 : 1, i < 3 ? light : mid);
+      for (let i = 1; i <= 3; i++) {
+        spr(ctx, 'speed', -8 - i * 9, ((world.tick + i) % 3) - 1, { tint: i < 2 ? light : mid });
       }
       ctx.drawImage(art, -Math.floor(art.width / 2), -Math.floor(art.height / 2));
       ctx.restore();
@@ -1410,6 +1362,9 @@ function scene() {
   }
   directionalTells();
   for (const particle of world.particles) {
+    if (particle.sprite === 'shock') drawParticle(particle, Math.round(particle.x - world.camera), Math.round(particle.y));
+  }
+  for (const particle of world.particles) {
     const x = Math.round(particle.x - world.camera);
     if (isHazardEffect(particle.sprite) && x >= -52 && x <= VIEW_W + 52) {
       drawHazardEffect(ctx, particle, x, Math.round(particle.y));
@@ -1420,10 +1375,11 @@ function scene() {
     const x = Math.round(particle.x - world.camera), y = Math.round(particle.y);
     const age = particle.life - particle.ttl;
     ctx.globalAlpha = Math.min(1, particle.ttl / 10);
-    groundRing(x, y, 22 + age * 8, 9 + age * 2, '#6e76e9a0', '#9ff9ff');
-    groundRing(x, y, 12 + age * 5, 5 + age, '#f067b1a0', '#fffbbf');
-    ctx.globalAlpha = 1;
     drawTeamSuper(ctx, particle, x, y, VIEW_W, VIEW_H);
+    ctx.globalAlpha = Math.min(1, particle.ttl / 10);
+    ring('cyan', x, y, 22 + age * 8, 9 + age * 2);
+    ring('pink', x, y, 12 + age * 5, 5 + age);
+    ctx.globalAlpha = 1;
   }
   if (world.heroes) {
     for (const hero of fighters) {
@@ -1444,24 +1400,24 @@ function scene() {
   drawHazardWarnings(ctx, world);
   if (world.flash) {
     ctx.globalAlpha = world.flash / finisherFlashTicks * .32;
-    rect(0, 0, VIEW_W, VIEW_H, '#fff3cf');
+    veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
     ctx.globalAlpha = 1;
   }
   if (lock) {
     for (const x of [8, VIEW_W - 9]) {
-      rect(x, TOP - 3, 1, BOTTOM - TOP + 6, '#ffd38650');
-      for (let y = TOP + 2; y < BOTTOM; y += 10) rect(x - 2, y, 5, 1, '#ffd38680');
+      for (let y = TOP - 3; y < BOTTOM; y += 11) spr(ctx, 'barrier_post', x, y);
     }
     if (incoming) {
-      rect(106, 103, 108, 24, '#17142aeb');
+      plate(104, 101, 112, 28);
       centered('WAVE ' + (lock.wave + 2), 105, 11, gold);
       centered('INCOMING', 118, 7, cream);
     }
   }
   hud();
   if (world.goFrom !== null && world.tick % 34 < 23) {
-    rect(257, 61, 56, 21, ink);
-    text('GO →', 283, 64, { size: 14, color: gold, align: 'center' });
+    plate(248, 60, 68, 23);
+    text('GO', 253, 64, { size: 14, color: gold });
+    spr(ctx, 'arrow', 298 + (world.tick % 16 < 8 ? 0 : 2), 71);
   }
   if (mode !== 'play') return;
   if (world.arena?.next) {
@@ -1474,54 +1430,14 @@ function scene() {
   else if (world.intro && !incoming) introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks);
 }
 
-function chromeWord(word, scale, colors) {
-  const surface=document.createElement('canvas');
-  const h=7*scale,w=pixelWidth(word,scale,2);
-  surface.width=w;surface.height=h;
-  const font=surface.getContext('2d');
-  pixelText(font,word,0,0,{scale,gap:2,shade:null});
-  const pixels=font.getImageData(0,0,w,h).data;
-  const rows=Array.from({length:h},(_,y)=>{
-    const xs=[];
-    for(let x=0;x<w;x++) if(pixels[(y*w+x)*4+3]) xs.push(x+Math.floor((h-y)/4));
-    return xs;
-  });
-  const canvas=document.createElement('canvas');
-  canvas.width=w+Math.ceil(h/4)+9;canvas.height=h+9;
-  const c=canvas.getContext('2d');
-  const paint=(dx,dy,swatch)=>rows.forEach((xs,y)=>{
-    c.fillStyle=typeof swatch==='function'?swatch(y):swatch;
-    for(const x of xs)c.fillRect(x+dx+3,y+dy+3,1,1);
-  });
-  for(let i=5;i>=0;i--) for(const [x,y] of [[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[1,1],[-1,1],[1,-1]]){
-    paint(x+i,y+i,'#120a27');
-  }
-  for(let i=4;i>0;i--)paint(i,i,i===1?'#f05a5a':'#77324f');
-  paint(0,0,y=>colors[Math.min(colors.length-1,Math.floor(y*colors.length/h))]);
-  return canvas;
-}
-const titleMark=[
-  chromeWord('MEGA',5,['#fff6d6','#aaddfb','#7fb4f0','#3b59af','#eefbff','#a0d4fa','#5386d4']),
-  chromeWord('BRAWL',7,['#ffffcf','#ffee99','#ffca62','#db764c','#fff2a0','#ffa759','#ec5c53']),
-];
-const headings = new Map();
 function chromeTitle(word, y) {
-  if (!headings.has(word)) {
-    headings.set(word, chromeWord(word, 3, ['#ffffcf','#ffee99','#ffca62','#db764c','#fff2a0','#ffa759','#ec5c53']));
-  }
-  const art = headings.get(word);
-  ctx.drawImage(art, 160 - (art.width >> 1), y);
+  const [, , w] = artFrame('word_' + word);
+  spr(ctx, 'word_' + word, 160 - (w >> 1), y);
 }
-function sunburst(cx, cy, color) {
-  ctx.fillStyle = color;
-  for (let i = 0; i < 16; i += 2) {
-    const a = i * Math.PI / 8 + clock / 240;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * 240, cy + Math.sin(a) * 240);
-    ctx.lineTo(cx + Math.cos(a + Math.PI / 16) * 240, cy + Math.sin(a + Math.PI / 16) * 240);
-    ctx.fill();
-  }
+function sunburst(cx, cy, opacity) {
+  ctx.globalAlpha = opacity;
+  spr(ctx, 'rays', cx, cy, { index: Math.floor(clock / 12) });
+  ctx.globalAlpha = 1;
 }
 function marquee() {
   const step = Math.floor(clock / 8);
@@ -1530,21 +1446,18 @@ function marquee() {
   for (let y = 13; y < 214; y += 10) bulbs.push([314, y]);
   for (let x = 304; x > 4; x -= 10) bulbs.push([x, 218]);
   for (let y = 208; y > 3; y -= 10) bulbs.push([4, y]);
-  bulbs.forEach(([x, y], i) => {
-    rect(x - 1, y - 1, 4, 4, ink);
-    rect(x, y, 2, 2, (i + step) % 3 ? '#8c4a68' : gold);
-  });
+  bulbs.forEach(([x, y], i) => spr(ctx, 'bulb', x + 1, y + 1, { index: (i + step) % 3 ? 1 : 0 }));
 }
 function title() {
   drawStage(ctx, 0, 40+Math.floor(clock/18)%27, clock);
-  rect(0,0,320,148,'#130f2b35');
-  sunburst(160, 66, '#ffd27214');
+  wash(.2);
+  sunburst(160, 66, .12);
   marquee();
   centered('LOWTOWN / 12:08 AM', 13, 8, '#c5e7ff');
-  for(const [i,art] of titleMark.entries()) ctx.drawImage(art,160-(art.width>>1),i===0?24:63);
-  for(const x of [53,267]){
-    rect(x-16,95,32,1,'#eb8a75');
-    rect(x-12,97,24,1,'#63406f');
+  for (const [word, y] of [['word_mega', 24], ['word_brawl', 63]]) spr(ctx, word, 160 - (artFrame(word)[2] >> 1), y);
+  for (const x of [53, 267]) {
+    meter(ctx, x - 16, 95, 32, 1, '#eb8a75', 1);
+    meter(ctx, x - 12, 97, 24, 1, '#9a6aa8', 1);
   }
   for (const [sprite, x, y, facing, pose] of [
     ['brawler', 68, 175, 1, 'wind'], ['rivet', 136, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
@@ -1569,37 +1482,33 @@ function stat(name, measure) {
 }
 function select() {
   drawStage(ctx, 0, 60, clock);
-  rect(0, 0, VIEW_W, VIEW_H, '#130f2bd8');
+  wash(.85);
   for (let x = -224 + (clock >> 1) % 32; x < VIEW_W; x += 32) {
-    for (let y = 0; y < VIEW_H; y += 4) rect(x + y, y, 12, 4, '#6a4a9a14');
+    for (let y = 0; y < VIEW_H; y += 32) spr(ctx, 'stripes', x + y, y);
   }
   plate(40, 1, 240, 19, gold);
   centered('SELECT YOUR FIGHTER', 4, 14, gold);
   roster.forEach((name, i) => {
     const x = 8 + i * 104, chosen = i === pick;
-    rect(x, 23, 96, 155, chosen ? (clock % 24 < 12 ? gold : cream) : '#575273');
-    rect(x + 2, 25, 92, 151, ink);
-    rect(x + 3, 26, 90, 64, chosen ? '#4676ad' : '#2b2945');
-    for (let y = 30; y < 90; y += 5) rect(x + 3, y, 90, 1, chosen ? '#ffffff20' : '#ffffff0a');
-    rect(x + 3, 26, 90, 1, chosen ? '#96d8eb' : '#575273');
+    panel(ctx, chosen ? 'panel' : 'panel_dim', x, 23, 96, 155);
+    meter(ctx, x + 4, 24, 88, 1, chosen ? (clock % 24 < 12 ? gold : cream) : '#575273', 2);
     drawPortrait(ctx, name, x + 16, 26);
-    if (!chosen) rect(x + 3, 26, 90, 64, '#130f2b70');
-    rect(x + 3, 90, 90, 11, chosen ? '#a8324f' : '#2b2945');
+    if (!chosen) {
+      ctx.globalAlpha = .45;
+      veil(ctx, x + 3, 26, 90, 64);
+      ctx.globalAlpha = 1;
+    }
+    meter(ctx, x + 3, 90, 90, 1, chosen ? '#a8324f' : '#2b2945', 8);
     text(heroes[name].name, x + 48, 92, { align: 'center', color: chosen ? gold : gray });
     if (chosen) {
-      for (let y = 101; y < 173; y += 2) rect(x + 48 - 12 - (y - 101) / 4, y, 24 + (y - 101) / 2, 1, '#fff2b414');
-      for (const [a, b, dx, dy] of [[x - 3, 20, 1, 1], [x + 98, 20, -1, 1], [x - 3, 180, 1, -1], [x + 98, 180, -1, -1]]) {
-        rect(dx > 0 ? a : a - 7, dy > 0 ? b : b - 1, 8, 2, mint);
-        rect(dx > 0 ? a : a - 1, dy > 0 ? b : b - 7, 2, 8, mint);
-      }
+      spr(ctx, 'spotlight', x + 48, 101);
+      for (const [a, b, flip] of [[x - 2, 21, false], [x + 98, 21, true]]) spr(ctx, 'corner', a, b, { flip });
+      for (const [a, flip] of [[x - 2, false], [x + 98, true]]) spr(ctx, 'corner', a, 174, { flip });
       const bob = clock % 32 < 16 ? 0 : 2;
-      rect(x + 4, 103 + bob, 19, 11, '#e5484f');
-      text('1P', x + 8, 105 + bob);
+      plate(x + 3, 101 + bob, 23, 15, '#e5484f');
+      text('1P', x + 9, 105 + bob);
     }
-    for (let dy = -4; dy <= 4; dy++) {
-      const half = Math.round(30 * Math.sqrt(1 - (dy / 5) ** 2));
-      rect(x + 48 - half, 171 + dy, half * 2, 1, chosen ? '#b46781' : '#3b3458');
-    }
+    spr(ctx, 'platform', x + 48, 173, { index: chosen ? 0 : 1 });
     shadow(ctx, x + 48, 173, 0, 14);
     const poses = chosen ? ['idle', 'jab', 'cross', 'finish', 'idle', 'special'] : ['idle'];
     const pose = poses[Math.floor(clock / 24) % poses.length];
@@ -1615,7 +1524,8 @@ function select() {
   statRows.forEach(([label, measure], i) => {
     text(label, 246, 184 + i * 10, { color: mint });
     for (let pip = 0; pip < 5; pip++) {
-      rect(268 + pip * 8, 184 + i * 10, 6, 7, pip < stat(name, measure) ? gold : '#3b3458');
+      const on = pip < stat(name, measure);
+      spr(ctx, on ? 'pip_on' : 'pip_off', 268 + pip * 8, 184 + i * 10, on ? { tint: gold } : {});
     }
   });
   centered('TAP / STICK CHOOSE · HIT / ENTER NEXT', 216, 8, gray);
@@ -1637,8 +1547,8 @@ function contains([left, top, w, h], x, y) {
 
 function options() {
   drawStage(ctx, 0, 72, clock);
-  rect(0, 0, VIEW_W, VIEW_H, '#130f2bcf');
-  sunburst(160, 102, '#f6b47719');
+  wash(.8);
+  sunburst(160, 102, .1);
   marquee();
   chromeTitle('GAME SETUP', 12);
   const descriptions = [
@@ -1658,7 +1568,7 @@ function options() {
       const [x, y, w] = bounds;
       const active = i === selected;
       plate(...bounds, active ? gold : '#806884');
-      if (active) rect(x + 4, y + 4, w - 8, 16, '#65405e');
+      if (active) meter(ctx, x + 4, y + 4, w - 8, 1, '#65405e', 8);
       text(choice, x + w / 2, y + 8, { align: 'center', color: active ? gold : cream });
     });
     centered(descriptions[row][selected], 94 + row * 58, 8, gray);
@@ -1672,12 +1582,12 @@ function options() {
 
 function stageSelect() {
   drawStage(ctx, stagePick, 54, clock);
-  rect(0, 0, VIEW_W, VIEW_H, '#130f2bbd');
+  wash(.74);
   chromeTitle('STAGE SELECT', 13);
   const stage = stages[stagePick];
   const unlocked = canStartStage(stagePick, unlockedStages);
   plate(13, 44, 294, 37, unlocked ? gold : '#806884');
-  rect(20, 47, 31, 31, '#47355c');
+  panel(ctx, 'gauge', 19, 46, 33, 33);
   bossFace(stagePick, 20, 47, 31, 1);
   text(stage.district, 60, 50, { color: mint });
   text('BOSS / ' + stage.boss, 60, 65);
@@ -1688,7 +1598,7 @@ function stageSelect() {
     const active = i === stagePick;
     const open = canStartStage(i, unlockedStages);
     plate(...bounds, active ? gold : open ? '#b46781' : '#575273');
-    if (active) rect(x + 4, y + 3, w - 8, 15, '#65405e');
+    if (active) meter(ctx, x + 4, y + 3, w - 8, 1, '#65405e', 8);
     text('STAGE ' + (i + 1), x + 7, y + 3, { color: open ? gold : gray });
     text(open ? 'OPEN' : 'LOCKED', x + w - 7, y + 3, { align: 'right', color: open ? mint : '#e3a8bb' });
     text(name, x + 7, y + 11, { color: open ? cream : gray });
@@ -1699,7 +1609,7 @@ function stageSelect() {
 }
 
 function initialArrow(x, y, direction) {
-  for (let row = 0; row < 6; row++) rect(x - row, y + row * direction, row * 2 + 1, 1, mint);
+  spr(ctx, 'arrow', x, y + direction * 3, { index: direction < 0 ? 1 : 2 });
 }
 
 function initialsScreen() {
@@ -1708,8 +1618,8 @@ function initialsScreen() {
     return overlay('HIGH SCORE', 'HOST IS ENTERING INITIALS', 'WAITING FOR THE HOST');
   }
   drawStage(ctx, world.stageIndex, 54, clock);
-  rect(0, 0, VIEW_W, VIEW_H, '#130f2bcf');
-  sunburst(160, 118, '#f6b47719');
+  wash(.8);
+  sunburst(160, 118, .1);
   marquee();
   chromeTitle('NEW HIGH SCORE', 21);
   plate(80, 54, 160, 21, '#b46781');
@@ -1719,7 +1629,7 @@ function initialsScreen() {
     const active = i === initialsEntry.slot;
     plate(x, initialLettersTop, w, initialLettersBottom - initialLettersTop, active ? gold : '#806884');
     if (active) {
-      rect(x + 4, initialLettersTop + 4, w - 8, initialLettersBottom - initialLettersTop - 8, '#65405e');
+      panel(ctx, 'gauge', x + 4, initialLettersTop + 4, w - 8, initialLettersBottom - initialLettersTop - 8);
       initialArrow(x + w / 2, 89, 1);
       initialArrow(x + w / 2, 158, -1);
     }
@@ -1731,11 +1641,11 @@ function initialsScreen() {
 }
 
 function overlay(heading, message, detail) {
-  rect(0, 0, 320, 224, '#120e25a6');
+  wash(.65);
   plate(30, 72, 260, 80, gold);
   for (let x = 34; x < 286; x += 8) {
-    rect(x, 75, 4, 2, (x + clock) % 48 < 24 ? gold : '#5a3a5c');
-    rect(x, 147, 4, 2, (x - clock % 48) % 48 < 24 ? gold : '#5a3a5c');
+    spr(ctx, 'bulb', x + 2, 76, { index: (x + clock) % 48 < 24 ? 0 : 1 });
+    spr(ctx, 'bulb', x + 2, 147, { index: (x - clock % 48) % 48 < 24 ? 0 : 1 });
   }
   chromeTitle(heading, 80);
   centered(message, 113, 9, cream);
@@ -1768,10 +1678,10 @@ function ending(victory) {
   if (victory) drawDawn(ctx, clock);
   else {
     scene();
-    rect(0, 0, VIEW_W, VIEW_H, '#120e25ca');
+    wash(.79);
   }
-  rect(0, 10, VIEW_W, 37, '#140d29da');
-  rect(0, 46, VIEW_W, 1, '#d5917b');
+  panel(ctx, 'panel_dim', -6, 8, VIEW_W + 12, 40);
+  meter(ctx, 0, 46, VIEW_W, 1, '#d5917b', 1);
   chromeTitle(victory ? 'VICTORY' : 'GAME OVER', 10);
   centered(arenaMode ? GAME_MODES[arenaMode] + ' / ' + world.difficulty.toUpperCase()
     : victory ? 'LOWTOWN SAVED' : world.stage.name, 35, 8, cream);
@@ -1779,16 +1689,14 @@ function ending(victory) {
   const mine = team().find(member => member.id === coop?.you) ?? world.hero;
   if (victory) {
     const hero = mine.sprite;
-    rect(17, 71, 70, 68, ink);
-    rect(18, 72, 68, 66, '#8c5168');
-    rect(18, 72, 68, 1, '#ffcc91');
+    plate(17, 71, 70, 68, '#ffcc91');
     drawPortrait(ctx, hero, 22, 73);
     const beat = clock % 96;
     shadow(ctx, 108, 192, 0, 17);
     drawActor(ctx, { sprite: hero, pose: beat < 61 ? 'idle' : 'special', facing: 1,
       z: Math.round(Math.max(0, Math.sin((beat - 61) * Math.PI / 35)) * (beat < 61 ? 0 : 8)) }, 108, 192, clock);
     const grade = mine.lives === 3 ? (mine.hp >= 65 ? 'S' : 'A') : mine.lives === 2 ? 'B' : 'C';
-    rect(155, 70, 151, 49, '#171326ed');
+    panel(ctx, 'panel_dim', 155, 70, 151, 49);
     text(heroes[hero].name + '  /  GRADE ' + grade, 162, 75, { color: gold });
     text('FINAL SCORE ' + world.score, 162, 86);
     const cleared = arenaMode === 'bossRush' ? 'BOSSES DEFEATED ' + BOSS_RUSH_STAGES.length
@@ -1807,7 +1715,7 @@ function ending(victory) {
     centered('SCORE ' + world.score + '  /  BEST ' + world.best, 74, 9, cream);
     scorePanel(74, 91, 172, 5);
   }
-  rect(0, 204, VIEW_W, 20, '#140d29ed');
+  panel(ctx, 'panel_dim', -6, 203, VIEW_W + 12, 27);
   const prompt = !coop ? victory ? 'PRESS START TO PLAY AGAIN' : 'PRESS START TO RETRY'
     : coop.type === 'guest' ? 'WAITING FOR THE HOST' : 'PRESS START FOR THE LOBBY';
   centered(prompt, 206, 9, clock % 72 < 52 ? gold : gray);
@@ -1886,7 +1794,7 @@ function frame(now) {
 const params = new URLSearchParams(location.search);
 const invite = params.get('room');
 const practice = params.get('bonus');
-Promise.all([spritesReady, stagesReady, bonusArtReady]).then(() => {
+Promise.all([spritesReady, stagesReady, bonusArtReady, fontReady]).then(() => {
   if (invite !== null) {
     mode = 'lobby';
     joinRoom(invite);
@@ -1902,6 +1810,6 @@ Promise.all([spritesReady, stagesReady, bonusArtReady]).then(() => {
   requestAnimationFrame(frame);
 }, error => {
   console.error(error);
-  rect(0, 0, VIEW_W, VIEW_H, ink);
+  veil(ctx, 0, 0, VIEW_W, VIEW_H);
   overlay('ART LOAD FAILED', 'SERVE THE FULL GAME OVER HTTP', 'CHECK ASSETS / SPRITES');
 });

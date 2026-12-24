@@ -1,45 +1,7 @@
+import { cut, frame, frameCount, spr } from './art.js';
 import { pixelText, pixelWidth } from './pixels.js';
 
 const ink = '#100b24';
-
-function sheet(width, height, count, paint) {
-  return Array.from({ length: count }, (_, frame) => {
-    const art = document.createElement('canvas');
-    art.width = width;
-    art.height = height;
-    const ctx = art.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
-    const dot = (x, y, color, size = 1) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(Math.round(x), Math.round(y), size, size);
-    };
-    paint(dot, frame, width, height);
-    return art;
-  });
-}
-
-// Tapered pixel arc: thick at the leading end, thinning into the tail.
-function arc(dot, cx, cy, rx, ry, from, sweep, [dark, mid, light], thick = 4) {
-  const steps = Math.ceil(Math.abs(sweep) * Math.max(rx, ry) * 1.4);
-  for (let i = 0; i <= steps; i++) {
-    const lead = i / steps;
-    const angle = from + sweep * lead;
-    const size = Math.max(1, Math.round(thick * lead));
-    for (let k = 0; k <= size; k++) {
-      const color = k === 0 ? dark : k >= size - 1 && lead > .5 ? light : mid;
-      dot(cx + Math.cos(angle) * (rx - size + k), cy + Math.sin(angle) * (ry - size + k), color, k === 0 ? 1 : 2);
-    }
-  }
-}
-
-function blade(dot, x, y, dx, dy, length, [dark, mid, light]) {
-  for (let i = 0; i < length; i++) {
-    const size = Math.max(1, Math.round(3 * (1 - i / length)));
-    const px = x + dx * i, py = y + dy * i;
-    dot(px - 1, py - 1, dark, size + 2);
-    dot(px, py, i < length / 2 ? light : mid, size);
-  }
-}
 
 export const palettes = {
   piston: ['#7a2b33', '#ff8f47', '#fff0b0'],
@@ -55,97 +17,11 @@ export const palettes = {
 export const bossPalettes = [palettes.dust, palettes.cyan, palettes.violet, palettes.piston,
   palettes.violet, palettes.gold, palettes.toxic, palettes.gold];
 
-const painters = {
-  cyclone(dot, f, w, h, colors) {
-    for (let i = 0; i < 3; i++) {
-      const spin = f * Math.PI / 3 + i * 2.1;
-      arc(dot, w / 2, h / 2 + (i - 1) * 7, w / 2 - 2 - i * 3, 8 - i, spin, 3.6, colors, 4);
-    }
-    for (let i = 0; i < 6; i++) dot((i * 29 + f * 11) % (w - 2), (i * 13 + f * 5) % (h - 2), colors[2], 2);
-  },
-  gale(dot, f, w, h, colors) {
-    for (let i = 0; i < 4; i++) {
-      const spin = -f * Math.PI / 3 + i * Math.PI / 2;
-      arc(dot, w / 2, h / 2, w / 2 - 2 - (i % 2) * 7, h / 2 - 2 - (i % 2) * 5, spin, 1.3, colors, 4);
-    }
-  },
-  sweep(dot, f, w, h, colors) {
-    arc(dot, w / 2 - 6, h / 2, w / 2 - 2, h / 2 - 2, -2.3 + f * .45, 2.1 + f * .25, colors, 7);
-    for (let i = 0; i < 5; i++) blade(dot, w / 2 + 8 + (f * 3 + i) % 8, 5 + i * (h - 10) / 4, 1, (i - 2) * .25, 5 + (f + i) % 4, colors);
-  },
-  flame(dot, f, w, h, [dark, mid, light]) {
-    for (let i = 0; i < 7; i++) {
-      const y = 3 + i * (h - 8) / 6;
-      const length = w * (.45 + .5 * (((i * 5 + f * 3) % 7) / 7));
-      for (let x = 0; x < length; x++) {
-        const t = x / length;
-        dot(w - 3 - x, y + Math.sin((x + f * 4 + i) / 3) * 1.5, t < .25 ? light : t < .65 ? mid : dark, t < .5 ? 3 : 2);
-      }
-    }
-  },
-  bolt(dot, f, w, h, [dark, mid, light]) {
-    for (let line = 0; line < 3; line++) {
-      let y = 6 + line * (h - 12) / 2;
-      for (let x = 0; x < w; x++) {
-        if (x % 5 === 0) y += (((x * 7 + f * 13 + line * 5) % 9) - 4) * .8;
-        dot(x, y + 1, dark, 2);
-        dot(x, y, (x + f * 6) % 17 < 9 ? light : mid);
-      }
-    }
-  },
-  eruption(dot, f, w, h, colors) {
-    const rise = [.45, .8, 1, .65][f];
-    for (let i = -3; i <= 3; i++) {
-      const tall = (h - 6) * rise * (1 - Math.abs(i) * .19);
-      blade(dot, w / 2 + i * 5, h - 4, i * .12, -1, Math.max(2, tall), colors);
-    }
-    for (let i = 0; i < 9; i++) dot((i * 17 + 5) % w, h - 6 - ((i * 11) % 17) * rise - f * 2, colors[i % 3], 2);
-    arc(dot, w / 2, h - 4, w / 2 - 2, 4, 0, Math.PI * 2, colors, 2);
-  },
-  barrier(dot, f, w, h, [dark, mid, light]) {
-    for (let y = 2; y < h - 2; y++) {
-      const bend = Math.round(Math.sin(y / h * Math.PI) * (w - 7));
-      dot(bend, y, dark, 3);
-      dot(bend + 1, y, (y + f * 4) % 12 < 4 ? light : mid, 2);
-      if ((y + f * 2) % 7 === 0) for (let x = 1; x < bend; x += 3) dot(x, y, mid);
-    }
-  },
-  portal(dot, f, w, h, colors) {
-    for (let i = 0; i < 4; i++) {
-      arc(dot, w / 2, h / 2, w / 2 - 2 - i * 3, h / 2 - 2 - i * 5, f * 1.05 + i * 1.7, 4.2, colors, 3);
-    }
-  },
-  aura(dot, f, w, h, colors) {
-    for (let i = 0; i < 13; i++) {
-      const x = 2 + (i * 19) % (w - 6);
-      const y = h - 4 - ((i * 17 + f * 9) % (h - 10));
-      blade(dot, x, y, 0, -1, 4 + i % 7, colors);
-    }
-    arc(dot, w / 2, h - 5, w / 2 - 2, 5, f * 1.3, 5.6, colors, 3);
-  },
-  claws(dot, f, w, h, colors) {
-    for (let i = 0; i < 3; i++) arc(dot, 2 + i * 5, h / 2, w - 16, h / 2 - 2, -1.25 + f * .16, 1.8, colors, 4);
-  },
-  flash(dot, f, w, h, colors) {
-    const reach = [w / 2 - 1, w / 2 - 3, w / 3, w / 4][f];
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4 + f * .3;
-      blade(dot, w / 2, h / 2, Math.cos(a), Math.sin(a), i % 2 ? reach * .55 : reach, colors);
-    }
-    dot(w / 2 - 2, h / 2 - 2, colors[2], 4);
-  },
-};
-const sizes = {
-  cyclone: [76, 46, 6], gale: [72, 52, 6], sweep: [66, 54, 4], flame: [40, 32, 6], bolt: [46, 36, 4],
-  eruption: [44, 40, 4], barrier: [22, 54, 3], portal: [42, 62, 6], aura: [50, 70, 6], claws: [40, 38, 4], flash: [30, 30, 4],
-};
+const paletteName = colors => Object.keys(palettes).find(name => palettes[name] === colors) ?? 'steel';
 const cache = new Map();
 export function vfxFrames(name, colors) {
-  const key = name + colors[1];
-  if (!cache.has(key)) {
-    const [w, h, count] = sizes[name];
-    cache.set(key, sheet(w, h, count, (dot, f) => painters[name](dot, f, w, h, colors)));
-  }
+  const key = 'fx_' + name + '_' + paletteName(colors);
+  if (!cache.has(key)) cache.set(key, Array.from({ length: frameCount(key) }, (_, i) => cut(key, i)));
   return cache.get(key);
 }
 
@@ -261,56 +137,23 @@ export function addCallout(particles, word, x, y, z) {
   return true;
 }
 
-function polygon(ctx, points, color) {
-  ctx.fillStyle = color;
-  const ys = points.map(point => point[1]);
-  for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) {
-    const cuts = [];
-    points.forEach(([ax, ay], i) => {
-      const [bx, by] = points[(i + 1) % points.length];
-      if ((ay <= y) !== (by <= y)) cuts.push(ax + (y - ay) * (bx - ax) / (by - ay));
-    });
-    cuts.sort((a, b) => a - b);
-    for (let i = 0; i + 1 < cuts.length; i += 2) {
-      ctx.fillRect(Math.round(cuts[i]), y, Math.max(1, Math.round(cuts[i + 1]) - Math.round(cuts[i])), 1);
-    }
-  }
-}
-
 export function drawTeamSuper(ctx, particle, x, y, width, height) {
   const age = particle.life - particle.ttl;
-  const colors = ['#77eaff', '#ff87cc', '#ffdb75'];
   const core = y - 18;
   ctx.save();
   ctx.globalAlpha = Math.min(.8, particle.ttl / 24);
-  for (let i = 0; i < 8; i++) {
-    const side = i % 2 ? -1 : 1;
-    const tip = side < 0 ? -8 : width + 8;
-    const end = height / 2 + ((i * 47 + age * 3) % 160) - 66;
-    const spread = Math.max(1, 10 - Math.floor(age / 4));
-    polygon(ctx, [[x, core], [tip, end - spread], [tip, end + spread]], colors[i % 3]);
-    polygon(ctx, [[x, core], [tip, end - 1], [tip, end + 2]], '#fffbe8');
-  }
+  spr(ctx, 'rays', x, core, { index: Math.floor(age / 3) });
   for (let i = 0; i < 32; i++) {
     const angle = i * Math.PI / 16;
     const radius = 12 + age * (3 + i % 5) + (i * 19) % 39;
-    const px = Math.round(x + Math.cos(angle) * radius);
-    const py = Math.round(core + Math.sin(angle) * radius * .55);
-    const size = i % 4 === 0 ? 7 : 3;
-    ctx.fillStyle = colors[i % 3];
-    ctx.fillRect(px - size, py, size * 2 + 1, 2);
-    ctx.fillRect(px, py - size, 2, size * 2 + 1);
-    ctx.fillStyle = '#fffbe8';
-    ctx.fillRect(px, py, 2, 2);
+    spr(ctx, 'twinkle', x + Math.cos(angle) * radius, core + Math.sin(angle) * radius * .55,
+      { index: i % 4 === 0 ? 2 : (i + age) % 2 });
   }
   ctx.restore();
 }
 
-const burstColors = {
-  'POW!': ['#e5484f', '#ffd23f', '#fffbe8'], 'BAM!': ['#5a47c9', '#5cd8f0', '#fff4a8'],
-  'BOOM!': ['#a3243f', '#ff7a2f', '#ffe66b'], 'KO!': ['#8c1f4a', '#ff4f5e', '#ffe66b'],
-  'K.O.!': ['#8c1f4a', '#ff4f5e', '#ffe66b'],
-  'REVIVED!': ['#186568', '#4aca9c', '#dbffad'], 'TEAM SUPER!': ['#4b289e', '#fe5dae', '#9ff9ff'],
+const burstStyles = {
+  'POW!': 'hot', 'BAM!': 'cool', 'BOOM!': 'hot', 'KO!': 'royal', 'K.O.!': 'royal', 'REVIVED!': 'cool', 'TEAM SUPER!': 'royal',
 };
 const callouts = new Map();
 function calloutArt(word) {
@@ -318,28 +161,18 @@ function calloutArt(word) {
   const big = word === 'K.O.!' || word === 'TEAM SUPER!';
   const scale = big ? 3 : 2;
   const textWidth = pixelWidth(word, scale);
-  const rx = Math.ceil(textWidth / 2) + (big ? 15 : 11), ry = big ? 25 : 18;
+  const burst = 'burst_' + burstStyles[word];
+  const fit = [0, 1, 2, 3].find(i => frame(burst, i)[2] >= textWidth + 22) ?? 3;
   const art = document.createElement('canvas');
-  art.width = rx * 2 + 8;
-  art.height = ry * 2 + 8;
+  [, , art.width, art.height] = frame(burst, fit);
   const ctx = art.getContext('2d');
   const cx = art.width / 2, cy = art.height / 2;
-  const star = (grow, dx = 0, dy = 0) => Array.from({ length: 22 }, (_, i) => {
-    const angle = i * Math.PI / 11;
-    const reach = i % 2 ? .74 : i % 4 ? .93 : 1.04;
-    return [cx + dx + Math.cos(angle) * (rx * reach + grow), cy + dy + Math.sin(angle) * (ry * reach + grow)];
-  });
-  const [rim, body, core] = burstColors[word];
-  polygon(ctx, star(2, 1, 2), ink);
-  polygon(ctx, star(1), ink);
-  polygon(ctx, star(-1), rim);
-  polygon(ctx, star(-4), body);
-  polygon(ctx, star(-9), core);
+  spr(ctx, burst, cx, cy, { index: fit });
   const left = Math.round(cx - textWidth / 2), top = Math.round(cy - 7 * scale / 2);
   for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1], [2, 2], [3, 3]]) {
-    pixelText(ctx, word, left + dx, top + dy, { scale, color: ink, shade: null });
+    pixelText(ctx, word, left + dx, top + dy, { scale, color: ink });
   }
-  pixelText(ctx, word, left, top, { scale, color: '#fffdf0', shade: null });
+  pixelText(ctx, word, left, top, { scale, color: '#fffdf0' });
   callouts.set(word, art);
   return art;
 }

@@ -1,8 +1,10 @@
 import { VIEW_H, VIEW_W } from './levels.js';
+import { artReady, frame, image, meter, panel, spr, tile, veil } from './art.js';
 import { pixelText } from './pixels.js';
 
 const CAR_X = 160;
 const CAR_Y = 147;
+const CAR_HALF = 88;
 const LANES = [101, 137, 173];
 const CAR_HP = 120;
 const CAR_TIME = 30 * 60;
@@ -31,7 +33,7 @@ export function nextBonusAfterStage(stageIndex) {
 
 export function createBonus(kind, fighters) {
   const players = fighters.map(({ id, sprite, slot }, i) => ({
-    id, sprite, slot: slot ?? i, x: kind === 'car' ? [103, 221, 141][i] : 69,
+    id, sprite, slot: slot ?? i, x: kind === 'car' ? [62, 258, 141][i] : 69,
     y: kind === 'car' ? [147, 147, 171][i] : LANES[[1, 0, 2][i]],
     lane: [1, 0, 2][i], z: 0, vz: 0, facing: kind === 'car' && i === 1 ? -1 : 1,
     pose: 'idle', shields: SHIELDS, iframes: 0, swing: 0, cooldown: 0, boost: 0, boostCooldown: 0,
@@ -100,8 +102,8 @@ function updateCar(bonus, inputs, cue) {
     const dy = Number(!!input?.held('down')) - Number(!!input?.held('up'));
     const x = clamp(p.x + dx * 1.9, 17, 303);
     const y = clamp(p.y + dy * 1.5, 98, 196);
-    if (Math.abs(x - CAR_X) > 46 || Math.abs(y - CAR_Y) > 11 || p.z > 15 ||
-        (Math.abs(p.x - CAR_X) <= 46 && Math.abs(p.y - CAR_Y) <= 11)) {
+    if (Math.abs(x - CAR_X) > CAR_HALF || Math.abs(y - CAR_Y) > 11 || p.z > 15 ||
+        (Math.abs(p.x - CAR_X) <= CAR_HALF && Math.abs(p.y - CAR_Y) <= 11)) {
       p.x = x;
       p.y = y;
     }
@@ -115,7 +117,7 @@ function updateCar(bonus, inputs, cue) {
     const special = input?.tap('special') && !p.boostCooldown;
     if (p.cooldown || (!special && !input?.tap('attack'))) continue;
     const airborne = p.z > 0;
-    const reach = Math.abs(CAR_X - p.x) <= (special ? 79 : 66) &&
+    const reach = Math.abs(CAR_X - p.x) <= (special ? 112 : 108) &&
       Math.abs(CAR_Y - p.y) <= (special ? 34 : 25);
     const facing = Math.sign(CAR_X - p.x) || p.facing;
     if (reach) p.facing = facing;
@@ -130,9 +132,9 @@ function updateCar(bonus, inputs, cue) {
     const before = bonus.damage;
     bonus.damage = !bonus.hp ? 4 : Math.min(3, Math.floor((CAR_HP - bonus.hp) / 30));
     if (bonus.damage !== before) spray(bonus, CAR_X, CAR_Y, 22, 'debris', bonus.damage === 4 ? 5 : 2 + bonus.damage, facing);
-    const hitX = clamp(p.x + facing * 25, CAR_X - 36, CAR_X + 36);
+    const hitX = clamp(p.x + facing * 25, CAR_X - 82, CAR_X + 82);
     spray(bonus, hitX, CAR_Y, 16, 'spark', special ? 18 : 10, facing);
-    popup(bonus, hitX, CAR_Y - 36, '+' + damage * 10);
+    popup(bonus, hitX, CAR_Y - 56, '+' + damage * 10);
     bonus.freeze = special ? 5 : 3;
     bonus.shake = special ? 10 : 6;
     cue(bonus.damage !== before ? 'glass' : 'crunch');
@@ -143,8 +145,8 @@ function updateCar(bonus, inputs, cue) {
     }
   }
   if (bonus.damage >= 2 && bonus.tick % 6 === 0) {
-    spray(bonus, CAR_X + 29, CAR_Y - 5, 21, 'smoke', bonus.damage);
-    if (bonus.damage >= 3) spray(bonus, CAR_X + 29, CAR_Y - 5, 21, 'ember', 3);
+    spray(bonus, CAR_X + 58, CAR_Y - 5, 36, 'smoke', bonus.damage);
+    if (bonus.damage >= 3) spray(bonus, CAR_X + 58, CAR_Y - 5, 36, 'ember', 3);
   }
   if (!bonus.remaining) end(bonus, 'TIME UP', [['DAMAGE BONUS', (CAR_HP - bonus.hp) * 20]]);
 }
@@ -238,29 +240,7 @@ export function updateBonus(bonus, inputs = () => null, cue = () => {}) {
   else updateBike(bonus, inputs, cue);
 }
 
-const sheets = new Map();
-export const bonusArtReady = typeof Image === 'undefined' ? Promise.resolve() :
-  Promise.all(Object.keys(title).map(async kind => {
-    const image = new Image();
-    image.src = new URL('../assets/sprites/bonus_' + kind + '.png', import.meta.url).href;
-    try {
-      await image.decode();
-      sheets.set(kind, image);
-    } catch (error) {
-      console.warn('Bonus sprites unavailable:', kind, error);
-    }
-  }));
-
-function rect(ctx, x, y, w, h, color) {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), w, h);
-}
-
-function sprite(ctx, kind, sx, sy, w, h, x, y, fallback) {
-  const image = sheets.get(kind);
-  if (image) ctx.drawImage(image, sx, sy, w, h, Math.round(x), Math.round(y), w, h);
-  else rect(ctx, x + 3, y + h / 2, w - 6, h / 2 - 2, fallback);
-}
+export const bonusArtReady = artReady;
 
 function label(ctx, value, x, y, color = cream, scale = 1, align = 'left') {
   pixelText(ctx, value, x, y, { color, scale, align });
@@ -271,144 +251,87 @@ function center(ctx, value, y, color, scale) {
 }
 
 function shadow(ctx, x, y, w) {
-  rect(ctx, x - w / 2, y - 2, w, 5, '#181329');
-  rect(ctx, x - w / 2 + 4, y - 3, w - 8, 7, '#181329');
+  const [sx, sy, sw, sh] = frame('shadow');
+  ctx.drawImage(image, sx, sy, sw, sh, Math.round(x - w / 2), Math.round(y - 4), w, 9);
 }
 
 function garage(ctx, tick) {
-  rect(ctx, 0, 0, VIEW_W, VIEW_H, '#17172e');
-  rect(ctx, 0, 39, 320, 61, '#252340');
-  for (let x = 3; x < 320; x += 29) {
-    rect(ctx, x, 45, 25, 42, '#171a32');
-    for (let y = 48; y < 88; y += 5) rect(ctx, x + 2, y, 21, 1, '#383752');
-  }
-  rect(ctx, 37, 45, 246, 53, '#16182f');
-  rect(ctx, 43, 48, 234, 47, '#343049');
-  for (let y = 55; y < 94; y += 5) {
-    rect(ctx, 45, y, 230, 1, '#4b3e59');
-    rect(ctx, 45, y + 1, 230, 1, '#28263e');
-  }
-  rect(ctx, 107, 54, 106, 32, '#190f28');
-  rect(ctx, 110, 56, 100, 28, '#412449');
-  center(ctx, 'MIDNIGHT', 59, '#ff9377', 2);
-  center(ctx, 'MOTOR WORKS', 76, tick % 87 > 82 ? '#b96984' : '#ffa9b0');
-  for (const x of [24, 286]) {
-    rect(ctx, x, 47, 10, 48, '#44435d');
-    rect(ctx, x, 49, 2, 44, '#6d6076');
-    rect(ctx, x - 3, 50, 16, 4, '#ebcfb5');
-    rect(ctx, x - 1, 54, 12, 2, '#ec977d');
-  }
-  rect(ctx, 0, 94, 320, 7, '#97636a');
-  rect(ctx, 0, 101, 320, 113, '#403852');
-  for (const [y, shade] of [[117, '#4b4158'], [141, '#504359'], [175, '#59485d']]) {
-    rect(ctx, 0, y, 320, 2, shade);
-    rect(ctx, 0, y + 2, 320, 1, '#312942');
-  }
-  ctx.strokeStyle = '#332d47';
-  ctx.beginPath();
-  for (const x of [-81, 26, 120, 200, 294, 401]) {
-    ctx.moveTo(160 + (x - 160) * .54, 101);
-    ctx.lineTo(x, 214);
-  }
-  ctx.stroke();
-  rect(ctx, 87, 131, 146, 35, '#4d4054');
-  for (let i = 0; i < 14; i++) {
-    rect(ctx, 85 + i * 11, 129, 7, 2, '#ad7863');
-    rect(ctx, 85 + i * 11, 166, 7, 2, '#ad7863');
-  }
-  for (let i = 0; i < 23; i++) {
-    const x = i * 47 % 307;
-    const y = 109 + i * 19 % 94;
-    rect(ctx, x, y, 2 + i % 6, 1, '#6b5667');
-  }
+  spr(ctx, 'garage', 0, 0);
+  center(ctx, 'MIDNIGHT', 50, '#ff9377', 2);
+  center(ctx, 'MOTOR WORKS', 70, tick % 87 > 82 ? '#b96984' : '#ffa9b0');
 }
 
 function highway(ctx, bonus) {
-  rect(ctx, 0, 0, VIEW_W, VIEW_H, '#18132f');
-  rect(ctx, 0, 39, 320, 43, '#2b2048');
-  for (let y = 46; y < 79; y += 5) rect(ctx, 0, y, 320, 2, y < 64 ? '#392353' : '#58305d');
-  for (let i = 0; i < 16; i++) {
-    const x = ((i * 29 - bonus.distance * .25 + 4640) % 464) - 38;
-    const h = 8 + i * 13 % 30;
-    rect(ctx, x, 79 - h, 12 + i % 4 * 5, h, '#151630');
-    rect(ctx, x + 2, 80 - h, 8, 1, '#775283');
-    for (let y = 85 - h; y < 76; y += 5) {
-      rect(ctx, x + 3, y, 3, 1, i % 3 ? '#b05b96' : '#70abb8');
-    }
-  }
-  rect(ctx, 0, 81, 320, 117, '#21203e');
-  for (const y of [83, 119, 155, 191]) {
-    rect(ctx, 0, y - 3, 320, 8, '#2c3154');
-    rect(ctx, 0, y, 320, 1, y === 83 || y === 191 ? '#73d5d7' : '#4b6486');
-    for (let i = 0; i < 8; i++) {
-      const x = (i * 48 - bonus.distance * 1.45 + 5760) % 384 - 45;
-      rect(ctx, x, y + 2, 34, 1, '#388395');
-    }
-  }
-  for (let i = 0; i < 24; i++) {
-    const x = (i * 67 - bonus.distance * (1.2 + i % 5 * .21) + 8800) % 440 - 100;
-    const y = 88 + i * 17 % 110;
-    rect(ctx, x, y, 9 + i % 6 * 8, 1, i % 3 ? '#33395c' : '#43577b');
-  }
-  rect(ctx, 0, 198, 320, 6, '#50335f');
-  rect(ctx, 0, 198, 320, 1, '#d467aa');
+  const scroll = bonus.distance;
+  spr(ctx, 'highway_sky', 0, 0);
+  tile(ctx, 'highway_far', 0, 12, VIEW_W, scroll * .25);
+  tile(ctx, 'highway_rail', 0, 66, VIEW_W, scroll * .8);
+  tile(ctx, 'highway_road', 0, 100, VIEW_W, scroll * 1.45);
 }
 
 function drawCar(ctx, bonus, fighter) {
   garage(ctx, bonus.tick);
-  shadow(ctx, CAR_X, CAR_Y - 1, 94);
+  shadow(ctx, CAR_X, CAR_Y + 3, 208);
   const actors = [{ car: true, y: CAR_Y }, ...bonus.players].sort((a, b) => a.y - b.y);
   for (const p of actors) {
-    if (p.car) sprite(ctx, 'car', bonus.damage * 96, 0, 96, 48, CAR_X - 48, CAR_Y - 45, '#d43b52');
+    if (p.car) spr(ctx, 'car', CAR_X, CAR_Y + 4, { index: bonus.damage * 4 + (bonus.shake ? 1 + (bonus.shake >> 1) % 3 : 0) });
     else {
-      shadow(ctx, p.x, p.y, 23);
-      if (fighter) fighter(ctx, p, p.x, p.y, bonus.tick);
-      else rect(ctx, p.x - 5, p.y - p.z - 20, 10, 20, colors[p.slot]);
+      shadow(ctx, p.x, p.y, 30);
+      fighter?.(ctx, p, p.x, p.y, bonus.tick);
     }
   }
 }
 
-function drawBike(ctx, bonus) {
+// The bike hides the rider's legs, so only the upper body of the character is drawn.
+function rider(ctx, fighter, who, x, y, tick) {
+  if (!fighter) return;
+  ctx.save();
+  ctx.beginPath?.();
+  ctx.rect?.(x - 60, y - 90, 120, 90);
+  ctx.clip?.();
+  fighter(ctx, { ...who, z: 0, invuln: 0 }, x, y + 20, tick);
+  ctx.restore();
+}
+
+function drawBike(ctx, bonus, fighter) {
   highway(ctx, bonus);
   const actors = [...bonus.obstacles.map(o => ({ ...o, y: LANES[o.lane] })),
     ...bonus.players.filter(p => p.shields)].sort((a, b) => a.y - b.y);
   const warnings = new Set();
   for (const p of actors) {
     if (p.kind) {
-      if (p.x > 325) {
+      if (p.x > 345) {
         if (p.kind === 'ring' || warnings.has(p.lane)) continue;
         warnings.add(p.lane);
         if (bonus.tick % 14 < 10) {
-          rect(ctx, 290, p.y - 20, 30, 22, '#762753');
-          sprite(ctx, 'hoverbike', 72, 28, 36, 28, 300, p.y - 23, gold);
-          label(ctx, '!', 293, p.y - 14, gold);
+          panel(ctx, 'panel', 290, p.y - 22, 28, 24);
+          label(ctx, '!', 299, p.y - 17, gold, 2);
         }
       } else if (p.kind === 'rival') {
-        shadow(ctx, p.x, p.y + 2, 37);
-        sprite(ctx, 'hoverbike', 168, 0, 56, 28, p.x - 34, p.y - 30, '#f84c87');
+        shadow(ctx, p.x, p.y + 2, 74);
+        rider(ctx, fighter, { sprite: 'dasher', kind: 'dasher', pose: 'idle', facing: -1, hp: 1 }, p.x - 4, p.y - 22, bonus.tick);
+        spr(ctx, 'bike', p.x, p.y + 2, { index: 12 + (bonus.tick >> 1) % 8 });
       } else {
-        const frame = p.kind === 'low' ? 0 : p.kind === 'tall' ? 1 : 3;
-        sprite(ctx, 'hoverbike', frame * 36, 28, 36, 28, p.x - 18, p.y - 26, gold);
+        shadow(ctx, p.x, p.y + 2, p.kind === 'ring' ? 24 : 46);
+        spr(ctx, p.kind === 'ring' ? 'boost_ring' : 'barrier_' + p.kind, p.x, p.y + 2);
       }
       continue;
     }
-    shadow(ctx, p.x, p.y + 2, 35);
+    shadow(ctx, p.x, p.y + 3, 74);
     const altitude = Math.round(p.z) + (bonus.tick % 12 < 6 ? 1 : 0);
     if (p.iframes > 40 && bonus.tick % 6 < 3) ctx.filter = 'brightness(2.4)';
     else if (p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
-    const frame = p.boost ? 2 : Math.floor(bonus.tick / 4) % 3;
-    sprite(ctx, 'hoverbike', frame * 56, 0, 56, 28, p.x - 34, p.y - 31 - altitude, mint);
+    if (p.boost) {
+      for (let i = 0; i < 3; i++) spr(ctx, 'fx_flame_cyan', p.x - 56 - i * 12, p.y - 14 - altitude, { index: bonus.tick + i, flip: false });
+    }
+    rider(ctx, fighter, { ...p, facing: 1, pose: p.swing ? 'cross' : 'idle' }, p.x - 4, p.y - 22 - altitude, bonus.tick);
+    spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: p.boost ? 8 + (bonus.tick >> 1) % 4 : (bonus.tick >> 1) % 8 });
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
-    rect(ctx, p.x - 6, p.y - 32 - altitude, 8, 1, colors[p.slot]);
-    if (p.boost) {
-      for (let i = 0; i < 4; i++) rect(ctx, p.x - 57 + i * 5, p.y - 12 - altitude + i * 2, 10, 1, mint);
-    }
-    if (p.swing) {
-      rect(ctx, p.x + 15, p.y - 20 - altitude, 18 - p.swing, 2, gold);
-      rect(ctx, p.x + 21, p.y - 18 - altitude, 17 - p.swing, 1, cream);
-    }
+    spr(ctx, 'arrow', p.x - 4, p.y - 70 - altitude, { tint: colors[p.slot] });
+    if (p.swing) spr(ctx, 'fx_sweep_gold', p.x + 34, p.y - 30 - altitude, { index: Math.floor((12 - p.swing) / 3) });
   }
+  tile(ctx, 'highway_near', 0, 192, VIEW_W, bonus.distance * 2.2);
 }
 
 function drawEffects(ctx, bonus) {
@@ -421,66 +344,60 @@ function drawEffects(ctx, bonus) {
       ctx.save();
       ctx.translate(Math.round(p.x), Math.round(y));
       ctx.rotate(Math.round(Math.min(p.age, 38) * p.spin * 2) / 2);
-      sprite(ctx, 'car', p.part * 16, 48, 16, 16, -8, -8, '#d43b52');
+      spr(ctx, 'car_debris', 0, 0, { index: p.part });
       ctx.restore();
     } else if (p.kind === 'smoke') {
-      const size = 2 + Math.floor(p.age / 8);
-      const color = p.age < 7 && bonus.damage >= 3 ? '#ff9f63' : p.age < 26 ? '#8b6880' : '#5e506c';
-      rect(ctx, p.x, y, size, size, color);
+      spr(ctx, 'smoke', p.x, y, { index: Math.floor(p.age / 11) });
     } else if (p.kind === 'ember') {
-      rect(ctx, p.x, y, 2, p.age < 8 ? 4 : 2, p.age < 6 ? gold : '#f27152');
+      spr(ctx, 'twinkle', p.x, y, { index: p.age < 8 ? 1 : 0 });
     } else {
-      rect(ctx, p.x, y, p.age < 9 ? 3 : 2, 1, p.age < 6 ? cream : p.part % 2 ? gold : '#ff7b65');
+      spr(ctx, 'twinkle', p.x, y, { index: p.age < 6 ? 2 : p.part % 2 });
     }
   }
 }
 
 function hud(ctx, bonus) {
-  rect(ctx, 0, 0, 320, 39, '#151226');
-  rect(ctx, 0, 37, 320, 2, '#765879');
-  label(ctx, 'BONUS STAGE', 10, 6, gold);
-  label(ctx, title[bonus.kind], 10, 17);
-  label(ctx, 'PTS ' + bonus.points, 309, 6, gold, 1, 'right');
-  rect(ctx, 0, 204, 320, 20, '#151226');
+  panel(ctx, 'panel', 0, 0, 320, 40);
+  label(ctx, 'BONUS STAGE', 10, 8, gold);
+  label(ctx, title[bonus.kind], 10, 22);
+  label(ctx, 'PTS ' + bonus.points, 309, 8, gold, 1, 'right');
+  panel(ctx, 'panel', 0, 207, 320, 17);
   if (bonus.kind === 'car') {
     const time = Math.ceil(bonus.remaining / 60);
-    center(ctx, String(time).padStart(2, '0'), 8, time <= 10 ? '#ff7781' : cream, 3);
-    label(ctx, 'CAR', 231, 22, '#ffb29f');
-    rect(ctx, 251, 22, 59, 7, '#482e4e');
-    rect(ctx, 252, 23, 57 * bonus.hp / CAR_HP, 5, '#ea626b');
-    center(ctx, 'ATTACK / JUMP ATTACK / SPECIAL', 211, '#d4b3c9');
+    center(ctx, String(time).padStart(2, '0'), 9, time <= 10 ? '#ff7781' : cream, 3);
+    label(ctx, 'CAR', 227, 24, '#ffb29f');
+    panel(ctx, 'gauge', 248, 21, 64, 12);
+    meter(ctx, 250, 23, 60, bonus.hp / CAR_HP, '#ea626b');
+    center(ctx, 'ATTACK / JUMP ATTACK / SPECIAL', 212, '#d4b3c9');
   } else {
     const progress = bonus.distance / COURSE_LENGTH;
-    const cameraLabel = Math.floor(progress * 100) + '/100';
-    center(ctx, cameraLabel, 8, mint, 2);
-    rect(ctx, 119, 27, 82, 5, '#393b5f');
-    rect(ctx, 120, 28, 80 * progress, 3, mint);
+    center(ctx, Math.floor(progress * 100) + '/100', 8, mint, 2);
+    panel(ctx, 'gauge', 114, 26, 92, 12);
+    meter(ctx, 116, 29, 88, progress, mint);
     for (const p of bonus.players) {
       const x = 253 + 20 * p.slot;
       for (let i = 0; i < SHIELDS; i++) {
-        rect(ctx, x + i * 6, 22, 4, 7, p.shields > i ? colors[p.slot] : '#3c304e');
+        spr(ctx, p.shields > i ? 'pip_on' : 'pip_off', x + i * 6, 22, p.shields > i ? { tint: colors[p.slot] } : {});
       }
     }
-    center(ctx, 'CHANGE LANES / JUMP / ATTACK / BOOST', 211, '#c0b8de');
+    center(ctx, 'CHANGE LANES / JUMP / ATTACK / BOOST', 212, '#c0b8de');
   }
 }
 
 export function drawBonus(ctx, bonus, fighter) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  rect(ctx, 0, 0, VIEW_W, VIEW_H, '#181329');
+  veil(ctx, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
   if (bonus.shake) ctx.translate(bonus.tick % 2 ? -2 : 2, bonus.tick % 3 - 1);
   if (bonus.kind === 'car') drawCar(ctx, bonus, fighter);
-  else drawBike(ctx, bonus);
+  else drawBike(ctx, bonus, fighter);
   drawEffects(ctx, bonus);
   ctx.restore();
   hud(ctx, bonus);
   if (bonus.phase === 'intro' || bonus.phase === 'result') {
     const intro = bonus.phase === 'intro';
-    rect(ctx, 36, 66, 248, intro ? 76 : 103, '#100d22');
-    rect(ctx, 36, 66, 248, 2, bonus.kind === 'car' ? gold : mint);
-    rect(ctx, 36, intro ? 140 : 167, 248, 2, '#64466e');
+    panel(ctx, 'panel', 36, 66, 248, intro ? 76 : 104);
     center(ctx, intro ? 'BONUS STAGE' : 'RESULTS', 76, gold);
     center(ctx, intro ? title[bonus.kind] : bonus.outcome, 89, cream, 2);
     if (intro) {

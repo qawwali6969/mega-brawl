@@ -162,7 +162,7 @@ function calloutArt(word) {
   const scale = big ? 3 : 2;
   const textWidth = pixelWidth(word, scale);
   const burst = 'burst_' + burstStyles[word];
-  const fit = [0, 1, 2, 3].find(i => frame(burst, i)[2] >= textWidth + 22) ?? 3;
+  const fit = [0, 1, 2, 3, 4].find(i => frame(burst, i)[2] >= textWidth + 22) ?? 4;
   const art = document.createElement('canvas');
   [, , art.width, art.height] = frame(burst, fit);
   const ctx = art.getContext('2d');

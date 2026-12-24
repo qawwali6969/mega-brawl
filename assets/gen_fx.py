@@ -148,7 +148,7 @@ def build():
     bursts = {'hot': ['#b02030', '#e8462c', '#ff9424', '#ffd840', '#fff8c0'], 'cool': ['#3b2b8c', '#3c6ad0', '#38c0e8', '#a0f4ff', '#ffffff'],
               'royal': ['#5c1870', '#a82c98', '#f05aa8', '#ffc078', '#fff6c0']}
     for name, stops in bursts.items():
-        out['burst_' + name] = [(starburst(w, h, 13, stops, i), w // 2, h // 2) for i, (w, h) in enumerate(((56, 40), (76, 44), (100, 48), (148, 54)))]
+        out['burst_' + name] = [(starburst(w, h, 13, stops, i), w // 2, h // 2) for i, (w, h) in enumerate(((56, 40), (76, 44), (100, 48), (148, 54), (208, 64)))]
     out['rays'] = []
     for i in range(4):
         u, v, r, a = grid(320, 224)

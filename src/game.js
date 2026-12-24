@@ -1166,10 +1166,8 @@ function drawParticle(obj, x, y) {
     spr(ctx, 'twinkle', x, Math.round(y - obj.z), { index: obj.size > 1 ? 0 : 3, tint: obj.color });
     ctx.globalAlpha = 1;
   } else if (obj.sprite === 'shock') {
-    const [rx, ry] = shockSize(age);
-    ring(obj.harmless ? 'gold' : age % 4 < 2 ? 'gold' : 'red', x, y, rx, ry);
-    if (obj.harmless) ring('pink', x, y, rx + 10, ry + 4);
-    else {
+    if (!obj.harmless) {
+      const [rx] = shockSize(age);
       const frames = vfxFrames('eruption', bossPalettes[world.stageIndex]);
       const art = frames[Math.min(frames.length - 1, Math.floor(age / 5))];
       for (const way of [-1, 1]) ctx.drawImage(art, x + way * rx - art.width / 2, y - art.height + 4);
@@ -1199,6 +1197,35 @@ function revivePrompt(hero, x, y) {
   meter(ctx, x - 24, y + 11, 48, hero.reviveProgress / REVIVE_HOLD, mint, 5);
   meter(ctx, x - 24, y + 18, 48, hero.reviveTimer / REVIVE_TICKS, color, 2);
 }
+function actorShadow(obj, x, y) {
+  if (obj.pitFall || (obj.spawnType === 'manhole' && obj.spawnTick * 3 < obj.spawnDuration * 2)) return;
+  const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
+  shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
+}
+function dropBounce(obj) {
+  return Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3);
+}
+// Rings lie on the floor: over the shadows, under everyone standing there.
+function groundRings() {
+  for (const particle of world.particles) {
+    if (particle.sprite !== 'shock' && particle.sprite !== 'teamSuper') continue;
+    const x = Math.round(particle.x - world.camera), y = Math.round(particle.y);
+    const age = particle.life - particle.ttl;
+    if (particle.sprite === 'shock') {
+      const [rx, ry] = shockSize(age);
+      ring(particle.harmless ? 'gold' : age % 4 < 2 ? 'gold' : 'red', x, y, rx, ry);
+      if (particle.harmless) ring('pink', x, y, rx + 10, ry + 4);
+    } else {
+      ctx.globalAlpha = Math.min(1, particle.ttl / 10);
+      ring('cyan', x, y, 22 + age * 8, 9 + age * 2);
+      ring('pink', x, y, 12 + age * 5, 5 + age);
+      ctx.globalAlpha = 1;
+    }
+  }
+  for (const enemy of world.enemies) {
+    if (enemy.mode === 'wind' && enemy.pattern === 'spin') ring('cyan', Math.round(enemy.x - world.camera), Math.round(enemy.y) + 2, 26, 10);
+  }
+}
 function actorGround(obj, x, y) {
   if (obj.pitFall) {
     ctx.save();
@@ -1207,10 +1234,6 @@ function actorGround(obj, x, y) {
     }
     ctx.restore();
     return;
-  }
-  const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
-  if (obj.spawnType !== 'manhole' || obj.spawnTick * 3 >= obj.spawnDuration * 2) {
-    shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
   }
   const dodge = obj.pose === 'dodge';
   if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush') || obj.mode === 'dash') {
@@ -1253,7 +1276,6 @@ function directionalTells() {
     const x = Math.round(enemy.x - world.camera), y = Math.round(enemy.y);
     if (enemy.mode === 'wind' && ['rush', 'dash', 'throw', 'lunge', 'spin', 'slam', 'blink'].includes(enemy.pattern)) {
       const color = world.tick % 8 < 4 ? cream : '#fc7b75';
-      if (enemy.pattern === 'spin') ring('cyan', x, y + 2, 26, 10);
       for (let i = 0; i < 3; i++) {
         const p = x + enemy.facing * (12 + i * (enemy.pattern === 'throw' ? 19 : 10));
         const lane = y + (enemy.pattern === 'throw' ? -11 : 7);
@@ -1330,8 +1352,16 @@ function scene() {
     ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'drop']),
     ...(world.hazards ?? []).filter(hazard => hazard.type === 'train' || hazard.type === 'explosiveBarrel').map(obj => [obj, 'hazard']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
-    ...world.particles.filter(obj => !isHazardEffect(obj.sprite) && obj.sprite !== 'shock').map(obj => [obj, 'fx']),
+    ...world.particles.filter(obj => !isHazardEffect(obj.sprite)).map(obj => [obj, 'fx']),
   ].sort(([a], [b]) => a.y - b.y);
+  for (const [obj, kind] of drawables) {
+    const x = Math.round(obj.x - world.camera), y = Math.round(obj.y);
+    if (x < -36 || x > VIEW_W + 36) continue;
+    if (kind === 'actor') actorShadow(obj, x, y);
+    else if (kind === 'prop') shadow(ctx, x, y, 0, 10, .12);
+    else if (kind === 'drop') shadow(ctx, x, y, dropBounce(obj), 8, .29);
+  }
+  groundRings();
   for (const [obj, kind] of drawables) {
     if (kind === 'hazard') {
       drawHazardObject(ctx, obj, world);
@@ -1355,15 +1385,11 @@ function scene() {
     }
     else {
       const art = items[obj.sprite];
-      const bounce = kind === 'drop' ? Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3) : 0;
-      shadow(ctx, x, y, bounce, kind === 'drop' ? 8 : 10, kind === 'drop' ? .29 : .12);
+      const bounce = kind === 'drop' ? dropBounce(obj) : 0;
       ctx.drawImage(art, x - Math.floor(art.width / 2), y - art.height - bounce);
     }
   }
   directionalTells();
-  for (const particle of world.particles) {
-    if (particle.sprite === 'shock') drawParticle(particle, Math.round(particle.x - world.camera), Math.round(particle.y));
-  }
   for (const particle of world.particles) {
     const x = Math.round(particle.x - world.camera);
     if (isHazardEffect(particle.sprite) && x >= -52 && x <= VIEW_W + 52) {
@@ -1373,12 +1399,8 @@ function scene() {
   for (const particle of world.particles) {
     if (particle.sprite !== 'teamSuper') continue;
     const x = Math.round(particle.x - world.camera), y = Math.round(particle.y);
-    const age = particle.life - particle.ttl;
     ctx.globalAlpha = Math.min(1, particle.ttl / 10);
     drawTeamSuper(ctx, particle, x, y, VIEW_W, VIEW_H);
-    ctx.globalAlpha = Math.min(1, particle.ttl / 10);
-    ring('cyan', x, y, 22 + age * 8, 9 + age * 2);
-    ring('pink', x, y, 12 + age * 5, 5 + age);
     ctx.globalAlpha = 1;
   }
   if (world.heroes) {
@@ -1609,7 +1631,7 @@ function stageSelect() {
 }
 
 function initialArrow(x, y, direction) {
-  spr(ctx, 'arrow', x, y + direction * 3, { index: direction < 0 ? 1 : 2 });
+  spr(ctx, 'arrow', x, y + direction * 3, { index: direction > 0 ? 1 : 2 });
 }
 
 function initialsScreen() {
@@ -1810,6 +1832,10 @@ Promise.all([spritesReady, stagesReady, bonusArtReady, fontReady]).then(() => {
   requestAnimationFrame(frame);
 }, error => {
   console.error(error);
-  veil(ctx, 0, 0, VIEW_W, VIEW_H);
-  overlay('ART LOAD FAILED', 'SERVE THE FULL GAME OVER HTTP', 'CHECK ASSETS / SPRITES');
+  // The canvas font and panels are sprites themselves, so this message cannot depend on them.
+  const notice = document.createElement('p');
+  notice.className = 'load-error';
+  notice.setAttribute('role', 'alert');
+  notice.textContent = 'ART LOAD FAILED. Serve the full game over HTTP, check the assets folder, then reload.';
+  screen.append(notice);
 });

@@ -107,8 +107,8 @@ export function meter(ctx, x, y, width, amount, color, height = 6) {
 
 // A full-strength or see-through black wash.
 export function veil(ctx, x, y, width, height, name = 'black') {
-  const [sx, sy, w, h] = frame(name);
-  ctx.drawImage(image, sx, sy, w, h, x, y, width, height);
+  const [sx, sy, w, h, , , second] = frame(name);
+  ctx.drawImage(second ? scenery : image, sx, sy, w, h, x, y, width, height);
 }
 
 const pieces = new Map();

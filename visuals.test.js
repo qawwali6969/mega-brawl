@@ -400,3 +400,9 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     else globalThis.Image = saved.Image;
   }
 });
+
+test('the widest callout burst holds TEAM SUPER lettering', async () => {
+  const { frame } = await import('./src/art.js');
+  const { pixelWidth } = await import('./src/pixels.js');
+  assert.ok(frame('burst_royal', 4)[2] >= pixelWidth('TEAM SUPER!', 3) + 22);
+});

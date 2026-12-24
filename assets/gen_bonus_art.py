@@ -2,7 +2,7 @@
 import numpy as np
 from PIL import Image, ImageDraw
 
-from px import Mat, ball, box, cyl, image, ink, noise, prism, render, rgb, tube
+from px import Mat, box, cyl, image, noise, prism, render, rgb, tube
 
 def debris(kind):
     paint, chrome = Mat('#8e1420', 'paint'), Mat('#b8c4d4', 'metal')
@@ -17,22 +17,7 @@ def debris(kind):
     return render(parts[kind], 28, 28, (14, 14), yaw=-.4, pitch=.35, colors=16)
 
 
-def obstacle(kind):
-    stripes = lambda p, b: np.where((((p[:, 0] * .8 + p[:, 1]) % 14) < 7)[:, None], b, np.array([28, 24, 34]))
-    concrete = lambda p, b: b * (.82 + .3 * ((np.sin(p[:, 0] * 2.1) * np.sin(p[:, 1] * 1.7 + p[:, 2])) > .3))[:, None]
-    steel = Mat('#8d98ac', 'metal')
-    if kind == 'low':
-        parts = [(lambda p: prism(p, [(-20, 0), (-20, 5), (-10, 9), (-8, 18), (8, 18), (10, 9), (20, 5), (20, 0)], 12, 1.5), Mat('#8c8894', tex=concrete)),
-                 (lambda p: box(p, (0, 14, 12.4), (9, 3, 1), .3), Mat('#ffc12e', 'paint', stripes)),
-                 (lambda p: ball(p, (0, 21, 6), 3), Mat('#ff5a3c', 'emit'))]
-        return render(parts, 48, 30, (24, 27), yaw=-.5, pitch=.22)
-    if kind == 'tall':
-        parts = [(lambda p: tube(p, (-15, 0, 0), (-15, 48, 0), 3), steel), (lambda p: tube(p, (15, 0, 0), (15, 48, 0), 3), steel),
-                 (lambda p: box(p, (0, 36, 0), (20, 9, 5), 1.5), Mat('#e8392c', 'paint', stripes)),
-                 (lambda p: box(p, (0, 18, 0), (19, 6, 4), 1.5), Mat('#ffc12e', 'paint', stripes)),
-                 (lambda p: ball(p, (-15, 50, 0), 4), Mat('#ff5a3c', 'emit')), (lambda p: ball(p, (15, 50, 0), 4), Mat('#ff5a3c', 'emit')),
-                 (lambda p: box(p, (0, 2, 0), (21, 2, 9), 1), Mat('#3a3f52', 'metal'))]
-        return render(parts, 52, 60, (26, 56), yaw=-.45, pitch=.18)
+def boost_ring():
     torus = lambda p, r, t: np.hypot(np.hypot(p[..., 0], p[..., 1] - 22) - r, p[..., 2]) - t
     parts = [(lambda p: torus(p, 17, 3.6), Mat('#f0a928', 'metal')), (lambda p: torus(p, 12.5, 1.1), Mat('#fff6c0', 'emit'))]
     return render(parts, 44, 46, (22, 44), yaw=-.7)

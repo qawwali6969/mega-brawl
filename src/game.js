@@ -15,7 +15,7 @@ import { advanceArena, arenaFight, BOSS_RUSH_STAGES, DIFFICULTIES, GAME_MODES } 
 import { guestSession, hostSession, loadPeer } from './net.js';
 import { fontReady, pixelText, pixelWidth } from './pixels.js';
 import { canStartStage, loadUnlockedStages, moveStagePick, stageColumns, unlockNextStage } from './progress.js';
-import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
+import { availableSpawnPoints, drawDawn, drawStage, initialStageReady, stageSpawnLayout, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBest, loadScores, loadSurvivalBest, loadSurvivalScores, moveInitialSlot, normalizeInitials, recordScore, recordSurvivalScore } from './scores.js';
 import { items, shadow } from './sprites.js';
 import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawTeamSuper, palettes, vfxFrames } from './vfx.js';
@@ -27,6 +27,8 @@ const screen = document.querySelector('#screen');
 const rotateOverlay = document.querySelector('#rotate-overlay');
 const pauseButton = document.querySelector('[data-key="pause"]');
 const leaveButton = document.querySelector('[data-key="leave"]');
+const crtButton = document.querySelector('[data-key="crt"]');
+const crtStatus = document.querySelector('#crt-status');
 const waveGap = 42;
 const arenaBreakTicks = 180;
 const stageIntroTicks = 105;
@@ -50,7 +52,6 @@ let stagePick = 0;
 let tappedStage = null;
 let unlockedStages = 1;
 let initialsEntry;
-let crt = true;
 const sessionScores = new Map();
 const storage = {
   getItem(key) {
@@ -61,6 +62,14 @@ const storage = {
     try { window.localStorage.setItem(key, value); } catch {}
   },
 };
+const crtKey = 'mega-brawl.crt';
+let crt = storage.getItem(crtKey) !== 'off';
+function applyCrt() {
+  screen.classList.toggle('clean', !crt);
+  crtStatus.textContent = crt ? 'ON' : 'OFF';
+  crtButton.setAttribute('aria-pressed', String(crt));
+}
+applyCrt();
 let scores = loadScores(storage);
 let survivalScores = loadSurvivalScores(storage);
 let clock = 0;
@@ -259,9 +268,8 @@ function command(action, from) {
     if (!muted) sound('select');
   } else if (action === 'crt') {
     crt = !crt;
-    screen.classList.toggle('clean', !crt);
-    document.querySelector('#crt-status').textContent = crt ? 'ON' : 'OFF';
-    document.querySelector('[data-key="crt"]').setAttribute('aria-pressed', String(crt));
+    storage.setItem(crtKey, crt ? 'on' : 'off');
+    applyCrt();
   } else if (action === 'leave') {
     leave();
   } else if (mode === 'options' && action === 'pause') {
@@ -1810,12 +1818,17 @@ function frame(now) {
     sent = { mode, clock };
   }
   render();
+  if (crt) {
+    ctx.filter = 'url(#crt-bloom)';
+    ctx.drawImage(canvas, 0, 0);
+    ctx.filter = 'none';
+  }
   requestAnimationFrame(frame);
 }
 const params = new URLSearchParams(location.search);
 const invite = params.get('room');
 const practice = params.get('bonus');
-Promise.all([spritesReady, stagesReady, bonusArtReady, fontReady]).then(() => {
+Promise.all([spritesReady, initialStageReady, bonusArtReady, fontReady]).then(() => {
   if (invite !== null) {
     mode = 'lobby';
     joinRoom(invite);

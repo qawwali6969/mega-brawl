@@ -15,13 +15,18 @@ html, body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 }
 canvas { width: 100%; height: 100%; display: block; object-fit: fill; image-rendering: pixelated; outline: none; }
 button:focus-visible, canvas:focus-visible { outline: 1px solid #f6c475; outline-offset: -2px; }
-.scanlines {
+.crt-defs { position: absolute; }
+.arcade:not(.clean) #game { image-rendering: auto; }
+.crt-mask {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: repeating-linear-gradient(to bottom, transparent 0 .335dvh, #07061921 .335dvh .446dvh);
+  background:
+    radial-gradient(ellipse at center, transparent 55%, #07061933 100%),
+    linear-gradient(to bottom, transparent 55%, #07061929 82%, #07061914) 0 0 / 100% calc(100% / 224),
+    repeating-linear-gradient(to right, #ff303009 0 1px, #22ff6507 1px 2px, #494dff09 2px 3px);
 }
-.arcade.clean .scanlines { display: none; }
+.arcade.clean .crt-mask { display: none; }
 .toggles {
   position: absolute;
   top: max(4px, env(safe-area-inset-top));

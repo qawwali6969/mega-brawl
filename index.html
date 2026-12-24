@@ -12,7 +12,18 @@
 <body>
   <main class="arcade" id="screen" data-mode="boot">
     <canvas id="game" width="320" height="224" tabindex="0" aria-label="Mega Brawl arcade game. Tap, press Enter, or press Start on a gamepad to start."></canvas>
-    <div class="scanlines" aria-hidden="true"></div>
+    <svg class="crt-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <filter id="crt-bloom" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+        <feGaussianBlur in="SourceGraphic" stdDeviation=".6"/>
+        <feComponentTransfer>
+          <feFuncR type="linear" slope=".22" intercept="-.085"/>
+          <feFuncG type="linear" slope=".22" intercept="-.085"/>
+          <feFuncB type="linear" slope=".22" intercept="-.085"/>
+        </feComponentTransfer>
+        <feBlend in2="SourceGraphic" mode="screen"/>
+      </filter>
+    </svg>
+    <div class="crt-mask" aria-hidden="true"></div>
     <div class="toggles" role="group" aria-label="Game settings">
       <button type="button" data-key="pause" hidden>Ⅱ PAUSE</button>
       <button type="button" data-key="leave" hidden>✕ LEAVE</button>

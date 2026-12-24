@@ -47,8 +47,7 @@ export function tile(ctx, name, x, y, width, offset = 0) {
   }
 }
 
-// A nine-slice panel: fixed corners, repeated edges and centre.
-export function panel(ctx, name, x, y, width, height) {
+function drawPanel(ctx, name, x, y, width, height) {
   const [sx, sy, w, h] = frame(name);
   const c = Math.floor((Math.min(w, h) - 1) / 2);
   const spans = (from, total, size) => {
@@ -58,9 +57,33 @@ export function panel(ctx, name, x, y, width, height) {
     out[1][0] = from + size - c;
     return out;
   };
+  const rows = spans(sy, height, h);
   for (const [u, dx, dw] of spans(sx, width, w)) {
-    for (const [v, dy, dh] of spans(sy, height, h)) ctx.drawImage(image, u, v, dw, dh, x + dx, y + dy, dw, dh);
+    for (const [v, dy, dh] of rows) ctx.drawImage(image, u, v, dw, dh, x + dx, y + dy, dw, dh);
   }
+}
+
+const panels = new Map();
+// Cache the nine-slice tiles together; position doesn't affect the artwork.
+export function panel(ctx, name, x, y, width, height) {
+  if (width <= 0 || height <= 0) return;
+  if (!browser || !image.complete || !image.naturalWidth || ctx.globalAlpha !== 1
+      || !Number.isInteger(width) || !Number.isInteger(height)) {
+    return drawPanel(ctx, name, x, y, width, height);
+  }
+  const key = `${name}:${width}x${height}`;
+  let art = panels.get(key);
+  if (!art) {
+    art = document.createElement('canvas');
+    art.width = width;
+    art.height = height;
+    const paint = art.getContext('2d');
+    paint.imageSmoothingEnabled = false;
+    drawPanel(paint, name, 0, 0, width, height);
+    if (panels.size >= 128) panels.delete(panels.keys().next().value);
+  } else panels.delete(key);
+  panels.set(key, art);
+  ctx.drawImage(art, x, y);
 }
 
 const tints = new Map();

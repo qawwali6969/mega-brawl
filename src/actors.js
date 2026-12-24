@@ -1,11 +1,15 @@
 const spriteRoot = new URL('../assets/sprites/', import.meta.url);
 const sheets = new Map();
 
+const heroPoses = file => ({
+  file, idle: 'idle', run1: 'walk', jab: 'jab', cross: 'cross', finish: 'finish', air: 'walk', dive: 'dive',
+  grab: 'grab', throw: 'throw', special: 'special', land: 'idle', wind: 'idle',
+});
+
 const poses = {
-  hero: {
-    file: 'axel', idle: 'idle', run1: 'walk', jab: 'jab', cross: 'jab', heavy: 'uppercut',
-    air: 'walk', dive: 'jump_kick', land: 'idle', wind: 'idle',
-  },
+  rivet: heroPoses('rivet'),
+  nika: heroPoses('nika'),
+  goran: heroPoses('goran'),
   brawler: {
     file: 'brawler', idle: 'idle', run1: 'walk', wind: 'idle', jab: 'attack', cross: 'attack',
   },
@@ -44,10 +48,10 @@ export const spritesReady = (async () => {
   }));
 })();
 
-export function drawPortrait(ctx, x, y) {
-  const { image, frames } = sheets.get('axel');
-  const [sx, sy] = frames.idle;
-  ctx.drawImage(image, sx + 12, sy, 20, 20, x, y, 20, 20);
+export function drawPortrait(ctx, name, x, y) {
+  const { image, frames } = sheets.get('portraits');
+  const [sx, sy, w, h] = frames[name];
+  ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
 export function drawActor(ctx, entity, x, y, tick) {

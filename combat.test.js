@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { SHOCK_TICKS, canCollectFood, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } = await import('./src/entities.js');
+const { SHOCK_TICKS, canCollectFood, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } = await import('./src/entities.js');
 
 const nobody = () => false;
 function arena(enemies = []) {
@@ -184,4 +185,141 @@ test('shockwave only damages Axel when the visible ring reaches his lane and dis
   }
   assert.equal(world.hero.hp, 79);
   assert.ok(wave.connected);
+});
+
+const roster = Object.keys(heroes);
+function duel(kind, enemies) {
+  const world = arena(enemies);
+  world.hero = makeHero(100, 184, kind);
+  world.defeat = enemy => (world.kills ??= []).push(enemy);
+  return world;
+}
+const right = key => key === 'right';
+
+test('three heroes have distinct combos, jump attacks, throws and specials', () => {
+  assert.deepEqual(roster, ['rivet', 'nika', 'goran']);
+  for (const part of ['combo', 'air', 'throw', 'special']) {
+    assert.equal(new Set(roster.map(kind => JSON.stringify(heroes[kind][part]))).size, 3, part);
+  }
+});
+
+test('every hero lands a three-hit combo and jump attack with their own damage', () => {
+  for (const kind of roster) {
+    const { combo, air } = heroes[kind];
+    const foe = makeEnemy('heavy', 122, 184, 0, -1);
+    const world = duel(kind, [foe]);
+    for (let tick = 0; tick < 90; tick++) {
+      world.tick++;
+      updateHero(world, nobody, key => key === 'attack' && tick < 3);
+    }
+    assert.equal(foe.hp, 66 - combo.reduce((sum, hit) => sum + hit.damage, 0), kind);
+    assert.ok(foe.down, kind);
+
+    const target = makeEnemy('heavy', 134, 184, 0, -1);
+    const leap = duel(kind, [target]);
+    heroFrames(leap, 45, new Map([[0, 'jump'], [13, 'attack']]));
+    assert.equal(target.hp, 66 - air.damage, kind);
+    assert.equal(leap.hero.z, 0);
+  }
+});
+
+test('walking into a foe grabs it and attack throws it to the hero-specific side', () => {
+  for (const kind of roster) {
+    const move = heroes[kind].throw;
+    const foe = makeEnemy('blocker', 118, 184, 0, -1);
+    foe.mode = 'approach';
+    const world = duel(kind, [foe]);
+    heroFrames(world, 1, new Map(), right);
+    assert.equal(world.hero.pose, 'grab', kind);
+    assert.ok(foe.held);
+    updateEnemy(world, foe, 0);
+    assert.equal(foe.pose, 'hurt');
+    heroFrames(world, move.frame + 1, new Map([[0, 'attack']]));
+    assert.equal(foe.hp, 42 - move.damage, kind);
+    assert.ok(!foe.held && foe.down);
+    assert.equal(Math.sign(foe.vx), move.side, kind);
+    heroFrames(world, move.duration);
+    assert.equal(world.hero.attack, null);
+    assert.equal(world.hero.grab, null);
+  }
+});
+
+test('a lethal throw counts as a defeat', () => {
+  const foe = makeEnemy('brawler', 116, 184, 0, -1);
+  foe.mode = 'approach';
+  const world = duel('goran', [foe]);
+  heroFrames(world, 1, new Map(), right);
+  heroFrames(world, heroes.goran.throw.duration, new Map([[0, 'attack']]));
+  assert.equal(foe.hp, 0);
+  assert.deepEqual(world.kills, [foe]);
+});
+
+test('grab lets go when it times out, the hero jumps or is hit; bosses cannot be grabbed', () => {
+  const grabbed = () => {
+    const foe = makeEnemy('brawler', 116, 184, 0, -1);
+    foe.mode = 'approach';
+    const world = duel('rivet', [foe]);
+    heroFrames(world, 1, new Map(), right);
+    assert.ok(foe.held);
+    return { world, foe };
+  };
+  for (const [frames, taps, setup] of [
+    [70, new Map(), () => {}],
+    [1, new Map([[0, 'jump']]), () => {}],
+    [1, new Map(), hero => { hero.stun = 16; }],
+  ]) {
+    const { world, foe } = grabbed();
+    setup(world.hero);
+    heroFrames(world, frames, taps);
+    assert.ok(!foe.held);
+    assert.equal(world.hero.grab, null);
+  }
+  const boss = makeEnemy('boss', 116, 184, 0, -1);
+  boss.mode = 'approach';
+  const world = duel('rivet', [boss]);
+  heroFrames(world, 1, new Map(), right);
+  assert.equal(world.hero.grab, null);
+});
+
+test('specials cost HP, hit both sides and cannot be interrupted', () => {
+  for (const kind of roster) {
+    const { special } = heroes[kind];
+    const front = makeEnemy('heavy', 122, 184, 0, -1);
+    const back = makeEnemy('heavy', 80, 184, 0, 1);
+    const world = duel(kind, [front, back]);
+    const attacker = makeEnemy('brawler', 112, 184, 0, -1);
+    Object.assign(attacker, { mode: 'strike', timer: 20 });
+    heroFrames(world, 1, new Map([[0, 'special']]));
+    updateEnemy(world, attacker, 0);
+    assert.equal(world.hero.hp, 100 - special.cost, kind);
+    heroFrames(world, special.duration);
+    assert.ok(front.hp < 66 && back.hp < 66, kind);
+    assert.ok(front.down && back.down, kind);
+    assert.equal(world.hero.attack, null);
+  }
+});
+
+test('windmill strikes three times', () => {
+  const foe = makeEnemy('heavy', 120, 184, 0, -1);
+  const world = duel('nika', [foe]);
+  heroFrames(world, 31, new Map([[0, 'special']]));
+  assert.equal(foe.hp, 66 - 3 * heroes.nika.special.damage);
+});
+
+test('a special is refused when it would use the last HP', () => {
+  const world = duel('rivet', []);
+  world.hero.hp = heroes.rivet.special.cost;
+  heroFrames(world, 2, new Map([[0, 'special']]));
+  assert.equal(world.hero.hp, heroes.rivet.special.cost);
+  assert.ok(!world.hero.attack);
+});
+
+test('each hero sheet has every move frame and a portrait', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  for (const kind of roster) {
+    for (const pose of ['idle', 'walk', 'jab', 'cross', 'finish', 'dive', 'grab', 'throw', 'special', 'hurt', 'down']) {
+      assert.ok(manifest[kind][pose], kind + ' ' + pose);
+    }
+    assert.ok(manifest.portraits[kind] && manifest.portraits[kind + '_hud']);
+  }
 });

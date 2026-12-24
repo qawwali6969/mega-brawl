@@ -1,6 +1,6 @@
 import { muted, sound, startMusic, toggleMute, unlockAudio } from './audio.js';
 import { drawActor, drawPortrait, spritesReady } from './actors.js';
-import { SHOCK_TICKS, canCollectFood, clamp, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } from './entities.js';
+import { SHOCK_TICKS, canCollectFood, clamp, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } from './entities.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
 import { drawStage } from './scenery.js';
@@ -13,7 +13,7 @@ const screen = document.querySelector('#screen');
 const mappings = {
   ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
   KeyJ: 'attack', KeyZ: 'attack', Space: 'jump', KeyK: 'jump', KeyX: 'jump',
-  Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
+  KeyL: 'special', KeyV: 'special', Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
 };
 const pressed = new Map();
 const taps = new Map();
@@ -22,6 +22,8 @@ const tap = action => taps.get(action) ?? 0;
 const queueTap = action => taps.set(action, tap(action) + 1);
 const waveGap = 42;
 let mode = 'title';
+const roster = Object.keys(heroes);
+let pick = 0;
 let crt = true;
 let best = 0;
 try { best = Number(localStorage.getItem('mega-brawl-best')) || 0; } catch {}
@@ -37,7 +39,7 @@ function score(amount) {
 
 function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
   const stage = stages[stageIndex];
-  const hero = makeHero(47, 184);
+  const hero = makeHero(47, 184, roster[pick]);
   hero.hp = heroHP;
   world = {
     hero, stage, stageIndex, lives, score: points, sound, tick: 0, camera: 0, nextZone: 0,
@@ -79,7 +81,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
         return;
       }
       const { x, y } = world.hero;
-      world.hero = makeHero(x, y);
+      world.hero = makeHero(x, y, roster[pick]);
       world.hero.invuln = 150;
       world.resetCombo();
     },
@@ -107,12 +109,30 @@ function command(action) {
     else if (mode === 'pause') mode = 'play';
     taps.clear();
   } else if (action === 'start' && ['title', 'over', 'victory'].includes(mode)) {
-    load(0);
     taps.clear();
-    mode = 'play';
-    startMusic();
+    mode = 'select';
+    sound('select');
+  } else if (action === 'start' && mode === 'select') {
+    play();
+  }
+}
+
+function play() {
+  load(0);
+  taps.clear();
+  mode = 'play';
+  startMusic();
+  sound('select');
+}
+
+function choose() {
+  const move = (tap('right') > 0) - (tap('left') > 0);
+  if (move) {
+    pick = (pick + move + roster.length) % roster.length;
     sound('select');
   }
+  if (tap('attack') || tap('jump')) play();
+  taps.clear();
 }
 
 const commands = new Set(['start', 'pause', 'mute', 'crt']);
@@ -200,6 +220,7 @@ function encounters() {
 
 function step() {
   clock++;
+  if (mode === 'select') return choose();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) mode = 'victory';
@@ -273,9 +294,9 @@ function hud() {
   rect(6,5,22,23,'#4676ad');
   rect(7,6,20,21,'#24466f');
   rect(7,6,20,1,'#96d8eb');
-  drawPortrait(ctx,7,6);
+  drawPortrait(ctx, world.hero.sprite + '_hud', 7, 6);
   text('1P', 33, 5, { color: gold });
-  text('AXEL', 50, 5);
+  text(heroes[world.hero.sprite].name, 50, 5);
   bar(32, 17, 89, world.hero.hp / world.hero.maxHP, ['#fff688','#ccea53','#639e4d']);
   text('×' + world.lives, 125, 18, { color: gold });
   text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
@@ -452,7 +473,7 @@ function title() {
     rect(x-12,97,24,1,'#63406f');
   }
   for (const [sprite, x, y, facing, pose] of [
-    ['brawler', 80, 171, 1, 'wind'], ['blocker', 241, 171, -1, 'breath'], ['hero', 155, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
+    ['brawler', 80, 171, 1, 'wind'], ['blocker', 241, 171, -1, 'breath'], ['rivet', 155, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
   ]) {
     shadow(ctx, x, y, 0, 13);
     drawActor(ctx, { sprite, z: 0, facing, pose }, x, y, clock);
@@ -461,6 +482,32 @@ function title() {
   rect(74,192,172,1,'#c17660');
   rect(74,212,172,1,'#503452');
   centered('PRESS START', 196, 14, clock % 72 < 52 ? gold : '#ae805a');
+}
+function select() {
+  drawStage(ctx, 0, 60, clock);
+  rect(0, 0, VIEW_W, VIEW_H, '#130f2bd0');
+  centered('SELECT YOUR FIGHTER', 4, 14, gold);
+  roster.forEach((name, i) => {
+    const x = 8 + i * 104, chosen = i === pick;
+    rect(x, 21, 96, 157, chosen ? (clock % 24 < 12 ? gold : cream) : '#575273');
+    rect(x + 2, 23, 92, 153, ink);
+    rect(x + 3, 24, 90, 65, chosen ? '#4676ad' : '#2b2945');
+    rect(x + 3, 24, 90, 1, chosen ? '#96d8eb' : '#575273');
+    drawPortrait(ctx, name, x + 16, 25);
+    text(heroes[name].name, x + 48, 91, { align: 'center', color: chosen ? gold : gray });
+    shadow(ctx, x + 48, 173, 0, 14);
+    const poses = chosen ? ['idle', 'jab', 'cross', 'finish', 'idle', 'special'] : ['idle'];
+    const pose = poses[Math.floor(clock / 24) % poses.length];
+    drawActor(ctx, { sprite: name, z: 0, facing: 1, pose }, x + 48, 173, clock);
+  });
+  const { moves, special } = heroes[roster[pick]];
+  rect(8, 180, 304, 33, ink);
+  rect(8, 180, 304, 1, '#b46781');
+  ['COMBO', 'JUMP', 'THROW', 'SPECIAL'].forEach((label, i) => {
+    text(label, 14, 182 + i * 8, { color: gold });
+    text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 62, 182 + i * 8);
+  });
+  centered('← → CHOOSE · J / ENTER FIGHT', 216, 8, gray);
 }
 function overlay(heading, message, detail) {
   rect(0, 0, 320, 224, '#120e25a6');
@@ -473,6 +520,7 @@ function overlay(heading, message, detail) {
 }
 function render() {
   if (mode === 'title') return title();
+  if (mode === 'select') return select();
   scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'P / ESC / START TO RESUME');
   else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 CLEAR BONUS');

@@ -6,11 +6,10 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 
 ROOT = Path(__file__).resolve().parent
+HEROES = {"rivet": 58, "nika": 56, "goran": 66}
+HERO_POSES = ("idle", "walk", "jab", "cross", "finish", "dive", "grab", "throw", "special", "hurt")
+
 SHEETS = {
-    "axel": (56, (
-        (0, 486, (("idle", 0, 480), ("walk", 480, 1020), ("jab", 1020, 1536))),
-        (486, 1024, (("uppercut", 0, 480), ("jump_kick", 480, 1040), ("hurt", 1040, 1536))),
-    )),
     "brawler": (56, (("idle walk attack hurt", (0, 360, 710, 1190, 1536)),)),
     "dasher": (56, (("idle windup dash hurt", (0, 315, 735, 1235, 1536)),)),
     "blocker": (56, (("guard walk bash hurt", (0, 360, 720, 1170, 1536)),)),
@@ -30,8 +29,10 @@ SHEETS = {
 }
 
 AIR_ANCHORS = {
-    ("axel", "walk"): .54,
-    ("axel", "jump_kick"): .38,
+    ("rivet", "dive"): .5,
+    ("nika", "dive"): .45,
+    ("nika", "special"): .36,
+    ("goran", "dive"): .5,
     ("dasher", "dash"): .48,
     ("jumper", "leap"): .53,
     ("jumper", "dive"): .43,
@@ -40,6 +41,10 @@ AIR_ANCHORS = {
     ("boss_queen_vex", "dash"): .46,
     ("boss_queen_vex", "dive"): .51,
 }
+
+
+# Left, top and width of each HUD face crop, as fractions of the bust.
+FACES = {"rivet": (.27, 0, .66), "nika": (.33, .08, .6), "goran": (.3, 0, .6)}
 
 
 def key_background(source, name):
@@ -91,11 +96,65 @@ def slanted_crop(image, left, right):
     return Image.composite(image, Image.new("RGBA", image.size), mask)
 
 
+def blobs(image):
+    """Connected opaque regions as (pixel indexes, bbox)."""
+    width, height = image.size
+    solid = bytearray(image.getchannel("A").point(lambda a: 255 if a >= 200 else 0).tobytes())
+    for start in range(len(solid)):
+        if not solid[start]:
+            continue
+        solid[start] = 0
+        pixels = [start]
+        for i in pixels:
+            x, y = i % width, i // width
+            for nx in range(max(0, x-1), min(width, x+2)):
+                for ny in range(max(0, y-1), min(height, y+2)):
+                    j = ny*width + nx
+                    if solid[j]:
+                        solid[j] = 0
+                        pixels.append(j)
+        xs = [i % width for i in pixels]
+        yield pixels, (min(xs), pixels[0] // width, max(xs)+1, max(pixels) // width + 1)
+
+
+def figures(image, count):
+    """Split a sheet into its `count` largest figures, in reading order.
+
+    Loose details (hair tips, motion lines) join the nearest figure.
+    """
+    found = sorted(blobs(image), key=lambda blob: len(blob[0]), reverse=True)
+    if len(found) < count:
+        raise ValueError(f"Expected {count} figures, found {len(found)}")
+
+    def center(blob):
+        left, top, right, bottom = blob[1]
+        return (left+right) / 2, (top+bottom) / 2
+
+    main = sorted(found[:count], key=lambda blob: (center(blob)[1] > image.height/2 and count > 3, center(blob)[0]))
+    masks = [bytearray(image.width * image.height) for _ in main]
+    for mask, (pixels, _) in zip(masks, main):
+        for i in pixels:
+            mask[i] = 255
+
+    def gap(blob, other):
+        x, y = center(blob)
+        left, top, right, bottom = other[1]
+        return max(left-x, 0, x-right) ** 2 + max(top-y, 0, y-bottom) ** 2
+
+    for blob in found[count:]:
+        nearest = min(range(count), key=lambda n: gap(blob, main[n]))
+        if len(blob[0]) > 12 and gap(blob, main[nearest]) < 60 ** 2:
+            for i in blob[0]:
+                masks[nearest][i] = 255
+
+    for mask in masks:
+        part = Image.composite(image, Image.new("RGBA", image.size), Image.frombytes("L", image.size, bytes(mask)))
+        yield part.crop(part.getbbox())
+
+
 def slices(name, image, layout):
-    if name == "axel":
-        for top, bottom, poses in layout:
-            for pose, left, right in poses:
-                yield pose, image.crop((left, top, right, bottom))
+    if name in HEROES:
+        yield from zip(HERO_POSES, figures(image, len(HERO_POSES)))
     else:
         (labels, edges), = layout
         for pose, left, right in zip(labels.split(), edges, edges[1:]):
@@ -158,9 +217,42 @@ def build_sheet(name, height, layout):
     return metadata
 
 
+def build_portraits(size=64, hud=20):
+    """One row of select-screen busts over one row of HUD face crops."""
+    with Image.open(ROOT / "raw" / "portraits.png") as source:
+        image = key_background(source, "portraits")
+    strip = Image.new("RGBA", (size * len(HEROES), size + hud))
+    metadata = {}
+    for i, (name, bust) in enumerate(zip(HEROES, figures(image, len(HEROES)))):
+        side = max(bust.size)
+        card = Image.new("RGBA", (side, side))
+        card.paste(bust, ((side-bust.width) // 2, side-bust.height))
+        strip.paste(alpha_frame(card.resize((size, size), Image.Resampling.NEAREST)), (i*size, 0))
+        metadata[name] = [i*size, 0, size, size]
+
+        left, top, width = FACES[name]
+        face = bust.crop((round(left*bust.width), round(top*bust.height),
+                          round((left+width)*bust.width), round(top*bust.height + width*bust.width)))
+        strip.paste(alpha_frame(face.resize((hud, hud), Image.Resampling.BOX)), (i*hud, size))
+        metadata[name + "_hud"] = [i*hud, size, hud, hud]
+    strip.save(ROOT / "sprites" / "portraits.png", optimize=True)
+    return metadata
+
+
 def main():
     (ROOT / "sprites").mkdir(parents=True, exist_ok=True)
-    manifest = {name: build_sheet(name, height, layout) for name, (height, layout) in SHEETS.items()}
+    path = ROOT / "sprites" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    builds = {name: (height, None) for name, height in HEROES.items()} | SHEETS
+    for name, (height, layout) in builds.items():
+        if (ROOT / "raw" / f"{name}.png").exists():
+            manifest[name] = build_sheet(name, height, layout)
+        elif name in manifest:
+            print(f"Keeping existing {name}: no raw art")
+        else:
+            raise FileNotFoundError(f"No raw art for {name}")
+    if (ROOT / "raw" / "portraits.png").exists():
+        manifest["portraits"] = build_portraits()
     (ROOT / "sprites" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 

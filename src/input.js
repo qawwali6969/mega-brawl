@@ -2,6 +2,7 @@ const mappings = {
   ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
   KeyJ: 'attack', KeyZ: 'attack', Space: 'jump', KeyK: 'jump', KeyX: 'jump',
   ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyU: 'dodge',
+  Backspace: 'back',
   KeyL: 'special', KeyV: 'special', Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
 };
 const commands = new Set(['start', 'pause', 'mute', 'crt']);

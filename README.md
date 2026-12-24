@@ -5,6 +5,10 @@ Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
+After choosing a solo fighter, choose a stage with the direction controls and confirm with Hit, Jump, or Enter/Start. On a touchscreen, tap an unlocked stage twice. Clearing a stage unlocks the next one on this browser.
+
+When your score makes the top five, use up/down to change each initial and left/right to switch letters. Hit or Jump advances to the next letter (or saves on the third), Dodge or Backspace moves back one letter, and Enter/Start or the on-screen SAVE button saves your score.
+
 ## Co-op (2–3 players)
 
 Press **2–3 PLAYER CO-OP** on the title screen (or gamepad Select). Each player takes a different fighter and has their own three lives; score and combo are shared.

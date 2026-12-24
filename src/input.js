@@ -1,13 +1,14 @@
 const mappings = {
   ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
   KeyJ: 'attack', KeyZ: 'attack', Space: 'jump', KeyK: 'jump', KeyX: 'jump',
+  ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyU: 'dodge',
   KeyL: 'special', KeyV: 'special', Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
 };
 const commands = new Set(['start', 'pause', 'mute', 'crt']);
 const deadZone = .3;
 const gamepadButtons = {
   left: [14], right: [15], up: [12], down: [13], attack: [0, 2], jump: [1, 3],
-  special: [4, 5, 6, 7], start: [9], pause: [8],
+  dodge: [4, 6], special: [5, 7], start: [9], pause: [8],
 };
 
 export function bindInput(touch, command, pauseOnBlur) {
@@ -136,5 +137,5 @@ export function bindInput(touch, command, pauseOnBlur) {
   window.addEventListener('pointerup', event => release(event.pointerId));
   window.addEventListener('pointercancel', event => release(event.pointerId));
   touch.addEventListener('contextmenu', event => event.preventDefault());
-  return { held, tap, clearTaps, pollGamepad };
+  return { held, tap, clearTaps, reset, pollGamepad };
 }

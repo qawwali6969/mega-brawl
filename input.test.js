@@ -33,16 +33,19 @@ function controls() {
   thumb.style.setProperty = thumb.style.setAttribute;
   thumb.style.removeProperty = thumb.style.removeAttribute;
   const touch = new Control(), stick = new Control(), jump = new Control(), attack = new Control();
+  const dodge = new Control(), special = new Control();
   touch.ownerDocument = document;
   touch.querySelector = () => stick;
-  touch.querySelectorAll = () => [jump, attack];
+  touch.querySelectorAll = () => [jump, attack, dodge, special];
   stick.querySelector = () => thumb;
   stick.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
   jump.dataset.action = 'jump';
   attack.dataset.action = 'attack';
+  dodge.dataset.action = 'dodge';
+  special.dataset.action = 'special';
   const commands = [];
   const input = bindInput(touch, action => commands.push(action), () => commands.push('blur'));
-  return { window, document, thumb, touch, stick, jump, attack, commands, ...input };
+  return { window, document, thumb, touch, stick, jump, attack, dodge, special, commands, ...input };
 }
 
 test('joystick has a dead zone, supports diagonal drag, and recenters on an outside release', () => {
@@ -121,6 +124,25 @@ test('gamepad start and pause fire only on new presses, never during blur', () =
   assert.deepEqual(commands, ['start', 'pause', 'blur', 'start']);
 });
 
+test('gamepad left shoulders dodge independently of right shoulder specials', () => {
+  const { window, pollGamepad, tap, held, clearTaps } = controls();
+  const pad = { axes: [0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false })) };
+  window.navigator = { getGamepads: () => [pad] };
+  for (const [button, action] of [[4, 'dodge'], [6, 'dodge'], [5, 'special'], [7, 'special']]) {
+    pad.buttons[button].pressed = true;
+    pollGamepad();
+    assert.ok(held(action));
+    assert.equal(tap(action), 1);
+    assert.equal(tap(action === 'dodge' ? 'special' : 'dodge'), 0);
+    clearTaps();
+    pollGamepad();
+    assert.equal(tap(action), 0);
+    pad.buttons[button].pressed = false;
+    pollGamepad();
+    assert.ok(!held(action));
+  }
+});
+
 test('each touch releases only its own input and quick action taps stay buffered', () => {
   const { window, stick, jump, attack, held, tap, clearTaps } = controls();
   point(stick, 'pointerdown', 1, 90);
@@ -188,4 +210,27 @@ test('a pointer that cannot be captured does not activate a control', () => {
   assert.equal(held('attack'), false);
   assert.equal(tap('attack'), 0);
   assert.equal(attack.attributes.size, 0);
+});
+
+test('Shift and U queue dodge alongside the dodge and special touch buttons', () => {
+  const { window, dodge, special, held, tap, reset } = controls();
+  for (const code of ['ShiftLeft', 'ShiftRight', 'KeyU']) {
+    fire(window, 'keydown', { code });
+    assert.equal(held('dodge'), true);
+    fire(window, 'keyup', { code });
+    assert.equal(held('dodge'), false);
+  }
+  assert.equal(tap('dodge'), 3);
+  point(dodge, 'pointerdown', 1);
+  point(special, 'pointerdown', 2);
+  assert.equal(held('dodge'), true);
+  assert.equal(held('special'), true);
+  assert.equal(tap('dodge'), 4);
+  assert.equal(tap('special'), 1);
+  reset();
+  for (const action of ['dodge', 'special']) {
+    assert.equal(held(action), false);
+    assert.equal(tap(action), 0);
+  }
+  assert.equal(dodge.captured.size + special.captured.size, 0);
 });

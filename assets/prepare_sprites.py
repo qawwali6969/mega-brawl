@@ -10,7 +10,10 @@ ROOT = Path(__file__).resolve().parent
 HEROES = {"rivet": 58, "nika": 56, "goran": 66}
 ENEMIES = {
     "brawler": 56, "dasher": 56, "blocker": 56, "jumper": 56, "heavy": 64,
+    "thrower": 56, "grappler": 60, "spinner": 56,
     "boss_dock_king": 72, "boss_iron_warden": 72, "boss_queen_vex": 72,
+    "boss_slag_titan": 72, "boss_kage_viper": 72, "boss_rail_crusher": 72,
+    "boss_dr_volt": 72, "boss_lord_kronos": 72,
 }
 
 # Raw files are raw/<name>_<sheet>.png, one row of figures each. Except for `misc`,
@@ -18,18 +21,23 @@ ENEMIES = {
 MOVE = ("jab", "cross", "finish", "special")
 HERO_MISC = (("idle", 2), ("dive", 1), ("grab", 1), ("throw", 2), ("hurt", 1))
 ENEMY_MISC = (("idle", 2), ("hurt", 1))
-# These have a single raw/<name>.png holding two rows of figures.
-ANIMATED_ENEMIES = {"thrower": 56, "grappler": 60, "spinner": 56}
-ENEMY_FRAMES = (("walk", 4), ("attack", 3), ("hurt", 1))
 ENEMY_SHEETS = {
     "brawler": {"walk": 6, "attack": 4},
     "dasher": {"walk": 6, "attack": 4},
     "blocker": {"walk": 6, "attack": 4},
     "heavy": {"walk": 6, "attack": 4},
     "jumper": {"walk": 4, "air": 3},
+    "thrower": {"walk": 6, "attack": 4},
+    "grappler": {"walk": 6, "attack": 4},
+    "spinner": {"walk": 6, "attack": 4},
     "boss_dock_king": {"walk": 6, "attack": 4, "air": 3},
     "boss_iron_warden": {"walk": 6, "attack": 4, "air": 3},
     "boss_queen_vex": {"walk": 6, "attack": 4, "air": 3},
+    "boss_slag_titan": {"walk": 6, "attack": 4, "air": 3},
+    "boss_kage_viper": {"walk": 6, "attack": 4, "air": 3},
+    "boss_rail_crusher": {"walk": 6, "attack": 4, "air": 3},
+    "boss_dr_volt": {"walk": 6, "attack": 4, "air": 3},
+    "boss_lord_kronos": {"walk": 6, "attack": 4, "air": 3},
 }
 AIRBORNE = ("dive", "air")
 # Characters whose two raw idle poses are different stances: keep one and breathe from it.
@@ -101,7 +109,7 @@ def blobs(image):
         yield pixels, (min(xs), pixels[0] // width, max(xs)+1, max(pixels) // width + 1)
 
 
-def figures(image, count, rows=1):
+def figures(image, count):
     """Split a sheet into its `count` largest figures, in reading order.
 
     Loose details (hair tips, shields, flames) join the nearest figure.
@@ -114,7 +122,7 @@ def figures(image, count, rows=1):
         left, top, right, bottom = blob[1]
         return (left+right) / 2, (top+bottom) / 2
 
-    main = sorted(found[:count], key=lambda blob: (rows > 1 and center(blob)[1] > image.height/2, center(blob)[0]))
+    main = sorted(found[:count], key=lambda blob: center(blob)[0])
     masks = [bytearray(image.width * image.height) for _ in main]
     for mask, (pixels, _) in zip(masks, main):
         for i in pixels:
@@ -223,17 +231,6 @@ def animations(name, height):
     return anims
 
 
-def single_sheet(name, height):
-    with Image.open(ROOT / "raw" / f"{name}.png") as source:
-        image = key_background(source, name)
-    parts = [art for art, _ in figures(image, sum(count for _, count in ENEMY_FRAMES), rows=2)]
-    scale = height / parts[0].height
-    parts = iter(parts)
-    anims = {anim: [(shrink(next(parts), scale), 0) for _ in range(count)] for anim, count in ENEMY_FRAMES}
-    anims["idle"] = [anims["walk"][0]] * 2
-    return anims
-
-
 def palette(arts):
     """One shared palette per character, so colors do not shimmer between frames."""
     raw = b"".join(art.tobytes() for art in arts)
@@ -249,7 +246,7 @@ def quantize(art, colors):
 
 
 def build_sheet(name, height):
-    anims = (single_sheet if name in ANIMATED_ENEMIES else animations)(name, height)
+    anims = animations(name, height)
     colors = palette([art for frames in anims.values() for art, _ in frames])
     anims = {anim: [(quantize(art, colors), lift) for art, lift in frames] for anim, frames in anims.items()}
     # The supplied sheets have hit reactions but no lying frames. Bake that pose from the reaction.
@@ -309,9 +306,8 @@ def main():
     (ROOT / "sprites").mkdir(parents=True, exist_ok=True)
     path = ROOT / "sprites" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    for name, height in (HEROES | ENEMIES | ANIMATED_ENEMIES).items():
-        pattern = f"{name}.png" if name in ANIMATED_ENEMIES else f"{name}_*.png"
-        if any((ROOT / "raw").glob(pattern)):
+    for name, height in (HEROES | ENEMIES).items():
+        if any((ROOT / "raw").glob(f"{name}_*.png")):
             manifest[name] = build_sheet(name, height)
         elif name in manifest:
             print(f"Keeping existing {name}: no raw art")

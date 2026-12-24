@@ -103,6 +103,10 @@ export function comboRank(count) {
 }
 
 const DODGE_TICKS = 16;
+export const REVIVE_TICKS = 360;
+export const REVIVE_HOLD = 90;
+export const TEAM_SPECIAL_WINDOW = 25;
+const TEAM_SUPER_TICKS = 34;
 const dir = n => Math.sign(n) || 1;
 const base = (x, y) => ({ x, y, z: 0, vz: 0, vx: 0, facing: 1, pose: 'idle', invuln: 0, hitFlash: 0, stun: 0, down: 0, bounce: false });
 const running = tick => tick % 16 < 8 ? 'run1' : 'run2';
@@ -113,6 +117,7 @@ export function makeHero(x, y, kind = 'rivet') {
     ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
     jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Map(),
     dodge: 0, dodgeCooldown: 0, dodgeDir: 1, weapon: null, superMeter: 0, maxSuper: SUPER_MAX,
+    reviveTimer: 0, reviveProgress: 0,
   };
 }
 
@@ -134,10 +139,11 @@ export function makeEnemy(kind, x, y, stage, facing, spawn) {
 
 export const spriteInset = actor => actor.boss ? 40 : actor.hero ? 34 : 12;
 export const party = world => world.heroes ?? [world.hero];
+const living = hero => !hero.out && hero.hp > 0;
 export function targetFor(world, enemy) {
   if (!world.heroes) return world.hero;
-  const standing = world.heroes.filter(hero => hero.hp > 0);
-  if (!standing.length) return world.heroes[0];
+  const standing = world.heroes.filter(living);
+  if (!standing.length) return null;
   const gap = hero => Math.hypot(hero.x - enemy.x, (hero.y - enemy.y) * 2);
   const nearest = standing.reduce((best, hero) => gap(hero) < gap(best) ? hero : best);
   const current = enemy.target;
@@ -225,9 +231,9 @@ function chargeSuper(world, hero) {
 }
 
 function damage(world, attacker, target, move) {
-  const juggle = !target.hero && target.down > 0 && target.z > 0 && target.juggleCount < 4;
-  if (target.hp <= 0 || target.invuln || (target.down && !juggle) || target.attack?.move.immune
-    || !intersects(attacker, target, move)) return false;
+  const juggle = !move.team && !target.hero && target.down > 0 && target.z > 0 && target.juggleCount < 4;
+  if (target.hp <= 0 || target.invuln || target.attack?.move.immune
+    || (!move.team && ((target.down && !juggle) || !intersects(attacker, target, move)))) return false;
   const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
   const guarding = !juggle && (target.kind === 'blocker' || target.mode === 'guard') &&
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
@@ -238,7 +244,7 @@ function damage(world, attacker, target, move) {
   }
   target.hp = Math.max(0, target.hp - move.damage);
   target.hitFlash = 5;
-  const armor = target.hp > 0 && ((target.kind === 'heavy' && target.mode === 'wind') ||
+  const armor = !move.team && target.hp > 0 && ((target.kind === 'heavy' && target.mode === 'wind') ||
     (target.boss && ['wind', 'rush', 'leap', 'dash', 'spin', 'slam'].includes(target.mode)));
   if (!armor) {
     target.attack = null;
@@ -264,6 +270,7 @@ function damage(world, attacker, target, move) {
     }
   }
   if (target.hero) {
+    if (!target.hp) target.specialTick = undefined;
     target.chain = target.chainTimer = 0;
     target.jumpBuffer = target.landing = 0;
     target.invuln = target.hp ? 66 : 0;
@@ -276,9 +283,11 @@ function damage(world, attacker, target, move) {
   }
   const heavyArmor = armor && target.kind === 'heavy';
   if (guarding || heavyArmor) world.particle('label', target.x, target.y, target.z + 42, guarding ? 'GUARD BREAK' : 'ARMOR');
-  world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
-    move.launch ? 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch', way,
-    move.air || move === strikes.slam || move === strikes.shock ? 3 : 0);
+  if (!move.team) {
+    world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
+      move.launch ? 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch', way,
+      move.air || move === strikes.slam || move === strikes.shock ? 3 : 0);
+  }
   return true;
 }
 
@@ -394,8 +403,87 @@ function startSpecial(world, hero) {
   else hero.hp -= special.cost;
   hero.queued = hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
   hero.attack = { move: superFree ? { ...special, superFree } : special, tick: 0, hit: new Set() };
+  if (world.heroes?.length > 1) hero.specialTick = world.tick;
   world.particle('label', hero.x, hero.y, 42, superFree ? 'SUPER!' : '-' + special.cost + ' HP');
   world.sound('heavy');
+}
+
+const nearby = (a, b, width, depth) => Math.abs(a.x - b.x) <= width && Math.abs(a.y - b.y) <= depth;
+
+export function updateTeamSpecial(world) {
+  if (!(world.heroes?.length > 1)) return;
+  const ready = world.heroes.filter(hero => living(hero) && !hero.down && !hero.stun && !hero.z && !hero.vz
+    && world.tick - hero.specialTick <= TEAM_SPECIAL_WINDOW);
+  for (const starter of ready) {
+    if (starter.specialTick !== world.tick) continue;
+    const group = [starter];
+    for (const hero of ready) {
+      if (hero !== starter && group.every(ally => nearby(hero, ally, 76, 28))) group.push(hero);
+    }
+    if (group.length < 2) continue;
+    const x = group.reduce((sum, hero) => sum + hero.x, 0) / group.length;
+    const y = group.reduce((sum, hero) => sum + hero.y, 0) / group.length;
+    for (const hero of group) {
+      releaseGrab(hero);
+      hero.specialTick = undefined;
+      hero.invuln = Math.max(hero.invuln, 90);
+      hero.queued = hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
+      hero.pose = 'special';
+      hero.attack = { move: { pose: 'special', duration: 20, cost: heroes[hero.sprite].special.cost }, tick: 0, hit: new Set() };
+    }
+    const move = { damage: 44 + (group.length - 2) * 12, launch: 5.4, bothSides: true, superFree: true, team: true };
+    for (const enemy of world.enemies) {
+      if (enemy.x >= world.camera && enemy.x <= world.camera + VIEW_W && enemy.mode !== 'spawn') {
+        damage(world, { x, by: starter }, enemy, move);
+      }
+    }
+    world.impact(x, y, 12, 'spark', 7, 'heavy', 1, 4);
+    world.flash = Math.max(world.flash ?? 0, 9);
+    world.particles.push({ sprite: 'teamSuper', x, y, z: 0, ttl: TEAM_SUPER_TICKS, life: TEAM_SUPER_TICKS });
+    world.callout?.('TEAM SUPER!', world.camera + VIEW_W / 2, y, 65);
+    return;
+  }
+}
+
+export function updateRevives(world) {
+  if (!(world.heroes?.length > 1)) return;
+  const fallen = world.heroes.filter(hero => !hero.out && !hero.hp);
+  const allies = world.heroes.filter(living);
+  if (!allies.length) {
+    // Settle a wipe before any respawn can count as a surviving teammate.
+    if (fallen.some(hero => !hero.down || hero.reviveTimer)) {
+      for (const hero of fallen) {
+        hero.reviveTimer = hero.reviveProgress = 0;
+        hero.pose = 'down';
+        world.loseLife(hero);
+      }
+    }
+    return;
+  }
+  for (const hero of fallen) {
+    if (hero.down) continue;
+    if (!hero.reviveTimer) {
+      hero.reviveTimer = REVIVE_TICKS;
+      hero.vx = hero.vz = 0;
+      continue;
+    }
+    const helping = allies.some(ally => !ally.down && !ally.stun && !ally.z && !ally.vz
+      && nearby(hero, ally, 28, 14));
+    hero.reviveProgress = helping ? hero.reviveProgress + 1 : 0;
+    hero.reviveTimer--;
+    if (hero.reviveProgress >= REVIVE_HOLD) {
+      hero.hp = Math.ceil(hero.maxHP / 2);
+      hero.invuln = 120;
+      hero.reviveTimer = hero.reviveProgress = 0;
+      hero.pose = 'idle';
+      world.particle('dust', hero.x, hero.y, 1);
+      world.callout?.('REVIVED!', hero.x, hero.y, 54);
+      world.sound('food');
+    } else if (!hero.reviveTimer) {
+      hero.reviveProgress = 0;
+      world.loseLife(hero);
+    }
+  }
 }
 
 const GRAB_RANGE = 17;
@@ -480,7 +568,9 @@ export function updateHero(world, held, tap, hero = world.hero) {
   if (hero.down) {
     if (!hero.z) hero.down--;
     hero.pose = 'down';
-    if (!hero.hp && !hero.down) world.loseLife(hero);
+    if (!hero.hp && !hero.down && !(world.heroes?.length > 1)) world.loseLife(hero);
+  } else if (!hero.hp) {
+    hero.pose = 'down';
   } else if (hero.stun) {
     hero.stun--;
     hero.pose = 'hurt';
@@ -595,6 +685,7 @@ export function coordinateEnemies(world) {
   const squads = new Map();
   for (const enemy of group) {
     const hero = targetFor(world, enemy);
+    if (!hero) continue;
     if (!squads.has(hero)) squads.set(hero, []);
     squads.get(hero).push(enemy);
   }
@@ -795,6 +886,7 @@ export function updateEnemy(world, enemy, index) {
     bounds(world, enemy);
     return;
   }
+  if (!hero) return;
   const dx = hero.x - enemy.x;
   const dy = hero.y - enemy.y;
   const info = stats[enemy.kind];

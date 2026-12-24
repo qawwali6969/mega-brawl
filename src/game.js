@@ -305,7 +305,7 @@ function openStageSelect() {
   if (portrait) return;
   stagePick = 0;
   tappedStage = null;
-  unlockedStages = loadUnlockedStages(storage);
+  unlockedStages = Math.max(unlockedStages, loadUnlockedStages(storage));
   mode = 'stage';
   reset();
   sound('select');
@@ -319,7 +319,7 @@ function backToFighters() {
 
 function play() {
   if (portrait) return;
-  unlockedStages = loadUnlockedStages(storage);
+  unlockedStages = Math.max(unlockedStages, loadUnlockedStages(storage));
   if (!canStartStage(stagePick, unlockedStages)) return;
   load(stagePick, [freshHero({ id: 'solo', pick })]);
   reset();
@@ -712,7 +712,7 @@ function encounters() {
   world.lock = null;
   world.nextZone++;
   if (world.nextZone === stage.zones.length) {
-    unlockNextStage(storage, world.stageIndex);
+    unlockedStages = Math.max(unlockedStages, unlockNextStage(storage, world.stageIndex));
     world.clearTimer = 152;
     score(1000);
     hush();

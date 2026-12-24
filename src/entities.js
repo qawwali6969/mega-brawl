@@ -153,11 +153,14 @@ export function targetFor(world, enemy) {
   }
   return enemy.target;
 }
-function limitX(world, actor, x) {
+export function actorXBounds(world, actor) {
   const margin = spriteInset(actor);
   // Co-op heroes share one screen, so nobody can walk out of view.
-  return world.lock || (actor.hero && world.heroes?.length > 1) ? clamp(x, world.camera + margin, world.camera + VIEW_W - margin)
-    : clamp(x, margin, world.stage.length - margin);
+  return world.lock || (actor.hero && world.heroes?.length > 1) ? [world.camera + margin, world.camera + VIEW_W - margin]
+    : [margin, world.stage.length - margin];
+}
+function limitX(world, actor, x) {
+  return clamp(x, ...actorXBounds(world, actor));
 }
 function bounds(world, actor) {
   actor.x = limitX(world, actor, actor.x);
@@ -204,6 +207,11 @@ function motion(actor) {
     actor.vx *= .89;
     if (Math.abs(actor.vx) < .15) actor.vx = 0;
   }
+  if (actor.vy) {
+    actor.y += actor.vy;
+    actor.vy *= .89;
+    if (Math.abs(actor.vy) < .15) actor.vy = 0;
+  }
   if (!actor.z && !actor.vz) return false;
   actor.z += actor.vz;
   actor.vz -= .36;
@@ -249,6 +257,7 @@ function damage(world, attacker, target, move) {
   if (!armor) {
     target.attack = null;
     target.queued = 0;
+    target.vy = 0;
     target.telegraph = false;
     if (target.kind) { target.mode = 'approach'; target.cooldown = 25; }
     if (juggle) {
@@ -328,9 +337,28 @@ export function updateProjectile(world, projectile) {
     const attacker = { ...projectile, z: projectile.z - 11 };
     const { move } = projectile;
     return !world.enemies.some(enemy => damage(world, attacker, enemy, move))
-      && !world.props.some(prop => hitProp(world, attacker, prop, move));
+      && !world.props.some(prop => hitProp(world, attacker, prop, move))
+      && !hitExplosiveBarrel(world, attacker, move);
   }
-  return !party(world).some(hero => damage(world, projectile, hero, strikes[projectile.sprite] ?? strikes.knife));
+  const move = strikes[projectile.sprite] ?? strikes.knife;
+  return !party(world).some(hero => damage(world, projectile, hero, move))
+    && !hitExplosiveBarrel(world, projectile, move);
+}
+
+export function primeBarrel(world, barrel, fuseTicks = 10) {
+  if (barrel.state !== 'intact') return false;
+  barrel.state = 'fuse';
+  barrel.detonateAt = world.tick + fuseTicks;
+  return true;
+}
+
+function hitExplosiveBarrel(world, attacker, move) {
+  return (world.hazards ?? []).some(hazard => hazard.type === 'explosiveBarrel'
+    && connectsBarrel(attacker, hazard, move) && primeBarrel(world, hazard));
+}
+
+function connectsBarrel(attacker, barrel, move) {
+  return intersects(attacker, { ...barrel, z: clamp(attacker.z, 0, 22) }, move);
 }
 
 function hitProp(world, attacker, prop, move) {
@@ -350,6 +378,9 @@ function heroAttack(world, hero, move, hit) {
   }
   for (const prop of world.props) {
     if (hitProp(world, hero, prop, move)) connected = true;
+  }
+  for (const hazard of world.hazards ?? []) {
+    if (hazard.type === 'explosiveBarrel' && connectsBarrel(hero, hazard, move) && primeBarrel(world, hazard)) connected = true;
   }
   if (connected && move.cost) world.callout?.('BOOM!', hero.x + hero.facing * 26, hero.y, 46);
   return connected;
@@ -512,7 +543,7 @@ function holdTarget(world, hero) {
   target.facing = -hero.facing;
 }
 
-function releaseGrab(hero) {
+export function releaseGrab(hero) {
   if (!hero.grab) return;
   Object.assign(hero.grab.target, { held: false, cooldown: 30 });
   hero.grab = null;
@@ -537,6 +568,7 @@ function startDodge(world, hero, direction) {
   hero.dodgeDir = hero.facing = direction || hero.facing;
   hero.invuln = Math.max(hero.invuln, DODGE_TICKS);
   hero.attack = null;
+  hero.vy = 0;
   hero.vx = hero.queued = hero.landing = hero.jumpBuffer = 0;
   world.particle('dust', hero.x, hero.y, 1);
   world.particle('label', hero.x, hero.y, 38, 'DODGE');
@@ -846,6 +878,7 @@ function updateEnemySpawn(enemy) {
 }
 
 export function updateEnemy(world, enemy, index) {
+  if (enemy.pitFall) return;
   if (enemy.mode === 'spawn') {
     updateEnemySpawn(enemy);
     return;

@@ -5,6 +5,7 @@ import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { drawCombo } from './combo.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
 import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons } from './entities.js';
+import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, drawHazardWarnings, isHazardEffect, makeStageHazards, pitFallClip, updateHazards } from './hazards.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
@@ -127,6 +128,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0) {
     stage, stageIndex, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
     intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
     props: stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
+    hazards: makeStageHazards(stage),
     spawnPoints: stageSpawnLayout(stageIndex),
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
     combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: fighters[0].hp, ghostBoss: 0,
@@ -164,12 +166,12 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0) {
       world.comboSlot = hero.slot;
       world.maxCombo = Math.max(world.maxCombo, world.combo);
     },
-    defeat(enemy, way) {
+    defeat(enemy, way, lootSpot = enemy) {
       const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, thrower: 300, grappler: 450, spinner: 400, boss: 1800 };
       score(points[enemy.kind]);
       world.defeated++;
       world.totalDefeated++;
-      if (!enemy.boss && world.defeated % 4 === 0) drop(enemy.x, enemy.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
+      if (!enemy.boss && world.defeated % 4 === 0) drop(lootSpot.x, lootSpot.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
       const finisher = enemy.boss || (world.lock && world.enemies.every(foe => !foe.hp));
       burst(enemy.x, enemy.y, enemy.z + 20, way, finisher ? 20 : 10, ['#fffbe8', '#ffb180', '#ff6158']);
       world.callout(finisher ? 'K.O.!' : 'KO!', enemy.x, enemy.y, enemy.z + 48);
@@ -812,8 +814,10 @@ function step() {
   updateTeamSpecial(world);
   coordinateEnemies(world);
   world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
-  world.enemies = world.enemies.filter(enemy => enemy.hp || enemy.down);
   world.projectiles = world.projectiles.filter(projectile => updateProjectile(world, projectile));
+  updateHazards(world);
+  world.enemies = world.enemies.filter(enemy => enemy.hp || enemy.down || enemy.pitFall);
+  if (mode !== 'play') return;
   world.props = world.props.filter(prop => !prop.broken);
   for (const particle of world.particles) {
     if (particle.sprite === 'shock') updateShockwave(world, particle);
@@ -1079,6 +1083,14 @@ function revivePrompt(hero, x, y) {
   rect(x - 24, y + 16, Math.ceil(48 * hero.reviveTimer / REVIVE_TICKS), 2, color);
 }
 function actorGround(obj, x, y) {
+  if (obj.pitFall) {
+    ctx.save();
+    if (pitFallClip(ctx, world, obj)) {
+      drawActor(ctx, { ...obj, z: 6 - (PIT_FALL_TICKS - obj.pitFall) * 2 }, x, y, world.tick);
+    }
+    ctx.restore();
+    return;
+  }
   const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
   if (obj.spawnType !== 'manhole' || obj.spawnTick * 3 >= obj.spawnDuration * 2) {
     shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
@@ -1199,6 +1211,7 @@ function scene() {
   ctx.save();
   ctx.translate(offsetX, offsetY);
   drawStage(ctx, world.stageIndex, world.camera, world.tick, world.spawnPoints);
+  drawHazardFloors(ctx, world);
   for (const boss of world.enemies) {
     if (!boss.boss || boss.pattern !== 'leap' || !['wind', 'leap'].includes(boss.mode)) continue;
     const x = Math.round(boss.landingX - world.camera), y = Math.round(boss.landingY);
@@ -1213,10 +1226,15 @@ function scene() {
   const drawables = [
     ...[...fighters, ...world.enemies].map(obj => [obj, 'actor']),
     ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'drop']),
+    ...(world.hazards ?? []).filter(hazard => hazard.type === 'train' || hazard.type === 'explosiveBarrel').map(obj => [obj, 'hazard']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
-    ...world.particles.map(obj => [obj, 'fx']),
+    ...world.particles.filter(obj => !isHazardEffect(obj.sprite)).map(obj => [obj, 'fx']),
   ].sort(([a], [b]) => a.y - b.y);
   for (const [obj, kind] of drawables) {
+    if (kind === 'hazard') {
+      drawHazardObject(ctx, obj, world);
+      continue;
+    }
     const x = Math.round(obj.x - world.camera), y = Math.round(obj.y);
     if (x < -36 || x > VIEW_W + 36) continue;
     if (kind === 'actor') actorGround(obj, x, y);
@@ -1241,6 +1259,12 @@ function scene() {
     }
   }
   directionalTells();
+  for (const particle of world.particles) {
+    const x = Math.round(particle.x - world.camera);
+    if (isHazardEffect(particle.sprite) && x >= -52 && x <= VIEW_W + 52) {
+      drawHazardEffect(ctx, particle, x, Math.round(particle.y));
+    }
+  }
   for (const particle of world.particles) {
     if (particle.sprite !== 'teamSuper') continue;
     const x = Math.round(particle.x - world.camera), y = Math.round(particle.y);
@@ -1267,6 +1291,7 @@ function scene() {
     drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W);
   }
   ctx.restore();
+  drawHazardWarnings(ctx, world);
   if (world.flash) {
     ctx.globalAlpha = world.flash / finisherFlashTicks * .32;
     rect(0, 0, VIEW_W, VIEW_H, '#fff3cf');

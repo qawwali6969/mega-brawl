@@ -93,7 +93,7 @@ const heroFields = [
 const enemyFields = [
   'x', 'y', 'z', 'vz', 'facing', 'pose', 'sprite', 'kind', 'boss', 'hp', 'maxHP', 'invuln', 'hitFlash', 'stun',
   'mode', 'timer', 'pattern', 'telegraph', 'stage', 'phase', 'landingX', 'landingY', 'spinX', 'spinY',
-  'spawnType', 'spawnTick', 'spawnDuration',
+  'spawnType', 'spawnTick', 'spawnDuration', 'pitFall',
 ];
 const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age'];
 const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label', 'color', 'size', 'harmless'];
@@ -135,6 +135,7 @@ export function packWorld(world) {
     heroes: (world.heroes ?? [world.hero]).map(hero => packActor(hero, heroFields)),
     enemies: world.enemies.map(enemy => packActor(enemy, enemyFields)),
     props: world.props.map(prop => pluck(prop, itemFields)),
+    hazards: (world.hazards ?? []).map(hazard => ({ ...hazard })),
     drops: world.drops.map(drop => pluck(drop, itemFields)),
     projectiles: world.projectiles.map(projectile => pluck(projectile, itemFields)),
     particles: world.particles.slice(-120).map(particle => pluck(particle, particleFields)),
@@ -151,6 +152,7 @@ export function unpackWorld(packed) {
     hero: list[0],
     heroes: list,
     enemies: packed.enemies.map(unpackActor),
+    hazards: packed.hazards ?? [],
     lock: lock && { wave: lock.wave, delay: lock.delay, zone: { waves: { length: lock.waves } } },
   };
 }

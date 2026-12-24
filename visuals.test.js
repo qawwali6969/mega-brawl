@@ -506,8 +506,10 @@ test('every combat word has a drawn sprite that fits the screen', async () => {
     const ctx = { drawImage: (...args) => draws.push(args) };
     drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 0, 100, VIEW_W);
     drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, VIEW_W, 100, VIEW_W);
-    assert.equal(draws.length, 2, word);
-    for (const [, , , w, h, x, , dw, dh] of draws) {
+    drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 160, 88, VIEW_W);
+    assert.equal(draws.length, 3, word);
+    for (const [, , , w, h, x, y, dw, dh] of draws) {
+      assert.ok(y >= 77, word + ' stays below the boss health panels');
       assert.ok(x >= 0 && x + w <= VIEW_W, word);
       assert.deepEqual([dw, dh], [w, h], 'callouts are never stretched');
     }

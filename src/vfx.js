@@ -169,13 +169,16 @@ export function drawTeamSuper(ctx, particle, x, y, width, height) {
 }
 
 // Callouts slam down onto a spot above the fighters' heads, clear of the hit and the status words.
+const BOSS_HUD_BOTTOM = 77;
 const slam = [-10, -6, -2, 2, 1];
 export function drawCallout(ctx, particle, x, y, viewWidth) {
   if (particle.ttl < 7 && particle.ttl % 2) return;
   const name = 'call_' + spriteName(particle.label);
   const age = particle.life - particle.ttl;
-  const half = Math.ceil(frame(name)[2] / 2);
+  const [, , width, height] = frame(name);
+  const half = Math.ceil(width / 2);
+  const top = BOSS_HUD_BOTTOM + Math.ceil(height / 2);
   const cx = Math.max(half, Math.min(viewWidth - half, x));
-  const cy = Math.max(62, y - 34 - Math.floor(Math.max(0, age - 5) / 4)) + (slam[age] ?? 0);
+  const cy = Math.max(top, y - 34 - Math.floor(Math.max(0, age - 5) / 4)) + (slam[age] ?? 0);
   spr(ctx, name, cx, cy);
 }

@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { SHOCK_TICKS, canCollectFood, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } = await import('./src/entities.js');
+const { SHOCK_TICKS, canCollectFood, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } = await import('./src/entities.js');
 
 const nobody = () => false;
 function arena(enemies = []) {
   const impacts = [];
   const world = {
-    tick: 0, hero: makeHero(100, 184), camera: 0, stage: { length: 600 }, enemies, impacts, props: [],
+    tick: 0, hero: makeHero(100, 184), camera: 0, stage: { length: 600 }, enemies, impacts, props: [], projectiles: [],
     defeat: empty, particle: empty, resetCombo: empty, registerHit: empty, shockwave: empty, sound: empty,
     impact(_x, _y, _z, type, freeze) { impacts.push([type, freeze]); },
   };
@@ -321,5 +321,216 @@ test('each hero sheet has every move frame and a portrait', () => {
       assert.ok(manifest[kind][pose], kind + ' ' + pose);
     }
     assert.ok(manifest.portraits[kind] && manifest.portraits[kind + '_hud']);
+  }
+});
+
+function activeFoe(kind, x, y = 184) {
+  return Object.assign(makeEnemy(kind, x, y, 0, -1), { mode: 'approach', cooldown: 0 });
+}
+
+function enemyFrame(world) {
+  world.tick++;
+  coordinateEnemies(world);
+  world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
+  world.projectiles = world.projectiles.filter(projectile => updateProjectile(world, projectile));
+}
+
+test('holding toward an expired grab cannot recapture until releasing or leaving grab range', () => {
+  for (const reset of ['direction', 'range']) {
+    const foe = activeFoe('brawler', 116);
+    const world = duel('rivet', [foe]);
+    heroFrames(world, 1, new Map(), right);
+    assert.equal(world.hero.grab?.target, foe);
+    heroFrames(world, 70, new Map(), right);
+    assert.equal(world.hero.grab, null);
+    assert.equal(foe.held, false);
+    heroFrames(world, 2, new Map(), right);
+    assert.equal(world.hero.grab, null);
+    if (reset === 'range') {
+      foe.y += 10;
+      heroFrames(world, 1, new Map(), right);
+      foe.y = world.hero.y;
+    } else heroFrames(world, 1);
+    heroFrames(world, 1, new Map(), right);
+    assert.equal(world.hero.grab?.target, foe, reset);
+  }
+});
+
+test('Goran lands all three buffered hits from 22px against a moving heavy', () => {
+  for (const coordinated of [false, true]) {
+    const foe = makeEnemy('heavy', 122, 184, 0, -1);
+    foe.mode = 'approach';
+    const world = duel('goran', [foe]);
+    for (let tick = 0; tick < 73; tick++) {
+      world.tick++;
+      updateHero(world, nobody, key => key === 'attack' && tick < 3);
+      if (coordinated) coordinateEnemies(world);
+      updateEnemy(world, foe, 0);
+    }
+    assert.equal(foe.hp, 9, `coordinated=${coordinated}`);
+    assert.ok(foe.down);
+  }
+});
+
+test('only the closest two ready regulars own attack slots, active attacks retain them, and bosses are exempt', () => {
+  const [left, right, waiting, distant, boss] = [
+    activeFoe('dasher', 79), activeFoe('dasher', 122), activeFoe('spinner', 145),
+    activeFoe('dasher', 170), activeFoe('boss', 140),
+  ];
+  const world = arena([left, right, waiting, distant, boss]);
+  enemyFrame(world);
+  assert.deepEqual(world.enemies.map(enemy => enemy.mode), ['wind', 'wind', 'approach', 'approach', 'wind']);
+  assert.deepEqual(world.enemies.map(enemy => enemy.slot), [true, true, false, false, undefined]);
+  waiting.x = 115;
+  enemyFrame(world);
+  assert.ok(left.slot && right.slot && !waiting.slot);
+  left.hp = 0;
+  enemyFrame(world);
+  assert.ok(!left.slot && right.slot && waiting.slot);
+  world.enemies.length = 0;
+  assert.doesNotThrow(() => coordinateEnemies(world));
+});
+
+test('flank assignment splits a one-sided group and unslotted enemies circle in a changing mid-range lane', () => {
+  const enemies = [160, 165, 170, 174].map(x => activeFoe('brawler', x));
+  const world = arena(enemies);
+  world.hero.x = 80;
+  world.hero.invuln = 1000;
+  enemyFrame(world);
+  assert.equal(enemies.filter(enemy => enemy.flank < 0).length, 2);
+  assert.equal(enemies.filter(enemy => enemy.flank > 0).length, 2);
+  world.hero.x = 160;
+  const idle = enemies.find(enemy => enemy.flank < 0 && !enemy.slot);
+  idle.x = 88;
+  const ys = [];
+  const xs = [];
+  for (let tick = 0; tick < 100; tick++) {
+    idle.cooldown = 90;
+    enemyFrame(world);
+    ys.push(idle.y);
+    xs.push(world.hero.x - idle.x);
+    assert.equal(idle.mode, 'approach');
+  }
+  assert.ok(xs.every(x => x >= 58 && x <= 86));
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 10);
+  assert.ok(Math.max(...ys) - Math.min(...ys) > 8);
+
+  const flankers = [activeFoe('brawler', 192), activeFoe('brawler', 200)];
+  const flanking = arena(flankers);
+  flanking.hero.x = 145;
+  flanking.hero.invuln = 1000;
+  for (let tick = 0; tick < 120; tick++) enemyFrame(flanking);
+  assert.ok(flankers.some(enemy => enemy.x < flanking.hero.x));
+  assert.ok(flankers.some(enemy => enemy.x > flanking.hero.x));
+});
+
+test('regular attackers retreat after an attack and close throwers kite instead of winding up', () => {
+  const fighter = Object.assign(activeFoe('brawler', 118), { mode: 'strike', timer: 1 });
+  const thrower = activeFoe('thrower', 65);
+  const world = arena([fighter, thrower]);
+  enemyFrame(world);
+  assert.equal(fighter.mode, 'retreat');
+  assert.equal(thrower.mode, 'retreat');
+  enemyFrame(world);
+  assert.ok(fighter.x > 118 && fighter.facing === -1);
+  assert.ok(thrower.x < 65 && thrower.facing === 1);
+  assert.equal(world.projectiles.length, 0);
+  for (let tick = 0; tick < 40; tick++) enemyFrame(world);
+  assert.equal(fighter.mode, 'approach');
+  assert.ok(thrower.x <= 100 - 58);
+});
+
+test('thrower animates its release and knives hit only overlapping x, lane, and height', () => {
+  for (const evade of ['none', 'jump', 'sidestep']) {
+    const thrower = activeFoe('thrower', 195);
+    const world = arena([thrower]);
+    enemyFrame(world);
+    assert.equal(thrower.pose, 'wind');
+    while (thrower.mode === 'wind') enemyFrame(world);
+    assert.equal(thrower.pose, 'throw');
+    for (let tick = 0; tick < 5; tick++) enemyFrame(world);
+    assert.equal(world.projectiles.length, 1);
+    const knife = world.projectiles[0];
+    assert.equal(knife.vx, -3.6);
+    assert.equal(knife.y, thrower.y);
+    if (evade === 'jump') world.hero.z = 28;
+    if (evade === 'sidestep') world.hero.y += 16;
+    for (let tick = 0; tick < 15; tick++) enemyFrame(world);
+    assert.equal(thrower.pose, 'follow');
+    assert.equal(thrower.mode, 'retreat');
+    assert.equal(world.hero.hp, 100);
+    const releaseX = thrower.x;
+    enemyFrame(world);
+    assert.ok(thrower.x > releaseX && thrower.facing === -1);
+    for (let tick = 0; tick < 26; tick++) enemyFrame(world);
+    assert.equal(world.hero.hp, evade === 'none' ? 91 : 100, evade);
+    if (evade === 'none') assert.equal(world.projectiles.length, 0);
+    else {
+      knife.ttl = 1;
+      assert.equal(updateProjectile(world, knife), false);
+    }
+  }
+});
+
+test('grappler lunges forward, launches on contact, and follows through into retreat', () => {
+  const grappler = activeFoe('grappler', 141);
+  const world = arena([grappler]);
+  enemyFrame(world);
+  assert.equal(grappler.pose, 'wind');
+  while (grappler.mode === 'wind') enemyFrame(world);
+  assert.equal(grappler.pose, 'lunge');
+  for (let tick = 0; tick < 8; tick++) enemyFrame(world);
+  assert.ok(grappler.x < 115);
+  assert.equal(grappler.y, 184);
+  assert.equal(world.hero.hp, 82);
+  assert.ok(world.hero.down && world.hero.vz > 0);
+  for (let tick = 0; tick < 3; tick++) enemyFrame(world);
+  assert.equal(grappler.pose, 'follow');
+  for (let tick = 0; tick < 5; tick++) enemyFrame(world);
+  assert.equal(grappler.mode, 'retreat');
+});
+
+test('spinner sweeps diagonally and can hit behind its facing', () => {
+  const spinner = activeFoe('spinner', 170);
+  const world = arena([spinner]);
+  enemyFrame(world);
+  assert.equal(spinner.pose, 'wind');
+  while (spinner.mode === 'wind') enemyFrame(world);
+  assert.equal(spinner.pose, 'spin');
+  enemyFrame(world);
+  assert.ok(spinner.x < 170 && spinner.y !== 184);
+  assert.equal(world.hero.hp, 100);
+  world.hero.x = spinner.x + 10;
+  world.hero.y = spinner.y;
+  enemyFrame(world);
+  assert.ok(spinner.facing === -1 && spinner.x < world.hero.x);
+  assert.equal(world.hero.hp, 88);
+  for (let tick = 0; tick < 22; tick++) enemyFrame(world);
+  assert.equal(spinner.pose, 'follow');
+  for (let tick = 0; tick < 6; tick++) enemyFrame(world);
+  assert.equal(spinner.mode, 'retreat');
+});
+
+test('all eight regular enemy sheets exist and new sheets contain four walk and three attack frames', () => {
+  const root = new URL('./assets/sprites/', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
+  for (const [kind, frames] of Object.entries({
+    brawler: ['idle', 'walk', 'attack'], dasher: ['idle', 'windup', 'dash'],
+    blocker: ['guard', 'walk', 'bash'], jumper: ['idle', 'leap', 'dive'], heavy: ['idle', 'walk', 'slam'],
+    ...Object.fromEntries(['thrower', 'grappler', 'spinner'].map(name =>
+      [name, ['walk1', 'walk2', 'walk3', 'walk4', 'windup', 'attack', 'follow']])),
+  })) {
+    const png = readFileSync(new URL(kind + '.png', root));
+    assert.equal(png.toString('ascii', 1, 4), 'PNG');
+    const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+    const rects = [...frames, 'hurt', 'down'].map(frame => {
+      const rect = manifest[kind]?.[frame];
+      assert.ok(rect, `${kind}/${frame}`);
+      const [x, y, w, h, anchor] = rect;
+      assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height);
+      assert.ok(anchor >= 0 && anchor <= w);
+      return x;
+    });
+    assert.equal(new Set(rects).size, rects.length);
   }
 });

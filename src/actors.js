@@ -6,6 +6,11 @@ const heroPoses = file => ({
   grab: 'grab', throw: 'throw', special: 'special', land: 'idle', wind: 'idle',
 });
 
+const enemyPoses = (file, attack) => ({
+  file, idle: 'walk1', run1: 'walk1', run2: 'walk2', run3: 'walk3', run4: 'walk4',
+  wind: 'windup', [attack]: 'attack', follow: 'follow',
+});
+
 const poses = {
   rivet: heroPoses('rivet'),
   nika: heroPoses('nika'),
@@ -25,6 +30,9 @@ const poses = {
   heavy: {
     file: 'heavy', idle: 'idle', run1: 'walk', wind: 'slam', heavy: 'slam',
   },
+  thrower: enemyPoses('thrower', 'throw'),
+  grappler: enemyPoses('grappler', 'lunge'),
+  spinner: enemyPoses('spinner', 'spin'),
   boss1: {
     file: 'boss_dock_king', idle: 'idle', run1: 'charge', wind: 'idle', cross: 'charge', air: 'slam', dive: 'slam',
   },
@@ -54,7 +62,7 @@ export function drawPortrait(ctx, name, x, y) {
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
-export function drawActor(ctx, entity, x, y, tick) {
+export function drawActor(ctx, entity, x, y, tick, tint) {
   if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss) return;
   const map = poses[entity.sprite];
   const { image, frames } = sheets.get(map.file);
@@ -77,7 +85,8 @@ export function drawActor(ctx, entity, x, y, tick) {
     ctx.globalAlpha = alpha;
     ctx.filter = 'none';
   }
-  if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
+  if (tint) ctx.filter = tint;
+  else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
   draw(0, 0);
   ctx.restore();
 }

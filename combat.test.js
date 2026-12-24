@@ -1377,6 +1377,11 @@ test('bomber lobs onto the marked spot and leaves a fire that burns out and can 
   const world = arena([bomber]);
   while (!world.projectiles.length) enemyFrame(world);
   const [bomb] = world.projectiles;
+  const edge = arena();
+  edge.hero.x = 117;
+  edge.projectiles = [{ ...bomb, ttl: 1 }];
+  enemyFrame(edge);
+  assert.equal(edge.hero.hp, 100);
   assert.deepEqual([bomb.sprite, bomb.landingX, bomb.landingY], ['firebomb', 100, 184]);
   world.hero.x = 40;
   world.enemies = [];

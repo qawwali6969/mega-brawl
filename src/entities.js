@@ -33,7 +33,7 @@ const strikes = {
   kick: { damage: 11, range: 31, depth: 10, height: 16, launch: 2.8 },
   skate: { damage: 10, range: 20, depth: 9, height: 14, launch: 2.6 },
   slash: { damage: 17, range: 45, depth: 11, height: 16, launch: 3.6 },
-  firebomb: { damage: 13, range: 21, depth: 9, height: 16, launch: 2.6, bothSides: true },
+  firebomb: { damage: 13, range: 16, depth: 8, height: 16, launch: 2.6, bothSides: true },
   fire: { damage: 6, range: 19, depth: 6, height: 7, push: 1.4, bothSides: true },
   bossSpin: { damage: 18, range: 31, depth: 16, height: 16, launch: 3.5, bothSides: true },
   molten: { damage: 17, range: 12, depth: 9, height: 14, bothSides: true },

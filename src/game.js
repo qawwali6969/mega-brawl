@@ -132,10 +132,14 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0) {
       burst(x, y, 3, 0, 14, ['#fffbe8', '#ffc275', '#f87559']);
       cue('heavy');
     },
-    resetCombo() { world.combo = world.comboTimer = 0; },
-    registerHit() {
+    resetCombo() {
+      world.combo = world.comboTimer = 0;
+      world.comboSlot = undefined;
+    },
+    registerHit(hero) {
       world.combo++;
       world.comboTimer = COMBO_TICKS;
+      world.comboSlot = hero.slot;
       world.maxCombo = Math.max(world.maxCombo, world.combo);
     },
     defeat(enemy, way) {
@@ -843,7 +847,7 @@ function teamPanel(hero) {
   plate(x - 1, 1, 104, 34, color);
   portraitBadge(hero, x, color);
   text(hero.slot + 1 + 'P', x + 27, 4, { color });
-  text(heroes[hero.sprite].name, x + 42, 4);
+  text(heroes[hero.sprite].name, x + 42, 4, { color });
   text('×' + hero.lives, x + 101, 4, { align: 'right', color: gold });
   if (hero.out) {
     text('OUT', x + 62, 18, { align: 'center', color: gray });
@@ -866,7 +870,7 @@ function hud() {
   text('SCORE', 313, scoreY + 2, { align: 'right', color: gold });
   text(String(world.score).padStart(7, '0'), 314, scoreY + 11, { align: 'right' });
   if (squad) text('STAGE 0' + (world.stageIndex + 1), 313, scoreY + 20, { align: 'right', color: gray });
-  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, VIEW_W / 2, 77);
+  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, squad ? playerColors[world.comboSlot] : undefined);
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
   if (boss && !world.bossIntro && !world.dialogue) {
     plate(92, 39, 160, 25, '#f87559');

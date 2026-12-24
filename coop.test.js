@@ -16,7 +16,7 @@ function team(enemies = [], spots = [[100, 184], [200, 184], [150, 204]]) {
     tick: 0, hero: fighters[0], heroes: fighters, camera: 0, stage: { length: 600 }, stageIndex: 0, enemies,
     props: [], drops: [], particles: [], projectiles: [], combo: 0, lost: [],
     defeat: empty, particle: empty, resetCombo: empty, shockwave: empty, sound: empty, impact: empty,
-    registerHit() { world.combo++; },
+    registerHit(hero) { world.combo++; world.comboSlot = hero.slot; },
     loseLife(hero) { world.lost.push(hero.id); },
   };
   return world;
@@ -88,6 +88,20 @@ test('hits from a teammate hero charge only that hero, including thrown knives',
   assert.ok(foe.hp < 66);
   assert.ok(thrower.superMeter > 0);
   assert.equal(world.heroes[0].superMeter, 0);
+  assert.equal(world.comboSlot, 1);
+});
+
+test('different fighters register hits on the same combo with the latest hitter\'s slot', () => {
+  const first = makeEnemy('heavy', 124, 184, 0, -1);
+  const second = makeEnemy('heavy', 174, 204, 0, -1);
+  const world = team([first, second]);
+  for (const slot of [0, 2]) {
+    for (let tick = 0; tick < 24; tick++) {
+      updateHero(world, nobody, key => tick === 0 && key === 'attack', world.heroes[slot]);
+    }
+    assert.equal(world.comboSlot, slot);
+  }
+  assert.equal(world.combo, 2);
 });
 
 test('a teammate hit breaks another hero\'s grab', () => {
@@ -168,11 +182,12 @@ test('guests receive what the newest visuals draw from', () => {
   world.stage = stages[0];
   world.dialogue = { lines: [['boss', 'HI']], index: 0, tick: 4 };
   world.spawnPoints = [{ id: '0:0:0', kind: 'manhole', state: 'open', timer: 3, x: 90, y: 190 }];
-  Object.assign(world, { ghostHP: 80, ghostBoss: 12 });
+  Object.assign(world, { ghostHP: 80, ghostBoss: 12, comboSlot: 1 });
   world.heroes[0].ghost = 90;
   world.heroes[1].attack = { move: { ...heroes.nika.special, superFree: true }, tick: 2, hit: new Set() };
   const copy = coop.unpackWorld(JSON.parse(JSON.stringify(coop.packWorld(world))));
   for (const key of ['dialogue', 'spawnPoints', 'ghostHP', 'ghostBoss']) assert.deepEqual(copy[key], world[key]);
+  assert.equal(copy.comboSlot, 1);
   assert.equal(copy.heroes[0].ghost, 90);
   const { cost, superFree } = copy.heroes[1].attack.move;
   assert.deepEqual([cost, superFree], [heroes.nika.special.cost, true]);

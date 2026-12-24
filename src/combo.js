@@ -6,8 +6,31 @@ const colors = {
   S: '#ffc449', SS: '#ff7852', SSS: '#ff9bf0',
 };
 const timerWidth = 64;
+const center = 48;
+const y = 87;
+const tintedSheets = new WeakMap();
 
-export function drawCombo(ctx, sheet, count, timer, center, y) {
+function tintedImage(image, color) {
+  if (!tintedSheets.has(image)) tintedSheets.set(image, new Map());
+  const variants = tintedSheets.get(image);
+  if (!variants.has(color)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const paint = canvas.getContext('2d');
+    if (!paint) return image;
+    paint.drawImage(image, 0, 0);
+    paint.globalCompositeOperation = 'multiply';
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.globalCompositeOperation = 'destination-in';
+    paint.drawImage(image, 0, 0);
+    variants.set(color, canvas);
+  }
+  return variants.get(color);
+}
+
+export function drawCombo(ctx, sheet, count, timer, playerColor) {
   const rank = comboRank(count);
   if (!rank) return;
 
@@ -20,8 +43,9 @@ export function drawCombo(ctx, sheet, count, timer, center, y) {
   ctx.save();
   if (image && badge && label && digits.every(Boolean)) {
     ctx.imageSmoothingEnabled = false;
+    const art = playerColor ? tintedImage(image, playerColor) : image;
     const draw = ([sx, sy, w, h], dx, dy, dw = w, dh = h) =>
-      ctx.drawImage(image, sx, sy, w, h, dx, dy, dw, dh);
+      ctx.drawImage(art, sx, sy, w, h, dx, dy, dw, dh);
     const digitWidth = digits[0][2];
     const width = badge[2] + 3 + digits.length * digitWidth + 2 + label[2];
     const x = center - Math.floor(width / 2);
@@ -32,7 +56,7 @@ export function drawCombo(ctx, sheet, count, timer, center, y) {
     });
     draw(label, digitX + digits.length * digitWidth + 2, y + 4);
   } else {
-    const color = pop ? '#fff4cf' : colors[rank];
+    const color = playerColor ?? (pop ? '#fff4cf' : colors[rank]);
     const hits = count + ' HITS';
     const hitsX = pixelWidth(rank) + 5;
     const x = center - Math.floor((hitsX + pixelWidth(hits)) / 2);
@@ -42,7 +66,7 @@ export function drawCombo(ctx, sheet, count, timer, center, y) {
   const x = center - timerWidth / 2;
   ctx.fillStyle = '#160f2c';
   ctx.fillRect(x - 1, y + 19, timerWidth + 2, 4);
-  ctx.fillStyle = colors[rank];
+  ctx.fillStyle = playerColor ?? colors[rank];
   ctx.fillRect(x, y + 20, Math.ceil(timerWidth * timer / COMBO_TICKS), 2);
   ctx.restore();
 }

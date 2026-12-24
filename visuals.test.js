@@ -82,7 +82,7 @@ test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer
         sprites.push(args);
       },
     };
-    drawCombo(ctx, { image, frames: comboFrames }, 35, timer, 160, 77);
+    drawCombo(ctx, { image, frames: comboFrames }, 35, timer);
     return { sprites, rects };
   };
   const hit = render(COMBO_TICKS);
@@ -95,11 +95,11 @@ test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer
   }
   assert.deepEqual(hit.sprites[3], rest.sprites[3]);
   for (const [, , , , x, y, w, h] of hit.sprites) {
-    assert.ok(x >= 122 && y >= 77 && x + w <= 199 && y + h <= 97);
+    assert.ok(x >= 10 && y >= 87 && x + w <= 87 && y + h <= 107);
   }
-  assert.equal(hit.sprites[0][4] + hit.sprites[3][4] + hit.sprites[3][6], 321);
-  assert.deepEqual(hit.rects, [[127, 96, 66, 4], [128, 97, 64, 2]]);
-  assert.deepEqual(rest.rects.at(-1), [128, 97, 32, 2]);
+  assert.equal(hit.sprites[0][4] + hit.sprites[3][4] + hit.sprites[3][6], 97);
+  assert.deepEqual(hit.rects, [[15, 106, 66, 4], [16, 107, 64, 2]]);
+  assert.deepEqual(rest.rects.at(-1), [16, 107, 32, 2]);
 });
 
 test('combo HUD is hidden below two hits and falls back to text without a loaded atlas', () => {
@@ -109,11 +109,54 @@ test('combo HUD is hidden below two hits and falls back to text without a loaded
     fillRect(...args) { rects.push(args); },
     drawImage() { assert.fail('should not draw a sprite'); },
   };
-  drawCombo(ctx, undefined, 1, COMBO_TICKS, 160, 77);
+  drawCombo(ctx, undefined, 1, COMBO_TICKS);
   assert.deepEqual(rects, []);
-  drawCombo(ctx, undefined, 2, COMBO_TICKS, 160, 77);
+  drawCombo(ctx, undefined, 2, COMBO_TICKS);
   assert.ok(rects.some(([, , w, h]) => w === 1 && h === 1));
-  assert.deepEqual(rects.at(-1), [128, 97, 64, 2]);
+  assert.deepEqual(rects.at(-1), [16, 107, 64, 2]);
+});
+
+test('co-op combo tints the atlas once per player and matches the timer and text fallback', () => {
+  const image = { width: 131, height: 29 };
+  const sheet = { image, frames: comboFrames };
+  const sprites = [];
+  const fills = [];
+  const mixes = [];
+  const ctx = {
+    save: empty, restore: empty,
+    drawImage(source) { sprites.push(source); },
+    fillRect() { fills.push(this.fillStyle); },
+  };
+  const createElement = document.createElement;
+  document.createElement = () => ({
+    getContext: () => ({
+      drawImage(source) {
+        assert.equal(source, image);
+        if (this.globalCompositeOperation) mixes.push([this.globalCompositeOperation]);
+      },
+      fillRect() { mixes.push([this.globalCompositeOperation, this.fillStyle]); },
+    }),
+  });
+  try {
+    for (const color of ['#ffd272', '#8cf1bb', '#ff9aad']) {
+      sprites.length = 0;
+      drawCombo(ctx, sheet, 2, COMBO_TICKS, color);
+      assert.equal(sprites.length, 3);
+      const variant = sprites[0];
+      assert.notEqual(variant, image);
+      assert.deepEqual(mixes.slice(-2), [['multiply', color], ['destination-in']]);
+      assert.equal(fills.at(-1), color);
+      drawCombo(ctx, sheet, 3, COMBO_TICKS, color);
+      assert.ok(sprites.every(sprite => sprite === variant));
+      fills.length = 0;
+      drawCombo(ctx, undefined, 2, COMBO_TICKS, color);
+      assert.ok(fills.slice(0, -2).includes(color));
+      assert.equal(fills.at(-1), color);
+    }
+    assert.equal(mixes.length, 6);
+  } finally {
+    document.createElement = createElement;
+  }
 });
 
 test('boss intro holds dialogue until the last tick and hands off exactly once', () => {

@@ -269,8 +269,9 @@ function damage(world, attacker, target, move) {
     target.invuln = target.hp ? 66 : 0;
     world.resetCombo();
   } else {
-    world.registerHit();
-    if (!move.superFree) chargeSuper(world, attacker.hero ? attacker : attacker.by ?? world.hero);
+    const hero = attacker.hero ? attacker : attacker.by ?? world.hero;
+    world.registerHit(hero);
+    if (!move.superFree) chargeSuper(world, hero);
     if (!target.hp) world.defeat(target, way);
   }
   const heavyArmor = armor && target.kind === 'heavy';
@@ -436,7 +437,7 @@ function throwTarget(world, hero, move) {
   target.x = limitX(world, target, hero.x + way * 17);
   target.hp = Math.max(0, target.hp - move.damage);
   Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down' });
-  world.registerHit();
+  world.registerHit(hero);
   chargeSuper(world, hero);
   if (!target.hp) world.defeat(target, way);
   world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3);

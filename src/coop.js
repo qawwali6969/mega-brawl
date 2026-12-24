@@ -97,7 +97,7 @@ const enemyFields = [
 const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age'];
 const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label', 'color', 'size', 'harmless'];
 const worldFields = [
-  'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',
+  'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'comboSlot', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',
   'flash', 'shakeX', 'shakeY', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'spawnPoints',
 ];
 

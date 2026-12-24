@@ -92,6 +92,7 @@ export const scoreBonuses = { coin: 250, gold: 500 };
 export const COMBO_TICKS = 110;
 export const SUPER_MAX = 100;
 export function comboRank(count) {
+  if (count >= 35) return 'SSS';
   if (count >= 25) return 'SS';
   if (count >= 16) return 'S';
   if (count >= 11) return 'A';

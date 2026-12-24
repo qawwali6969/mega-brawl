@@ -52,11 +52,12 @@ function finish(victory) {
   stopMusic();
 }
 
-function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0, maxCombo = 0, weapon = null) {
+function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0, maxCombo = 0, weapon = null, superMeter = 0) {
   const stage = stages[stageIndex];
   const hero = makeHero(47, 184, roster[pick]);
   hero.hp = heroHP;
   hero.weapon = weapon;
+  hero.superMeter = superMeter;
   world = {
     hero, stage, stageIndex, lives, score: points, totalDefeated, sound, tick: 0, camera: 0, nextZone: 0,
     intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
@@ -295,7 +296,8 @@ function step() {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) finish(true);
       else {
-        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score, world.totalDefeated, world.maxCombo, world.hero.weapon);
+        const { hero, stageIndex, lives, score, totalDefeated, maxCombo } = world;
+        load(stageIndex + 1, Math.min(100, hero.hp + 25), lives, score, totalDefeated, maxCombo, hero.weapon, hero.superMeter);
         mode = 'play';
       }
     }
@@ -393,6 +395,20 @@ function bar(x, y, w, hp, colors) {
   rect(x+2,y+2,width,1,bright);
   rect(x+2,y+5,width,1,lower);
 }
+function superBar(x, y, w, charge) {
+  const full = charge >= 1;
+  const pulse = full && world.tick % 24 < 12;
+  const width = Math.ceil((w - 14) * charge);
+  rect(x, y, w, 7, ink);
+  rect(x+12, y+1, w-14, 5, '#254564');
+  rect(x+12, y+1, width, 5, pulse ? gold : full ? '#83e4fa' : '#3193c9');
+  rect(x+12, y+1, width, 1, pulse ? cream : '#c9f8ff');
+  pixelText(ctx, 'S', x+3, y, { color: full ? '#83e4fa' : gray, shade: null });
+  if (full) {
+    rect(x+w-21, y, 19, 7, pulse ? cream : '#a7f4ff');
+    pixelText(ctx, 'MAX', x+w-3, y, { align: 'right', color: ink, shade: null });
+  }
+}
 function hud() {
   rect(5,4,24,25,ink);
   rect(6,5,22,23,'#4676ad');
@@ -402,6 +418,7 @@ function hud() {
   text('1P', 33, 5, { color: gold });
   text(heroes[world.hero.sprite].name, 50, 5);
   bar(32, 17, 89, world.hero.hp / world.hero.maxHP, ['#fff688','#ccea53','#639e4d']);
+  superBar(32, 27, 56, world.hero.superMeter / world.hero.maxSuper);
   const weapon = world.hero.weapon;
   if (weapon) {
     const art = items[weapon.kind];
@@ -420,7 +437,7 @@ function hud() {
     const rank = comboRank(world.combo);
     const color = rank.startsWith('S') ? gold : rank === 'A' ? '#ff9aad' : mint;
     const pop = Math.max(0, 4 - Math.floor((COMBO_TICKS - world.comboTimer) / 2));
-    const y = 34 - pop;
+    const y = 34;
     rect(6, y, 84, 22, '#160f2ce8');
     rect(6, y, 23, 19, pop ? cream : color);
     pixelText(ctx, rank, 17, y + 3, { align: 'center', scale: 2, color: ink, shade: null });
@@ -442,7 +459,9 @@ function drawParticle(obj, x, y) {
   if (obj.sprite === 'label') {
     const finisher = obj.label === 'K.O.!';
     const pad = Math.ceil(pixelWidth(obj.label, finisher ? 2 : 1) / 2) + 4;
-    const color = obj.label.startsWith('+') ? mint : obj.label === 'DODGE' || obj.label === 'ARMOR' ? '#83e4fa' : gold;
+    const color = obj.label.startsWith('+') || obj.label === 'JUGGLE!' ? mint
+      : obj.label === 'WALL BOUNCE' ? '#ff9aad'
+      : ['DODGE', 'ARMOR', 'SUPER!'].includes(obj.label) ? '#83e4fa' : gold;
     text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 15),
       { color, size: finisher ? 14 : 9, align: 'center' });
   } else if (obj.sprite === 'spark' && obj.color) {

@@ -8,10 +8,6 @@ const stats = {
   heavy: { hp: 66, speed: .56, range: 28, tell: 38 },
 };
 const strikes = {
-  jab: { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab' },
-  cross: { damage: 12, range: 27, depth: 11, height: 13, frame: 5, duration: 17, pose: 'cross' },
-  finish: { damage: 23, range: 32, depth: 13, height: 17, frame: 7, duration: 25, pose: 'heavy', launch: 3.4 },
-  dive: { damage: 17, reach: 18, range: 33, depth: 13, height: 19, frame: 2, duration: 26, pose: 'dive', launch: 2.7 },
   punk1: { damage: 6, range: 23, depth: 9, height: 12 },
   punk2: { damage: 8, range: 25, depth: 10, height: 12 },
   shield: { damage: 10, range: 25, depth: 10, height: 14 },
@@ -21,14 +17,52 @@ const strikes = {
   bossRush: { damage: 17, range: 28, depth: 13, height: 17, launch: 3.7 },
   shock: { damage: 21, range: 58, depth: 22, height: 11, launch: 4.2, bothSides: true },
 };
+export const heroes = {
+  rivet: {
+    name: 'RIVET',
+    moves: ['GAUNTLET · ELBOW · HAMMER', 'DIVING GAUNTLET', 'PISTON SHOVE', 'GAUNTLET SWEEP'],
+    combo: [
+      { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab' },
+      { damage: 12, range: 27, depth: 11, height: 13, frame: 5, duration: 17, pose: 'cross' },
+      { damage: 23, range: 32, depth: 13, height: 17, frame: 7, duration: 25, pose: 'finish', launch: 3.4 },
+    ],
+    air: { damage: 17, reach: 18, range: 33, depth: 13, height: 19, frame: 2, duration: 26, pose: 'dive', launch: 2.7, air: true, vz: -1.65, vx: 2.55 },
+    throw: { damage: 22, frame: 12, duration: 26, pose: 'throw', side: 1, toss: 4.6, lift: 3 },
+    special: { damage: 24, range: 38, depth: 18, height: 26, frame: 8, duration: 30, pose: 'special', launch: 3.8, bothSides: true, immune: true, cost: 10 },
+  },
+  nika: {
+    name: 'NIKA',
+    moves: ['SNAP · SPIN · HANDSTAND', 'FLYING HEEL', 'MONKEY FLIP', 'WINDMILL'],
+    combo: [
+      { damage: 7, range: 29, depth: 9, height: 12, frame: 3, duration: 12, pose: 'jab' },
+      { damage: 10, range: 31, depth: 14, height: 13, frame: 4, duration: 15, pose: 'cross' },
+      { damage: 20, range: 30, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', launch: 2.8 },
+    ],
+    air: { damage: 13, reach: 8, range: 36, depth: 12, height: 19, frame: 2, duration: 30, pose: 'dive', launch: 2.5, air: true, vz: -.9, vx: 3.7 },
+    throw: { damage: 18, frame: 9, duration: 21, pose: 'throw', side: -1, toss: 3.6, lift: 4.6 },
+    special: { damage: 9, range: 34, depth: 22, height: 20, frame: 6, frames: [6, 14, 22], duration: 30, pose: 'special', finalLaunch: 3.2, bothSides: true, immune: true, cost: 8 },
+  },
+  goran: {
+    name: 'GORAN',
+    moves: ['SLAP · HEADBUTT · SLAM', 'BODY SPLASH', 'SUPLEX', 'SPINNING LARIAT'],
+    combo: [
+      { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab' },
+      { damage: 15, range: 22, depth: 11, height: 14, frame: 7, duration: 21, pose: 'cross' },
+      { damage: 30, range: 31, depth: 16, height: 18, frame: 11, duration: 33, pose: 'finish', launch: 4 },
+    ],
+    air: { damage: 24, reach: -10, range: 34, depth: 18, height: 21, frame: 2, duration: 30, pose: 'dive', launch: 3, air: true, vz: -2.6, vx: 1.7 },
+    throw: { damage: 34, frame: 18, duration: 36, pose: 'throw', side: -1, toss: 3, lift: 4 },
+    special: { damage: 30, range: 43, depth: 20, height: 26, frame: 12, duration: 38, pose: 'special', launch: 4.4, bothSides: true, immune: true, cost: 14, drift: 1.1 },
+  },
+};
 export const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 const dir = n => Math.sign(n) || 1;
 const base = (x, y) => ({ x, y, z: 0, vz: 0, vx: 0, facing: 1, pose: 'idle', invuln: 0, stun: 0, down: 0, bounce: false });
 const running = tick => tick % 16 < 8 ? 'run1' : 'run2';
 const breathing = tick => tick % 40 < 20 ? 'idle' : 'breath';
 
-export function makeHero(x, y) {
-  return { ...base(x, y), sprite: 'hero', hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0, jumpBuffer: 0, landing: 0, airUsed: false };
+export function makeHero(x, y, kind = 'rivet') {
+  return { ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0, jumpBuffer: 0, landing: 0, airUsed: false, grab: null };
 }
 
 export function makeEnemy(kind, x, y, stage, facing) {
@@ -40,7 +74,7 @@ export function makeEnemy(kind, x, y, stage, facing) {
   };
 }
 
-export const spriteInset = actor => actor.boss ? 40 : actor.sprite === 'hero' ? 34 : 12;
+export const spriteInset = actor => actor.boss ? 40 : actor.hero ? 34 : 12;
 function limitX(world, actor, x) {
   const margin = spriteInset(actor);
   return world.lock ? clamp(x, world.camera + margin, world.camera + VIEW_W - margin)
@@ -101,7 +135,7 @@ function intersects(attacker, target, move) {
 }
 
 function damage(world, attacker, target, move) {
-  if (target.hp <= 0 || target.invuln || target.down || !intersects(attacker, target, move)) return false;
+  if (target.hp <= 0 || target.invuln || target.down || target.attack?.move.immune || !intersects(attacker, target, move)) return false;
   const guarding = target.kind === 'blocker' && (attacker.x - target.x) * target.facing >= 0 && !target.stun;
   if (guarding && !move.launch) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
@@ -170,18 +204,73 @@ function heroAttack(world, hero, move, hit) {
 }
 
 function startAttack(hero) {
+  const { combo, air } = heroes[hero.sprite];
   if (hero.z > 0 || hero.vz > 0) {
     if (hero.airUsed) return;
     hero.airUsed = true;
-    hero.attack = { move: strikes.dive, tick: 0, hit: new Set() };
-    hero.vz = Math.min(hero.vz, -1.65);
-    hero.vx = hero.facing * 2.55;
+    hero.attack = { move: air, tick: 0, hit: new Set() };
+    hero.vz = Math.min(hero.vz, air.vz);
+    hero.vx = hero.facing * air.vx;
     hero.chain = hero.chainTimer = 0;
   } else {
     hero.chain = hero.chainTimer ? hero.chain % 3 + 1 : 1;
     hero.chainTimer = 36;
-    hero.attack = { move: [strikes.jab, strikes.cross, strikes.finish][hero.chain - 1], tick: 0, hit: new Set() };
+    hero.attack = { move: combo[hero.chain - 1], tick: 0, hit: new Set() };
   }
+}
+
+function startSpecial(world, hero) {
+  const { special } = heroes[hero.sprite];
+  if (hero.z || hero.vz || hero.attack?.move.cost) return;
+  if (hero.hp <= special.cost) {
+    world.particle('label', hero.x, hero.y, 42, 'LOW HP');
+    return;
+  }
+  releaseGrab(hero);
+  hero.hp -= special.cost;
+  hero.queued = hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
+  hero.attack = { move: special, tick: 0, hit: new Set() };
+  world.particle('label', hero.x, hero.y, 42, '-' + special.cost + ' HP');
+  world.sound('heavy');
+}
+
+const GRAB_RANGE = 17;
+function tryGrab(world, hero, facing) {
+  const target = world.enemies.find(enemy => enemy.hp && !enemy.boss && !enemy.down && !enemy.z
+    && !['entry', 'rush', 'leap'].includes(enemy.mode)
+    && (enemy.x - hero.x) * facing >= 0 && (enemy.x - hero.x) * facing <= GRAB_RANGE && Math.abs(enemy.y - hero.y) <= 7);
+  if (!target) return;
+  Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt' });
+  hero.grab = { target, timer: 70 };
+  hero.chain = hero.chainTimer = 0;
+  hero.pose = 'grab';
+  holdTarget(world, hero);
+  world.sound('punch');
+}
+
+function holdTarget(world, hero) {
+  const { target } = hero.grab;
+  target.x = limitX(world, target, hero.x + hero.facing * 17);
+  target.y = hero.y - .1;
+  target.facing = -hero.facing;
+}
+
+function releaseGrab(hero) {
+  if (!hero.grab) return;
+  Object.assign(hero.grab.target, { held: false, cooldown: 30 });
+  hero.grab = null;
+}
+
+function throwTarget(world, hero, move) {
+  const { target } = hero.grab;
+  const way = hero.facing * move.side;
+  releaseGrab(hero);
+  target.x = limitX(world, target, hero.x + way * 17);
+  target.hp = Math.max(0, target.hp - move.damage);
+  Object.assign(target, { down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down' });
+  world.registerHit();
+  if (!target.hp) world.defeat(target);
+  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy');
 }
 
 export function updateHero(world, held, tap) {
@@ -194,13 +283,14 @@ export function updateHero(world, held, tap) {
   const landed = motion(hero);
   if (landed) {
     hero.airUsed = false;
-    if (hero.attack?.move === strikes.dive) {
+    if (hero.attack?.move.air) {
       hero.attack = null;
       hero.vx = 0;
       hero.landing = 6;
     }
     world.particle('dust', hero.x, hero.y, 1);
   }
+  if (hero.grab && (hero.down || hero.stun || !hero.grab.target.hp)) releaseGrab(hero);
   if (hero.down) {
     if (!hero.z) hero.down--;
     hero.pose = 'down';
@@ -211,31 +301,55 @@ export function updateHero(world, held, tap) {
   } else {
     const x = Number(held('right')) - Number(held('left'));
     const y = Number(held('down')) - Number(held('up'));
-    const late = hero.attack && hero.attack.move !== strikes.dive && hero.attack.move.duration - hero.attack.tick <= 5;
+    if (tap('special')) startSpecial(world, hero);
+    const late = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss
+      && hero.attack.move.duration - hero.attack.tick <= 5;
     if (tap('jump')) hero.jumpBuffer = 6;
     hero.queued = Math.min(3, hero.queued + Number(tap('attack')));
-    if (x && (!hero.attack || late)) hero.facing = x;
-    if (hero.jumpBuffer && !hero.z && !hero.vz && (!hero.attack || late)) {
+    if (hero.grab && !hero.attack) {
+      if (hero.jumpBuffer) releaseGrab(hero);
+      else if (hero.queued) {
+        hero.queued = 0;
+        hero.attack = { move: heroes[hero.sprite].throw, tick: 0, hit: new Set() };
+      } else if (!--hero.grab.timer) releaseGrab(hero);
+    }
+    if (x && !hero.grab && (!hero.attack || late)) hero.facing = x;
+    if (hero.jumpBuffer && !hero.grab && !hero.z && !hero.vz && (!hero.attack || late)) {
       hero.jumpBuffer = 0;
       hero.attack = null;
       hero.landing = 0;
       hero.vz = 5.65;
       world.sound('jump');
     }
-    if (hero.queued && !hero.attack && !hero.landing && !hero.airUsed) {
+    if (hero.queued && !hero.grab && !hero.attack && !hero.landing && !hero.airUsed) {
       hero.queued--;
       startAttack(hero);
     }
     if (hero.jumpBuffer) hero.jumpBuffer--;
     if (hero.attack) {
       const attack = hero.attack;
-      hero.pose = attack.move.pose;
+      const { move } = attack;
+      hero.pose = move.pose;
       attack.tick++;
-      if (attack.tick === attack.move.frame || (attack.move === strikes.dive && attack.tick > attack.move.frame && hero.z)) {
-        heroAttack(world, hero, attack.move, attack.hit);
+      if (move.toss) {
+        if (hero.grab) {
+          if (attack.tick === move.frame) throwTarget(world, hero, move);
+          else holdTarget(world, hero);
+        }
+      } else if (move.frames) {
+        if (move.frames.includes(attack.tick)) {
+          attack.hit.clear();
+          heroAttack(world, hero, attack.tick === move.frames.at(-1) ? { ...move, launch: move.finalLaunch } : move, attack.hit);
+        }
+      } else if (attack.tick === move.frame || (move.air && attack.tick > move.frame && hero.z)) {
+        heroAttack(world, hero, move, attack.hit);
       }
-      if (attack.tick >= attack.move.duration) hero.attack = null;
+      if (move.drift) hero.x += hero.facing * move.drift;
+      if (attack.tick >= move.duration) hero.attack = null;
       if (hero.z) hero.y += y * .5;
+    } else if (hero.grab) {
+      hero.pose = 'grab';
+      holdTarget(world, hero);
     } else if (hero.landing) {
       hero.pose = 'land';
     } else {
@@ -248,6 +362,8 @@ export function updateHero(world, held, tap) {
   if (freeMovement) {
     const moving = Math.abs(hero.x - startX) > .01 || Math.abs(hero.y - startY) > .01;
     hero.pose = hero.z || hero.vz ? 'air' : moving ? running(world.tick) : breathing(world.tick);
+    const toward = Number(held('right')) - Number(held('left'));
+    if (toward && !hero.z && !hero.vz) tryGrab(world, hero, toward);
   }
 }
 
@@ -292,6 +408,7 @@ function execute(enemy, hero) {
 
 export function updateEnemy(world, enemy, index) {
   const hero = world.hero;
+  if (enemy.held && enemy.hp) return;
   const landed = motion(enemy);
   if (!enemy.hp) {
     if (!enemy.z && enemy.down) enemy.down--;

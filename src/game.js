@@ -336,6 +336,7 @@ function openCoop() {
 }
 
 function leave() {
+  if (mode === 'initials' && initialsEntry) saveInitials();
   attempt++;
   notice = '';
   hush();

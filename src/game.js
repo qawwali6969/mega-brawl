@@ -1,6 +1,6 @@
 import { muted, sound, startMusic, toggleMute, unlockAudio } from './audio.js';
 import { drawActor, drawPortrait, spritesReady } from './actors.js';
-import { SHOCK_TICKS, canCollectFood, clamp, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } from './entities.js';
+import { COMBO_TICKS, SHOCK_TICKS, canCollectFood, clamp, comboRank, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } from './entities.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
@@ -11,8 +11,15 @@ const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
 const screen = document.querySelector('#screen');
+const rotateOverlay = document.querySelector('#rotate-overlay');
+const pauseButton = document.querySelector('[data-key="pause"]');
 const waveGap = 42;
+const stageIntroTicks = 105;
+const bossIntroTicks = 90;
+const finisherFlashTicks = 9;
 let mode = 'title';
+let portrait = false;
+let portraitPaused = false;
 const roster = Object.keys(heroes);
 let pick = 0;
 let crt = true;
@@ -28,18 +35,23 @@ function score(amount) {
   try { localStorage.setItem('mega-brawl-best', String(best)); } catch {}
 }
 
-function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
+function load(stageIndex, heroHP = 100, lives = 3, points = 0, maxCombo = 0) {
   const stage = stages[stageIndex];
   const hero = makeHero(47, 184, roster[pick]);
   hero.hp = heroHP;
   world = {
     hero, stage, stageIndex, lives, score: points, sound, tick: 0, camera: 0, nextZone: 0,
-    intro: 105, lock: null, goFrom: null, enemies: [], props: stage.props.map(([x, y, sprite, food]) => ({ x, y, z: 0, sprite, food })),
-    drops: [], particles: [], freeze: 0, shake: 0, combo: 0, comboTimer: 0, defeated: 0,
-    impact(x, y, z, sprite, freeze, effect) {
+    intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
+    props: stage.props.map(([x, y, sprite, food]) => ({ x, y, z: 0, sprite, food })),
+    drops: [], particles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
+    combo: 0, comboTimer: 0, maxCombo, defeated: 0,
+    impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
       world.freeze = Math.max(world.freeze, freeze);
-      world.shake = Math.max(world.shake, freeze + 3);
+      kick(way * (freeze > 3 ? 4 : 2), lift, freeze + 3);
       world.particle(sprite, x, y, z);
+      const colors = sprite === 'block' ? ['#fffbe8', '#89eaff', '#6799fa'] : sprite === 'dust'
+        ? ['#fff0c8', '#cc9368', '#c56843'] : ['#fffbe8', '#ffd272', '#ff7947'];
+      burst(x, y, z, way, freeze > 3 ? 12 : 7, colors);
       sound(effect);
     },
     particle(sprite, x, y, z, label = '') {
@@ -48,21 +60,35 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
     },
     shockwave(x, y) {
       world.particles.push({ sprite: 'shock', x, y, z: 0, facing: 1, ttl: SHOCK_TICKS, life: SHOCK_TICKS });
-      world.shake = Math.max(world.shake, 10);
+      kick(0, 5, 11);
+      burst(x, y, 3, 0, 14, ['#fffbe8', '#ffc275', '#f87559']);
       sound('heavy');
     },
     resetCombo() { world.combo = world.comboTimer = 0; },
-    registerHit() { world.combo++; world.comboTimer = 85; },
-    defeat(enemy) {
+    registerHit() {
+      world.combo++;
+      world.comboTimer = COMBO_TICKS;
+      world.maxCombo = Math.max(world.maxCombo, world.combo);
+    },
+    defeat(enemy, way) {
       const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, boss: 1800 };
       score(points[enemy.kind]);
       world.defeated++;
       if (!enemy.boss && world.defeated % 4 === 0) drop(enemy.x, enemy.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
+      const finisher = enemy.boss || (world.lock && world.enemies.every(foe => !foe.hp));
+      burst(enemy.x, enemy.y, enemy.z + 20, way, finisher ? 20 : 10, ['#fffbe8', '#ffb180', '#ff6158']);
+      world.particle('label', enemy.x, enemy.y, enemy.z + 48, finisher ? 'K.O.!' : 'KO!');
+      if (enemy.boss) world.bossIntro = 0;
+      if (finisher) {
+        world.slowMo = 32;
+        world.flash = finisherFlashTicks;
+        kick(way * 6, 4, 13);
+      }
       sound('ko');
     },
-    breakProp(prop) {
+    breakProp(prop, way) {
       drop(prop.x, prop.y, prop.food);
-      world.impact(prop.x, prop.y, 9, 'dust', 3, 'heavy');
+      world.impact(prop.x, prop.y, 9, 'dust', 3, 'heavy', way);
       score(50);
     },
     loseLife() {
@@ -79,11 +105,30 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
   };
 }
 
+function kick(x, y, duration) {
+  if (Math.hypot(x, y) < Math.hypot(world.shakeX, world.shakeY)) return;
+  world.shakeX = x;
+  world.shakeY = y;
+  world.shake = duration;
+}
+
+function burst(x, y, z, way, count, colors) {
+  for (let i = 0; i < count; i++) {
+    const ttl = 12 + Math.floor(Math.random() * 13);
+    world.particles.push({
+      sprite: 'spark', x, y, z, ttl, life: ttl, color: colors[i % colors.length], size: i % 3 ? 1 : 2,
+      vx: (Math.random() - .5) * 4.5 + way * 1.6, vy: (Math.random() - .5) * 1.7,
+      vz: .5 + Math.random() * 2.9,
+    });
+  }
+}
+
 function drop(x, y, sprite) {
   world.drops.push({ x, y, sprite, age: 0 });
 }
 
 function command(action) {
+  if (portrait && (action === 'start' || action === 'pause')) return;
   unlockAudio();
   if (action === 'mute') {
     toggleMute();
@@ -98,7 +143,7 @@ function command(action) {
   } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
     if (mode === 'play') mode = 'pause';
     else if (mode === 'pause') mode = 'play';
-    clearTaps();
+    reset();
   } else if (action === 'start' && ['title', 'over', 'victory'].includes(mode)) {
     clearTaps();
     mode = 'select';
@@ -109,8 +154,9 @@ function command(action) {
 }
 
 function play() {
+  if (portrait) return;
   load(0);
-  clearTaps();
+  reset();
   mode = 'play';
   startMusic();
   sound('select');
@@ -126,12 +172,47 @@ function choose() {
   clearTaps();
 }
 
-const { held, tap, clearTaps } = bindInput(document.querySelector('.touch'), command, () => {
+const { held, tap, clearTaps, reset } = bindInput(document.querySelector('.touch'), command, () => {
   if (mode === 'play') mode = 'pause';
 });
 for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => { command(button.dataset.key); canvas.focus({ preventScroll: true }); });
 }
+
+function syncOrientation() {
+  const next = window.innerHeight > window.innerWidth;
+  if (next === portrait) return;
+  portrait = next;
+  screen.inert = portrait;
+  rotateOverlay.hidden = !portrait;
+  reset();
+  if (portrait && mode === 'play') {
+    mode = 'pause';
+    portraitPaused = true;
+  } else if (!portrait && portraitPaused) {
+    mode = 'play';
+    portraitPaused = false;
+  }
+}
+window.addEventListener('resize', syncOrientation);
+window.addEventListener('orientationchange', syncOrientation);
+syncOrientation();
+
+canvas.addEventListener('click', event => {
+  if (portrait) return;
+  if (['title', 'over', 'victory', 'pause'].includes(mode)) return command('start');
+  if (mode !== 'select') return;
+  const { left, top, width, height } = canvas.getBoundingClientRect();
+  const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
+  const i = Math.floor((x - 8) / 104);
+  if (y < 21 || y >= 178 || i < 0 || i >= roster.length || x - 8 - i * 104 >= 96) return;
+  unlockAudio();
+  if (pick === i) play();
+  else {
+    pick = i;
+    sound('select');
+  }
+});
 
 function spawnWave() {
   const { lock, camera, stageIndex } = world;
@@ -142,7 +223,10 @@ function spawnWave() {
     const enemy = makeEnemy(kind, x, y, stageIndex, fromLeft ? 1 : -1);
     if (enemy.boss) enemy.x = camera + VIEW_W - spriteInset(enemy);
     world.enemies.push(enemy);
-    if (kind === 'boss') sound('alarm');
+    if (enemy.boss) {
+      world.bossIntro = bossIntroTicks;
+      sound('alarm');
+    }
   });
 }
 
@@ -182,24 +266,43 @@ function encounters() {
 }
 
 function step() {
+  if (portrait) return;
   clock++;
   if (mode === 'select') return choose();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) mode = 'victory';
       else {
-        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score);
+        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score, world.maxCombo);
         mode = 'play';
       }
     }
     return;
   }
   if (mode !== 'play') return;
-  if (world.shake) world.shake--;
+  if (world.shake) {
+    world.shake--;
+    world.shakeX = world.shake ? world.shakeX * .76 : 0;
+    world.shakeY = world.shake ? world.shakeY * .76 : 0;
+  }
+  if (world.flash) world.flash--;
+  const slowFrame = world.slowMo && world.slowMo-- % 3 !== 0;
   if (world.freeze) { world.freeze--; return; }
+  if (slowFrame) return;
   world.tick++;
-  world.particles = world.particles.filter(particle => --particle.ttl);
+  world.particles = world.particles.filter(particle => {
+    if (!--particle.ttl) return false;
+    if (particle.sprite === 'spark' && particle.color) {
+      particle.x += particle.vx;
+      particle.y += particle.vy;
+      particle.z += particle.vz;
+      particle.vz -= .32;
+      return particle.z >= 0;
+    }
+    return true;
+  });
   if (world.intro) world.intro--;
+  if (world.bossIntro) world.bossIntro--;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
   updateHero(world, held, tap);
   clearTaps();
@@ -264,9 +367,19 @@ function hud() {
   text('×' + world.lives, 125, 18, { color: gold });
   text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
   text(world.stage.name, 164, 18, { color: gray });
-  text('SCORE', 313, 5, { align: 'right', color: gold });
-  text(String(world.score).padStart(7, '0'), 313, 17, { align: 'right' });
-  if (world.combo > 1) text(world.combo + ' HIT', 9, 33, { size: 14, color: mint });
+  text('SCORE', 313, 25, { align: 'right', color: gold });
+  text(String(world.score).padStart(7, '0'), 313, 35, { align: 'right' });
+  if (world.combo > 1) {
+    const rank = comboRank(world.combo);
+    const color = rank.startsWith('S') ? gold : rank === 'A' ? '#ff9aad' : mint;
+    const pop = Math.max(0, 4 - Math.floor((COMBO_TICKS - world.comboTimer) / 2));
+    const y = 34 - pop;
+    rect(6, y, 84, 22, '#160f2ce8');
+    rect(6, y, 23, 19, pop ? cream : color);
+    pixelText(ctx, rank, 17, y + 3, { align: 'center', scale: 2, color: ink, shade: null });
+    text(world.combo + ' HIT', 34, y + 6, { color: pop ? cream : color });
+    rect(6, y + 20, Math.ceil(84 * world.comboTimer / COMBO_TICKS), 2, color);
+  }
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
   if (boss) {
     centered(world.stage.boss, 34, 9, gold);
@@ -276,9 +389,15 @@ function hud() {
 function drawParticle(obj, x, y) {
   const age = obj.life - obj.ttl;
   if (obj.sprite === 'label') {
-    const pad = Math.ceil(pixelWidth(obj.label) / 2) + 4;
-    const color = obj.label.startsWith('+') ? mint : obj.label === 'ARMOR' ? '#83cafa' : gold;
-    text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 13), { color, size: 9, align: 'center' });
+    const finisher = obj.label === 'K.O.!';
+    const pad = Math.ceil(pixelWidth(obj.label, finisher ? 2 : 1) / 2) + 4;
+    const color = obj.label.startsWith('+') ? mint : obj.label === 'DODGE' || obj.label === 'ARMOR' ? '#83e4fa' : gold;
+    text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 15),
+      { color, size: finisher ? 14 : 9, align: 'center' });
+  } else if (obj.sprite === 'spark' && obj.color) {
+    ctx.globalAlpha = Math.min(1, obj.ttl / 6);
+    rect(x, Math.round(y - obj.z), obj.size, obj.size, obj.color);
+    ctx.globalAlpha = 1;
   } else if (obj.sprite === 'shock') {
     const [rx, ry] = shockSize(age);
     groundRing(x, y, rx, ry, age % 4 < 2 ? '#ffc27590' : '#f98d7890', cream);
@@ -306,12 +425,14 @@ function groundRing(x, y, rx, ry, band, rim) {
 function actorGround(obj, x, y) {
   const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
   shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
-  if (obj.kind === 'dasher' && obj.mode === 'rush') {
+  const dodge = obj.pose === 'dodge';
+  if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush')) {
+    const way = dodge ? obj.dodgeDir : obj.facing;
     for (const [distance, opacity] of [[16,.18],[8,.32]]) {
-      ctx.globalAlpha=opacity;
-      drawActor(ctx,obj,x-obj.facing*distance,y,world.tick);
+      ctx.globalAlpha = opacity;
+      drawActor(ctx, obj, x - way * distance, y, world.tick, dodge);
     }
-    ctx.globalAlpha=1;
+    ctx.globalAlpha = 1;
   }
   drawActor(ctx, obj, x, y, world.tick);
 }
@@ -335,13 +456,33 @@ function directionalTells() {
     }
   }
 }
+function introBanner(eyebrow, title, remaining, total, warning = false) {
+  const slide = clamp(Math.min(total - remaining + 1, remaining) / 13, 0, 1);
+  const x = Math.round((1 - slide) ** 2 * VIEW_W) * (remaining < 13 ? 1 : -1);
+  const accent = warning ? (world.tick % 16 < 8 ? '#ff625b' : gold) : mint;
+  ctx.save();
+  ctx.translate(x, 0);
+  rect(0, 69, VIEW_W, 37, '#080713e8');
+  rect(0, 69, VIEW_W, 1, '#382845');
+  rect(0, 105, VIEW_W, 1, '#382845');
+  rect(32, 69, 60, 2, accent);
+  rect(228, 104, 60, 2, gold);
+  for (let i = 0; i < 3; i++) {
+    rect(26 + i * 4, 78 + i * 3, 12, 1, accent);
+    rect(281 - i * 4, 94 - i * 3, 12, 1, gold);
+  }
+  centered(eyebrow, 75, 8, accent);
+  centered(title, 86, 14, warning ? cream : gold);
+  ctx.restore();
+}
+
 function scene() {
-  const offset = world.shake ? (world.shake % 2 ? -1 : 1) * (world.shake > 4 ? 2 : 1) : 0;
+  const offsetX = Math.round(world.shakeX), offsetY = Math.round(world.shakeY);
   const { lock } = world;
   const incoming = lock?.delay && lock.wave + 1 < lock.zone.waves.length;
-  if (offset) rect(0, 0, VIEW_W, VIEW_H, ink);
+  if (offsetX || offsetY) rect(0, 0, VIEW_W, VIEW_H, ink);
   ctx.save();
-  ctx.translate(offset, 0);
+  ctx.translate(offsetX, offsetY);
   drawStage(ctx, world.stageIndex, world.camera, world.tick);
   for (const boss of world.enemies) {
     if (!boss.boss || boss.pattern !== 'leap' || !['wind', 'leap'].includes(boss.mode)) continue;
@@ -372,6 +513,11 @@ function scene() {
   }
   directionalTells();
   ctx.restore();
+  if (world.flash) {
+    ctx.globalAlpha = world.flash / finisherFlashTicks * .32;
+    rect(0, 0, VIEW_W, VIEW_H, '#fff3cf');
+    ctx.globalAlpha = 1;
+  }
   if (lock) {
     for (const x of [8, VIEW_W - 9]) {
       rect(x, TOP - 3, 1, BOTTOM - TOP + 6, '#ffd38650');
@@ -388,12 +534,9 @@ function scene() {
     rect(257, 61, 56, 21, ink);
     text('GO →', 283, 64, { size: 14, color: gold, align: 'center' });
   }
-  if (world.intro > 0 && mode === 'play' && !incoming) {
-    rect(72, 64, 176, 27, '#171429eb');
-    rect(72, 64, 176, 1, '#685371');
-    centered(world.stage.district, 68, 7, mint);
-    centered(world.stage.name, 77, 10, gold);
-  }
+  if (mode !== 'play') return;
+  if (world.bossIntro) introBanner('WARNING // BOSS APPROACHING', world.stage.boss, world.bossIntro, bossIntroTicks, true);
+  else if (world.intro && !incoming) introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks);
 }
 
 function chromeWord(word, scale, colors) {
@@ -444,7 +587,7 @@ function title() {
   rect(74,192,172,21,'#130e29');
   rect(74,192,172,1,'#c17660');
   rect(74,212,172,1,'#503452');
-  centered('PRESS START', 196, 14, clock % 72 < 52 ? gold : '#ae805a');
+  centered('TAP / ENTER', 196, 14, clock % 72 < 52 ? gold : '#ae805a');
 }
 function select() {
   drawStage(ctx, 0, 60, clock);
@@ -470,7 +613,7 @@ function select() {
     text(label, 14, 182 + i * 8, { color: gold });
     text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 62, 182 + i * 8);
   });
-  centered('← → / STICK CHOOSE · J / HIT / ENTER FIGHT', 216, 8, gray);
+  centered('TAP / STICK CHOOSE · HIT / ENTER FIGHT', 216, 8, gray);
 }
 function overlay(heading, message, detail) {
   rect(0, 0, 320, 224, '#120e25a6');
@@ -482,13 +625,18 @@ function overlay(heading, message, detail) {
   centered(detail, 130, 8, mint);
 }
 function render() {
+  if (screen.dataset.mode !== mode) {
+    screen.dataset.mode = mode;
+    pauseButton.hidden = !['play', 'pause'].includes(mode);
+    pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
+  }
   if (mode === 'title') return title();
   if (mode === 'select') return select();
   scene();
-  if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'P / ESC / START TO RESUME');
-  else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 CLEAR BONUS');
-  else if (mode === 'over') overlay('GAME OVER', 'SCORE ' + world.score + '  /  BEST ' + best, 'ENTER / START TO RETRY');
-  else if (mode === 'victory') overlay('VICTORY', 'LOWTOWN IS YOURS  /  SCORE ' + world.score, 'ENTER / START TO PLAY AGAIN');
+  if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'TAP / P / ESC TO RESUME');
+  else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 BONUS / BEST COMBO ' + world.maxCombo);
+  else if (mode === 'over') overlay('GAME OVER', 'SCORE ' + world.score + '  /  BEST ' + best, 'TAP / ENTER TO RETRY');
+  else if (mode === 'victory') overlay('VICTORY', 'LOWTOWN IS YOURS  /  SCORE ' + world.score, 'TAP / ENTER TO PLAY AGAIN');
 }
 
 let before = 0;

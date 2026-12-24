@@ -1,6 +1,7 @@
 const mappings = {
   ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
   KeyJ: 'attack', KeyZ: 'attack', Space: 'jump', KeyK: 'jump', KeyX: 'jump',
+  ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyU: 'dodge',
   KeyL: 'special', KeyV: 'special', Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
 };
 const commands = new Set(['start', 'pause', 'mute', 'crt']);
@@ -106,5 +107,5 @@ export function bindInput(touch, command, pauseOnBlur) {
   window.addEventListener('pointerup', event => release(event.pointerId));
   window.addEventListener('pointercancel', event => release(event.pointerId));
   touch.addEventListener('contextmenu', event => event.preventDefault());
-  return { held, tap, clearTaps };
+  return { held, tap, clearTaps, reset };
 }

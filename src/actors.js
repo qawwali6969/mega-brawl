@@ -3,7 +3,7 @@ const sheets = new Map();
 
 const heroPoses = file => ({
   file, idle: 'idle', run1: 'walk', jab: 'jab', cross: 'cross', finish: 'finish', air: 'walk', dive: 'dive',
-  grab: 'grab', throw: 'throw', special: 'special', land: 'idle', wind: 'idle',
+  grab: 'grab', throw: 'throw', special: 'special', land: 'idle', wind: 'idle', dodge: 'dive',
 });
 
 const poses = {
@@ -54,8 +54,8 @@ export function drawPortrait(ctx, name, x, y) {
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
-export function drawActor(ctx, entity, x, y, tick) {
-  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss) return;
+export function drawActor(ctx, entity, x, y, tick, ghost = false) {
+  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash && entity.pose !== 'dodge') return;
   const map = poses[entity.sprite];
   const { image, frames } = sheets.get(map.file);
   const pose = entity.pose;
@@ -77,7 +77,9 @@ export function drawActor(ctx, entity, x, y, tick) {
     ctx.globalAlpha = alpha;
     ctx.filter = 'none';
   }
-  if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
+  if (ghost) ctx.filter = 'brightness(0) invert(94%) sepia(70%) saturate(700%) hue-rotate(125deg)';
+  else if (entity.hitFlash > 0) ctx.filter = 'brightness(2.4) contrast(1.2)';
+  else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
   draw(0, 0);
   ctx.restore();
 }

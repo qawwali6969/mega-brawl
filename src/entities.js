@@ -56,13 +56,28 @@ export const heroes = {
   },
 };
 export const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+export const COMBO_TICKS = 110;
+export function comboRank(count) {
+  if (count >= 25) return 'SS';
+  if (count >= 16) return 'S';
+  if (count >= 11) return 'A';
+  if (count >= 7) return 'B';
+  if (count >= 4) return 'C';
+  if (count >= 2) return 'D';
+  return '';
+}
+
+const DODGE_TICKS = 16;
 const dir = n => Math.sign(n) || 1;
-const base = (x, y) => ({ x, y, z: 0, vz: 0, vx: 0, facing: 1, pose: 'idle', invuln: 0, stun: 0, down: 0, bounce: false });
+const base = (x, y) => ({ x, y, z: 0, vz: 0, vx: 0, facing: 1, pose: 'idle', invuln: 0, hitFlash: 0, stun: 0, down: 0, bounce: false });
 const running = tick => tick % 16 < 8 ? 'run1' : 'run2';
 const breathing = tick => tick % 40 < 20 ? 'idle' : 'breath';
 
 export function makeHero(x, y, kind = 'rivet') {
-  return { ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0, jumpBuffer: 0, landing: 0, airUsed: false, grab: null };
+  return {
+    ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
+    jumpBuffer: 0, landing: 0, airUsed: false, grab: null, dodge: 0, dodgeCooldown: 0, dodgeDir: 1,
+  };
 }
 
 export function makeEnemy(kind, x, y, stage, facing) {
@@ -136,13 +151,15 @@ function intersects(attacker, target, move) {
 
 function damage(world, attacker, target, move) {
   if (target.hp <= 0 || target.invuln || target.down || target.attack?.move.immune || !intersects(attacker, target, move)) return false;
+  const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
   const guarding = target.kind === 'blocker' && (attacker.x - target.x) * target.facing >= 0 && !target.stun;
   if (guarding && !move.launch) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
-    world.impact(target.x, target.y, target.z + 23, 'block', 3, 'clang');
+    world.impact(target.x, target.y, target.z + 23, 'block', 3, 'clang', way);
     return true;
   }
   target.hp = Math.max(0, target.hp - move.damage);
+  target.hitFlash = 5;
   const armor = target.hp > 0 && ((target.kind === 'heavy' && target.mode === 'wind') ||
     (target.boss && ['wind', 'rush', 'leap'].includes(target.mode)));
   if (!armor) {
@@ -167,12 +184,13 @@ function damage(world, attacker, target, move) {
     world.resetCombo();
   } else {
     world.registerHit();
-    if (!target.hp) world.defeat(target);
+    if (!target.hp) world.defeat(target, way);
   }
   const heavyArmor = armor && target.kind === 'heavy';
   if (guarding || heavyArmor) world.particle('label', target.x, target.y, target.z + 42, guarding ? 'GUARD BREAK' : 'ARMOR');
   world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
-    move.launch ? 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch');
+    move.launch ? 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch', way,
+    move.air || move === strikes.slam || move === strikes.shock ? 3 : 0);
   return true;
 }
 
@@ -199,7 +217,7 @@ function heroAttack(world, hero, move, hit) {
   for (const prop of world.props) {
     if (prop.broken || !intersects(hero, prop, move)) continue;
     prop.broken = true;
-    world.breakProp(prop);
+    world.breakProp(prop, hero.facing);
   }
 }
 
@@ -267,10 +285,22 @@ function throwTarget(world, hero, move) {
   releaseGrab(hero);
   target.x = limitX(world, target, hero.x + way * 17);
   target.hp = Math.max(0, target.hp - move.damage);
-  Object.assign(target, { down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down' });
+  Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down' });
   world.registerHit();
-  if (!target.hp) world.defeat(target);
-  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy');
+  if (!target.hp) world.defeat(target, way);
+  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3);
+}
+
+function startDodge(world, hero, direction) {
+  hero.dodge = DODGE_TICKS;
+  hero.dodgeCooldown = 28;
+  hero.dodgeDir = hero.facing = direction || hero.facing;
+  hero.invuln = Math.max(hero.invuln, DODGE_TICKS);
+  hero.attack = null;
+  hero.vx = hero.queued = hero.landing = hero.jumpBuffer = 0;
+  world.particle('dust', hero.x, hero.y, 1);
+  world.particle('label', hero.x, hero.y, 38, 'DODGE');
+  world.sound('dodge');
 }
 
 export function updateHero(world, held, tap) {
@@ -278,6 +308,8 @@ export function updateHero(world, held, tap) {
   const startX = hero.x, startY = hero.y;
   let freeMovement = false;
   if (hero.invuln) hero.invuln--;
+  if (hero.hitFlash) hero.hitFlash--;
+  if (hero.dodgeCooldown) hero.dodgeCooldown--;
   if (hero.chainTimer) hero.chainTimer--;
   if (hero.landing) hero.landing--;
   const landed = motion(hero);
@@ -301,9 +333,21 @@ export function updateHero(world, held, tap) {
   } else {
     const x = Number(held('right')) - Number(held('left'));
     const y = Number(held('down')) - Number(held('up'));
-    if (tap('special')) startSpecial(world, hero);
-    const late = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss
+    const lateRecovery = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss
       && hero.attack.move.duration - hero.attack.tick <= 5;
+    if (tap('dodge') && !hero.dodge && !hero.dodgeCooldown && !hero.grab && !hero.z && !hero.vz && (!hero.attack || lateRecovery)) {
+      startDodge(world, hero, x);
+    }
+    if (hero.dodge) {
+      hero.pose = 'dodge';
+      hero.x += hero.dodgeDir * (2.6 + 1.2 * hero.dodge / DODGE_TICKS);
+      hero.y += y * .8;
+      hero.dodge--;
+      slidePastProps(world, hero, startX, startY);
+      return;
+    }
+    if (tap('special')) startSpecial(world, hero);
+    const late = lateRecovery && !hero.attack.move.cost;
     if (tap('jump')) hero.jumpBuffer = 6;
     hero.queued = Math.min(3, hero.queued + Number(tap('attack')));
     if (hero.grab && !hero.attack) {
@@ -408,6 +452,7 @@ function execute(enemy, hero) {
 
 export function updateEnemy(world, enemy, index) {
   const hero = world.hero;
+  if (enemy.hitFlash) enemy.hitFlash--;
   if (enemy.held && enemy.hp) return;
   const landed = motion(enemy);
   if (!enemy.hp) {

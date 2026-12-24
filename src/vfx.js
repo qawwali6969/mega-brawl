@@ -246,7 +246,7 @@ export function drawEffect(ctx, effect, x, y) {
 }
 
 export const CALLOUT_TICKS = 34;
-const rank = { 'POW!': 1, 'BAM!': 2, 'BOOM!': 3, 'KO!': 4, 'K.O.!': 5 };
+const rank = { 'POW!': 1, 'BAM!': 2, 'BOOM!': 3, 'KO!': 4, 'K.O.!': 5, 'REVIVED!': 6, 'TEAM SUPER!': 7 };
 
 // Nearby fresh callouts never stack: the stronger word wins.
 export function addCallout(particles, word, x, y, z) {
@@ -277,15 +277,45 @@ function polygon(ctx, points, color) {
   }
 }
 
+export function drawTeamSuper(ctx, particle, x, y, width, height) {
+  const age = particle.life - particle.ttl;
+  const colors = ['#77eaff', '#ff87cc', '#ffdb75'];
+  const core = y - 18;
+  ctx.save();
+  ctx.globalAlpha = Math.min(.8, particle.ttl / 24);
+  for (let i = 0; i < 8; i++) {
+    const side = i % 2 ? -1 : 1;
+    const tip = side < 0 ? -8 : width + 8;
+    const end = height / 2 + ((i * 47 + age * 3) % 160) - 66;
+    const spread = Math.max(1, 10 - Math.floor(age / 4));
+    polygon(ctx, [[x, core], [tip, end - spread], [tip, end + spread]], colors[i % 3]);
+    polygon(ctx, [[x, core], [tip, end - 1], [tip, end + 2]], '#fffbe8');
+  }
+  for (let i = 0; i < 32; i++) {
+    const angle = i * Math.PI / 16;
+    const radius = 12 + age * (3 + i % 5) + (i * 19) % 39;
+    const px = Math.round(x + Math.cos(angle) * radius);
+    const py = Math.round(core + Math.sin(angle) * radius * .55);
+    const size = i % 4 === 0 ? 7 : 3;
+    ctx.fillStyle = colors[i % 3];
+    ctx.fillRect(px - size, py, size * 2 + 1, 2);
+    ctx.fillRect(px, py - size, 2, size * 2 + 1);
+    ctx.fillStyle = '#fffbe8';
+    ctx.fillRect(px, py, 2, 2);
+  }
+  ctx.restore();
+}
+
 const burstColors = {
   'POW!': ['#e5484f', '#ffd23f', '#fffbe8'], 'BAM!': ['#5a47c9', '#5cd8f0', '#fff4a8'],
   'BOOM!': ['#a3243f', '#ff7a2f', '#ffe66b'], 'KO!': ['#8c1f4a', '#ff4f5e', '#ffe66b'],
   'K.O.!': ['#8c1f4a', '#ff4f5e', '#ffe66b'],
+  'REVIVED!': ['#186568', '#4aca9c', '#dbffad'], 'TEAM SUPER!': ['#4b289e', '#fe5dae', '#9ff9ff'],
 };
 const callouts = new Map();
 function calloutArt(word) {
   if (callouts.has(word)) return callouts.get(word);
-  const big = word === 'K.O.!';
+  const big = word === 'K.O.!' || word === 'TEAM SUPER!';
   const scale = big ? 3 : 2;
   const textWidth = pixelWidth(word, scale);
   const rx = Math.ceil(textWidth / 2) + (big ? 15 : 11), ry = big ? 25 : 18;

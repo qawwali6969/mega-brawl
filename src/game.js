@@ -4,7 +4,7 @@ import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } fro
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { drawCombo } from './combo.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
-import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
+import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons } from './entities.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
@@ -13,7 +13,7 @@ import { pixelText, pixelWidth } from './pixels.js';
 import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { isHighScore, loadBest, loadScores, recordScore } from './scores.js';
 import { items, shadow } from './sprites.js';
-import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, palettes, vfxFrames } from './vfx.js';
+import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawTeamSuper, palettes, vfxFrames } from './vfx.js';
 
 const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -705,6 +705,7 @@ function step() {
   clearTaps();
   coop?.session?.clearTaps();
   if (mode !== 'play') return;
+  updateTeamSpecial(world);
   coordinateEnemies(world);
   world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
   world.enemies = world.enemies.filter(enemy => enemy.hp || enemy.down);
@@ -713,6 +714,8 @@ function step() {
   for (const particle of world.particles) {
     if (particle.sprite === 'shock') updateShockwave(world, particle);
   }
+  updateRevives(world);
+  if (mode !== 'play') return;
   world.drops = world.drops.filter(drop => {
     const { sprite, x, y } = drop;
     drop.age++;
@@ -918,7 +921,7 @@ function dialogueBox() {
 }
 function drawParticle(obj, x, y) {
   const age = obj.life - obj.ttl;
-  if (obj.sprite === 'callout') return;
+  if (obj.sprite === 'callout' || obj.sprite === 'teamSuper') return;
   if (obj.sprite === 'label') {
     const pad = Math.ceil(pixelWidth(obj.label) / 2) + 4;
     const color = obj.label.startsWith('+') || obj.label === 'JUGGLE!' ? mint
@@ -959,6 +962,17 @@ function groundRing(x, y, rx, ry, band, rim) {
     rect(x - outer, y + dy, 1, 1, rim);
     rect(x + outer, y + dy, 1, 1, rim);
   }
+}
+function revivePrompt(hero, x, y) {
+  const active = hero.reviveProgress > 0;
+  const color = active ? mint : world.tick % 30 < 15 ? gold : '#fb866e';
+  rect(x - 28, y - 3, 56, 23, ink);
+  rect(x - 27, y - 2, 54, 1, color);
+  text('REVIVE', x, y, { align: 'center', color });
+  rect(x - 24, y + 9, 48, 5, '#26324b');
+  rect(x - 24, y + 9, Math.ceil(48 * hero.reviveProgress / REVIVE_HOLD), 5, mint);
+  rect(x - 24, y + 16, 48, 2, '#36223d');
+  rect(x - 24, y + 16, Math.ceil(48 * hero.reviveTimer / REVIVE_TICKS), 2, color);
 }
 function actorGround(obj, x, y) {
   const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
@@ -1124,15 +1138,29 @@ function scene() {
   }
   directionalTells();
   for (const particle of world.particles) {
-    if (particle.sprite !== 'callout') continue;
-    drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W);
+    if (particle.sprite !== 'teamSuper') continue;
+    const x = Math.round(particle.x - world.camera), y = Math.round(particle.y);
+    const age = particle.life - particle.ttl;
+    ctx.globalAlpha = Math.min(1, particle.ttl / 10);
+    groundRing(x, y, 22 + age * 8, 9 + age * 2, '#6e76e9a0', '#9ff9ff');
+    groundRing(x, y, 12 + age * 5, 5 + age, '#f067b1a0', '#fffbbf');
+    ctx.globalAlpha = 1;
+    drawTeamSuper(ctx, particle, x, y, VIEW_W, VIEW_H);
   }
   if (world.heroes) {
     for (const hero of fighters) {
+      if (hero.reviveTimer) continue;
       const mine = coop?.type !== 'local' && hero.id === coop?.you;
       text(mine ? 'YOU' : hero.slot + 1 + 'P', Math.round(hero.x - world.camera), Math.round(hero.y - hero.z) - 70,
         { align: 'center', color: playerColors[hero.slot] });
     }
+    for (const hero of fighters) {
+      if (hero.reviveTimer) revivePrompt(hero, Math.round(hero.x - world.camera), Math.round(hero.y) - 59);
+    }
+  }
+  for (const particle of world.particles) {
+    if (particle.sprite !== 'callout') continue;
+    drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W);
   }
   ctx.restore();
   if (world.flash) {

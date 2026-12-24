@@ -1,0 +1,22 @@
+{
+  "landmark_0_0_load": 1,
+  "landmark_0_0": 2,
+  "landmark_0_1": 2,
+  "landmark_0_1_beam": 4,
+  "landmark_1_0": 1,
+  "landmark_1_1": 1,
+  "landmark_1_1_car": 1,
+  "landmark_2_0": 2,
+  "landmark_2_1": 3,
+  "landmark_3_0": 6,
+  "landmark_3_1": 4,
+  "landmark_4_0": 4,
+  "landmark_4_1": 2,
+  "landmark_5_0": 1,
+  "landmark_5_1": 2,
+  "landmark_6_0": 1,
+  "landmark_6_0_arc": 3,
+  "landmark_6_1": 8,
+  "landmark_7_0": 4,
+  "landmark_7_1": 3
+}

@@ -29,6 +29,10 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 3. Save it as `assets/raw/<name>_react.png` (not committed) and run `python3 assets/generate_reactions.py`. It scales, outlines, matches the palette and packs the row without moving existing frames.
 4. Run `node --test` and look at the frame in the game at 320x224, not at the generator's size.
 
+## Stage landmarks
+
+Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Generate them with the stage's `near.png` as the style reference: one object in side view, base flat, no lettering (the game writes it on blank plates with `pixelText`), on flat magenta. Save as `assets/raw/landmark_<stage>_<0|1>.png` (not committed), then run `python3 assets/generate_landmarks.py` and `python3 assets/gen_art.py`. The first keys, scales and animates the raw art into `assets/sprites/landmarks/`; its crop boxes are in raw or output pixels, so check them after replacing an image.
+
 ## Next art worth making
 
 - A second impact frame for each finisher, so the held hit is not a still.

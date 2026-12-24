@@ -1,6 +1,7 @@
 import { muted, sound, startMusic, toggleMute, unlockAudio } from './audio.js';
 import { drawActor, drawPortrait, spritesReady } from './actors.js';
 import { SHOCK_TICKS, canCollectFood, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } from './entities.js';
+import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
 import { drawStage } from './scenery.js';
@@ -10,16 +11,6 @@ const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
 const screen = document.querySelector('#screen');
-const mappings = {
-  ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
-  KeyJ: 'attack', KeyZ: 'attack', Space: 'jump', KeyK: 'jump', KeyX: 'jump',
-  KeyL: 'special', KeyV: 'special', Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
-};
-const pressed = new Map();
-const taps = new Map();
-const held = action => [...pressed.values()].includes(action);
-const tap = action => taps.get(action) ?? 0;
-const queueTap = action => taps.set(action, tap(action) + 1);
 const waveGap = 42;
 let mode = 'title';
 const roster = Object.keys(heroes);
@@ -107,9 +98,9 @@ function command(action) {
   } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
     if (mode === 'play') mode = 'pause';
     else if (mode === 'pause') mode = 'play';
-    taps.clear();
+    clearTaps();
   } else if (action === 'start' && ['title', 'over', 'victory'].includes(mode)) {
-    taps.clear();
+    clearTaps();
     mode = 'select';
     sound('select');
   } else if (action === 'start' && mode === 'select') {
@@ -119,7 +110,7 @@ function command(action) {
 
 function play() {
   load(0);
-  taps.clear();
+  clearTaps();
   mode = 'play';
   startMusic();
   sound('select');
@@ -132,42 +123,14 @@ function choose() {
     sound('select');
   }
   if (tap('attack') || tap('jump')) play();
-  taps.clear();
+  clearTaps();
 }
 
-const commands = new Set(['start', 'pause', 'mute', 'crt']);
-window.addEventListener('keydown', event => {
-  const action = mappings[event.code];
-  if (!action || (event.target instanceof HTMLButtonElement && ['Enter', 'Space'].includes(event.code))) return;
-  event.preventDefault();
-  if (!event.repeat) {
-    if (commands.has(action)) command(action);
-    else {
-      pressed.set(event.code, action);
-      queueTap(action);
-    }
-  }
-});
-window.addEventListener('keyup', event => pressed.delete(event.code));
-window.addEventListener('blur', () => {
-  pressed.clear();
-  taps.clear();
+const { held, tap, clearTaps } = bindInput(document.querySelector('.touch'), command, () => {
   if (mode === 'play') mode = 'pause';
 });
 for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => { command(button.dataset.key); canvas.focus({ preventScroll: true }); });
-}
-for (const button of document.querySelectorAll('[data-hold]')) {
-  button.addEventListener('pointerdown', event => {
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    const action = button.dataset.hold;
-    pressed.set(event.pointerId, action);
-    queueTap(action);
-  });
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    button.addEventListener(event, event => pressed.delete(event.pointerId));
-  }
 }
 
 function spawnWave() {
@@ -239,7 +202,7 @@ function step() {
   if (world.intro) world.intro--;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
   updateHero(world, held, tap);
-  taps.clear();
+  clearTaps();
   if (mode !== 'play') return;
   coordinateEnemies(world);
   world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
@@ -529,7 +492,7 @@ function select() {
     text(label, 14, 182 + i * 8, { color: gold });
     text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 62, 182 + i * 8);
   });
-  centered('← → CHOOSE · J / ENTER FIGHT', 216, 8, gray);
+  centered('← → / STICK CHOOSE · J / HIT / ENTER FIGHT', 216, 8, gray);
 }
 function overlay(heading, message, detail) {
   rect(0, 0, 320, 224, '#120e25a6');

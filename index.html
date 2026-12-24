@@ -24,14 +24,14 @@
           <button type="button" data-key="crt" aria-pressed="true">CRT <b id="crt-status">ON</b></button>
         </div>
       </div>
-    <div class="touch" aria-label="Touch game controls">
-      <div class="directions">
-        <button type="button" data-hold="up" aria-label="Move up">▲</button>
-        <button type="button" data-hold="left" aria-label="Move left">◀</button>
-        <button type="button" data-hold="down" aria-label="Move down">▼</button>
-        <button type="button" data-hold="right" aria-label="Move right">▶</button>
+    <div class="touch" role="group" aria-label="Touch game controls">
+      <div class="joystick" role="img" aria-label="Movement joystick">
+        <span class="joystick-thumb" aria-hidden="true"></span>
       </div>
-      <div class="actions"><button type="button" data-hold="attack">HIT</button><button type="button" data-hold="jump">JUMP</button><button type="button" data-hold="special">SP</button></div>
+      <div class="actions">
+        <button type="button" data-action="jump">JUMP</button>
+        <button type="button" data-action="attack" aria-label="Attack">HIT</button>
+      </div>
     </div>
   </main>
   <script type="module" src="./src/game.js"></script>

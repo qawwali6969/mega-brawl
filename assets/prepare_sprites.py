@@ -18,6 +18,9 @@ ENEMIES = {
 MOVE = ("jab", "cross", "finish", "special")
 HERO_MISC = (("idle", 2), ("dive", 1), ("grab", 1), ("throw", 2), ("hurt", 1))
 ENEMY_MISC = (("idle", 2), ("hurt", 1))
+# These have a single raw/<name>.png holding two rows of figures.
+ANIMATED_ENEMIES = {"thrower": 56, "grappler": 60, "spinner": 56}
+ENEMY_FRAMES = (("walk", 4), ("attack", 3), ("hurt", 1))
 ENEMY_SHEETS = {
     "brawler": {"walk": 6, "attack": 4},
     "dasher": {"walk": 6, "attack": 4},
@@ -220,6 +223,17 @@ def animations(name, height):
     return anims
 
 
+def single_sheet(name, height):
+    with Image.open(ROOT / "raw" / f"{name}.png") as source:
+        image = key_background(source, name)
+    parts = [art for art, _ in figures(image, sum(count for _, count in ENEMY_FRAMES), rows=2)]
+    scale = height / parts[0].height
+    parts = iter(parts)
+    anims = {anim: [(shrink(next(parts), scale), 0) for _ in range(count)] for anim, count in ENEMY_FRAMES}
+    anims["idle"] = [anims["walk"][0]] * 2
+    return anims
+
+
 def palette(arts):
     """One shared palette per character, so colors do not shimmer between frames."""
     raw = b"".join(art.tobytes() for art in arts)
@@ -235,7 +249,7 @@ def quantize(art, colors):
 
 
 def build_sheet(name, height):
-    anims = animations(name, height)
+    anims = (single_sheet if name in ANIMATED_ENEMIES else animations)(name, height)
     colors = palette([art for frames in anims.values() for art, _ in frames])
     anims = {anim: [(quantize(art, colors), lift) for art, lift in frames] for anim, frames in anims.items()}
     # The supplied sheets have hit reactions but no lying frames. Bake that pose from the reaction.
@@ -295,8 +309,9 @@ def main():
     (ROOT / "sprites").mkdir(parents=True, exist_ok=True)
     path = ROOT / "sprites" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    for name, height in (HEROES | ENEMIES).items():
-        if any((ROOT / "raw").glob(f"{name}_*.png")):
+    for name, height in (HEROES | ENEMIES | ANIMATED_ENEMIES).items():
+        pattern = f"{name}.png" if name in ANIMATED_ENEMIES else f"{name}_*.png"
+        if any((ROOT / "raw").glob(pattern)):
             manifest[name] = build_sheet(name, height)
         elif name in manifest:
             print(f"Keeping existing {name}: no raw art")

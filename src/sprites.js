@@ -26,6 +26,7 @@ const arts = {
   spark: ['........w........','..h.....h....w...','...h....h...h....','.....w..ww.w.....','h.....wwyw...h...','..w..wyyyww...w..','....hwwwww.......','....w.hwy..w.....','...h...h....h....','.......w.........'],
   block: ['........w........','..c.....c....w...','...c....c...c....','.....w..ww.w.....','c.....wwcw...c...','..w..wcccww...w..','....cwwwww.......','....w.cwc..w.....','...c...c....c....','.......w.........'],
   dust: ['.......ooo.....','...ooouuuo.oo..','..ouuuuuoouuo..','.oumuumouuuoo..','..oo.oo.oooo...'],
+  knife: ['.....oooooo..','.oooocwwwwcoo','obbbbbcowwwo.','.ooooo.oooo..'],
 };
 const defaultColors={
   o:'#110e23',h:'#ffe584',s:'#d68c3c',b:'#8f442e',m:'#703033',u:'#432341',

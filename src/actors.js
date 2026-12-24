@@ -6,6 +6,8 @@ const sheets = new Map();
 const sheetNames = { boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex' };
 // Game ticks per walk frame.
 const stride = { rivet: 5, nika: 4, goran: 6, brawler: 6, dasher: 5, blocker: 7, jumper: 6, heavy: 8, boss1: 4, boss2: 6, boss3: 4 };
+// These are walked by their pose number (run1-run4) and swing in three frames.
+const posed = ['thrower', 'grappler', 'spinner'];
 const swings = ['jab', 'cross', 'finish', 'special'];
 
 // Swing sheets hold windup, mid-swing, impact and follow-through.
@@ -28,7 +30,8 @@ function heroFrame(entity, tick) {
   }
   if (pose === 'throw') return [pose, move && entity.attack.tick < move.frame ? 0 : 1];
   if (pose === 'air') return ['walk', 2];
-  if (pose === 'dive' || pose === 'grab') return [pose, 0];
+  if (pose === 'dive' || pose === 'dodge') return ['dive', 0];
+  if (pose === 'grab') return [pose, 0];
   return ['idle', pose === 'breath' || pose === 'land' ? 1 : 0];
 }
 
@@ -42,21 +45,28 @@ function strikeFrame(kind, timer) {
 function enemyFrame(entity) {
   const { kind, mode, timer, pose } = entity;
   const hops = kind === 'jumper';
+  if (posed.includes(kind)) {
+    if (mode === 'wind') return ['attack', 0];
+    if (pose === 'follow') return ['attack', 2];
+    if (mode === kind || ['throw', 'lunge', 'spin'].includes(mode)) return ['attack', 1];
+    return ['idle', 0];
+  }
   if (mode === 'wind') return hops ? ['walk', 0] : ['attack', 0];
   if (mode === 'strike') return ['attack', strikeFrame(kind, timer)];
-  if (mode === 'rush') return ['attack', timer > 22 ? 1 : 2];
+  if (mode === 'rush') return ['attack', timer > 22 ? 1 : timer > 6 ? 2 : 3];
   if (mode === 'leap') return ['air', pose === 'dive' ? 2 : entity.vz > 3 ? 0 : 1];
   return ['idle', pose === 'breath' ? 1 : 0];
 }
 
 export function frameFor(entity, tick) {
   const { pose, mode } = entity;
-  // The first part of a recovery finishes the swing before the hurt pose shows.
-  if (mode === 'recover' && pose === 'hurt' && !entity.stun && !entity.held && entity.timer > 18) {
-    return entity.kind === 'jumper' ? ['walk', 3] : ['attack', 3];
+  // The first part of a boss recovery holds the end of the attack before the hurt pose shows.
+  if (entity.boss && mode === 'recover' && pose === 'hurt' && !entity.stun && !entity.held && entity.timer > 18) {
+    return entity.pattern === 'leap' ? ['air', 2] : ['attack', 3];
   }
   if (pose === 'hurt' || pose === 'down') return [pose, 0];
-  if (pose === 'run1' || pose === 'run2') {
+  if (pose.startsWith('run')) {
+    if (posed.includes(entity.sprite)) return ['walk', pose.slice(3) - 1];
     const length = entity.sprite === 'jumper' ? 4 : 6;
     return ['walk', Math.floor(tick / stride[entity.sprite]) % length];
   }
@@ -81,8 +91,8 @@ export function drawPortrait(ctx, name, x, y) {
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
-export function drawActor(ctx, entity, x, y, tick) {
-  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss) return;
+export function drawActor(ctx, entity, x, y, tick, tint) {
+  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash && entity.pose !== 'dodge') return;
   const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
   const { pose } = entity;
   const [anim, index] = frameFor(entity, tick);
@@ -103,7 +113,9 @@ export function drawActor(ctx, entity, x, y, tick) {
     ctx.globalAlpha = alpha;
     ctx.filter = 'none';
   }
-  if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
+  if (tint) ctx.filter = tint;
+  else if (entity.hitFlash > 0) ctx.filter = 'brightness(2.4) contrast(1.2)';
+  else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
   draw(0, 0);
   ctx.restore();
 }

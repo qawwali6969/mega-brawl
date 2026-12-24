@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { bindInput } from './src/input.js';
+
+class Control extends EventTarget {
+  attributes = new Map();
+  captured = new Set();
+  dataset = {};
+
+  setPointerCapture(id) { this.captured.add(id); }
+  hasPointerCapture(id) { return this.captured.has(id); }
+  releasePointerCapture(id) { this.captured.delete(id); }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  removeAttribute(name) { this.attributes.delete(name); }
+}
+
+function fire(target, type, fields = {}) {
+  const event = Object.assign(new Event(type, { cancelable: true }), fields);
+  target.dispatchEvent(event);
+  return event;
+}
+
+function point(target, type, pointerId, clientX = 50, clientY = 50) {
+  fire(target, type, { button: 0, pointerId, clientX, clientY });
+}
+
+function controls() {
+  const window = new EventTarget();
+  window.HTMLButtonElement = Control;
+  const document = new EventTarget();
+  document.defaultView = window;
+  const thumb = { offsetWidth: 32, offsetHeight: 32, style: new Control() };
+  thumb.style.setProperty = thumb.style.setAttribute;
+  thumb.style.removeProperty = thumb.style.removeAttribute;
+  const touch = new Control(), stick = new Control(), jump = new Control(), attack = new Control();
+  const dodge = new Control(), special = new Control();
+  touch.ownerDocument = document;
+  touch.querySelector = () => stick;
+  touch.querySelectorAll = () => [jump, attack, dodge, special];
+  stick.querySelector = () => thumb;
+  stick.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+  jump.dataset.action = 'jump';
+  attack.dataset.action = 'attack';
+  dodge.dataset.action = 'dodge';
+  special.dataset.action = 'special';
+  const commands = [];
+  const input = bindInput(touch, action => commands.push(action), () => commands.push('blur'));
+  return { window, document, thumb, touch, stick, jump, attack, dodge, special, commands, ...input };
+}
+
+test('joystick has a dead zone, supports diagonal drag, and recenters on an outside release', () => {
+  const { window, thumb, stick, held, tap } = controls();
+  point(stick, 'pointerdown', 1);
+  assert.equal(held('right'), false);
+  assert.equal(tap('right'), 0);
+  point(stick, 'pointermove', 1, 92, 92);
+  assert.equal(held('right'), true);
+  assert.equal(held('down'), true);
+  assert.equal(tap('right'), 1);
+  point(stick, 'pointermove', 1, 99, 99);
+  assert.equal(tap('right'), 1);
+  point(stick, 'pointermove', 1, 50, 50);
+  assert.equal(held('down'), false);
+  point(stick, 'pointermove', 1, -100, 50);
+  assert.equal(held('left'), true);
+  assert.equal(thumb.style.attributes.get('--stick-x'), '-34px');
+  point(window, 'pointerup', 1, -100, 50);
+  assert.equal(held('left'), false);
+  assert.equal(thumb.style.attributes.size, 0);
+  assert.equal(stick.captured.size, 0);
+});
+
+test('each touch releases only its own input and quick action taps stay buffered', () => {
+  const { window, stick, jump, attack, held, tap, clearTaps } = controls();
+  point(stick, 'pointerdown', 1, 90);
+  point(stick, 'pointerdown', 2, 5);
+  point(window, 'pointerup', 2);
+  assert.equal(held('right'), true);
+  assert.equal(held('left'), false);
+  point(jump, 'pointerdown', 3);
+  point(attack, 'pointerdown', 4);
+  assert.equal(held('jump'), true);
+  assert.equal(held('attack'), true);
+  point(window, 'pointerup', 3, 200);
+  assert.equal(held('jump'), false);
+  assert.equal(jump.attributes.has('data-active'), false);
+  assert.equal(tap('jump'), 1);
+  point(attack, 'lostpointercapture', 4);
+  assert.equal(held('attack'), false);
+  assert.equal(tap('attack'), 1);
+  assert.equal(held('right'), true);
+  point(window, 'pointercancel', 1);
+  assert.equal(held('right'), false);
+  clearTaps();
+  assert.equal(tap('jump'), 0);
+  assert.equal(tap('attack'), 0);
+});
+
+test('keyboard and touch can overlap; hiding the page and blurring clear both sources', () => {
+  const { window, document, touch, stick, jump, held, tap, commands } = controls();
+  fire(window, 'keydown', { code: 'ArrowRight' });
+  point(stick, 'pointerdown', 1, 90);
+  point(window, 'pointerup', 1);
+  assert.equal(held('right'), true);
+  fire(window, 'keyup', { code: 'ArrowRight' });
+  assert.equal(held('right'), false);
+  fire(window, 'keydown', { code: 'Enter' });
+  const activate = () => {
+    fire(window, 'keydown', { code: 'KeyA' });
+    point(stick, 'pointerdown', 1, 90);
+    point(jump, 'pointerdown', 2);
+  };
+  const assertReset = () => {
+    for (const action of ['left', 'right', 'jump']) {
+      assert.equal(held(action), false);
+      assert.equal(tap(action), 0);
+    }
+    assert.equal(stick.captured.size, 0);
+    assert.equal(jump.captured.size, 0);
+  };
+  activate();
+  document.hidden = true;
+  fire(document, 'visibilitychange');
+  assertReset();
+  document.hidden = false;
+  activate();
+  fire(window, 'blur');
+  assertReset();
+  assert.deepEqual(commands, ['start', 'blur']);
+  assert.equal(fire(touch, 'contextmenu').defaultPrevented, true);
+});
+
+test('a pointer that cannot be captured does not activate a control', () => {
+  const { attack, held, tap } = controls();
+  attack.setPointerCapture = () => { throw new DOMException('Inactive pointer', 'NotFoundError'); };
+  point(attack, 'pointerdown', 1);
+  assert.equal(held('attack'), false);
+  assert.equal(tap('attack'), 0);
+  assert.equal(attack.attributes.size, 0);
+});
+
+test('Shift and U queue dodge alongside the dodge and special touch buttons', () => {
+  const { window, dodge, special, held, tap, reset } = controls();
+  for (const code of ['ShiftLeft', 'ShiftRight', 'KeyU']) {
+    fire(window, 'keydown', { code });
+    assert.equal(held('dodge'), true);
+    fire(window, 'keyup', { code });
+    assert.equal(held('dodge'), false);
+  }
+  assert.equal(tap('dodge'), 3);
+  point(dodge, 'pointerdown', 1);
+  point(special, 'pointerdown', 2);
+  assert.equal(held('dodge'), true);
+  assert.equal(held('special'), true);
+  assert.equal(tap('dodge'), 4);
+  assert.equal(tap('special'), 1);
+  reset();
+  for (const action of ['dodge', 'special']) {
+    assert.equal(held(action), false);
+    assert.equal(tap(action), 0);
+  }
+  assert.equal(dodge.captured.size + special.captured.size, 0);
+});

@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const empty = () => {};
+globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
+const { SHOCK_TICKS, canCollectFood, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } = await import('./src/entities.js');
+
+const nobody = () => false;
+function arena(enemies = []) {
+  const impacts = [];
+  const world = {
+    tick: 0, hero: makeHero(100, 184), camera: 0, stage: { length: 600 }, enemies, impacts, props: [],
+    defeat: empty, particle: empty, resetCombo: empty, registerHit: empty, shockwave: empty, sound: empty,
+    impact(_x, _y, _z, type, freeze) { impacts.push([type, freeze]); },
+  };
+  return world;
+}
+function heroFrames(world, frames, taps = new Map(), held = nobody) {
+  for (let tick = 0; tick < frames; tick++) {
+    world.tick++;
+    updateHero(world, held, key => taps.get(tick) === key);
+  }
+}
+
+test('buffered jab and cross flow into a hitstop and knockdown finisher', () => {
+  const enemy = makeEnemy('heavy', 121, 184, 0, -1);
+  const world = arena([enemy]);
+  heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
+  assert.equal(world.hero.chain, 3);
+  assert.equal(enemy.hp, 66 - 9 - 12 - 23);
+  assert.ok(enemy.down && enemy.vx > 0 && enemy.vz > 0);
+  assert.deepEqual(world.impacts, [['spark', 3], ['spark', 3], ['spark', 5]]);
+});
+
+test('swing whiffs on a different lane, high target, and target behind the hitbox', () => {
+  const farLane = makeEnemy('brawler', 119, 196, 0, -1);
+  const high = makeEnemy('jumper', 119, 184, 0, -1);
+  const behind = makeEnemy('brawler', 83, 184, 0, 1);
+  high.z = 31;
+  const world = arena([farLane, high, behind]);
+  heroFrames(world, 10, new Map([[0, 'attack']]));
+  assert.deepEqual(world.enemies.map(enemy => enemy.hp), [30, 30, 30]);
+  assert.deepEqual(world.impacts, []);
+});
+
+test('frontal shield blocks both light hits but breaks on the finisher', () => {
+  const shield = makeEnemy('blocker', 122, 184, 0, -1);
+  const world = arena([shield]);
+  heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
+  assert.equal(shield.hp, 42 - 23);
+  assert.ok(shield.down);
+  assert.deepEqual(world.impacts.map(impact => impact[0]), ['block', 'block', 'spark']);
+});
+
+test('dive stays active on descent and connects only once per foe', () => {
+  const enemy = makeEnemy('heavy', 146, 184, 0, -1);
+  const world = arena([enemy]);
+  heroFrames(world, 35, new Map([[0, 'jump'], [13, 'attack']]));
+  assert.equal(enemy.hp, 66 - 17);
+  assert.equal(world.hero.z, 0);
+  assert.ok(enemy.down);
+  assert.deepEqual(world.impacts, [['spark', 5]]);
+});
+
+test('boss alternates rush and slam and shortens the windup below half HP', () => {
+  const boss = makeEnemy('boss', 126, 184, 0, -1);
+  const world = arena([boss]);
+  boss.mode = 'approach';
+  boss.cooldown = 0;
+  updateEnemy(world, boss, 0);
+  assert.equal(boss.pattern, 'rush');
+  assert.equal(boss.timer, 39);
+  assert.ok(boss.telegraph);
+  boss.mode = 'approach';
+  boss.hp = 60;
+  updateEnemy(world, boss, 0);
+  assert.equal(boss.pattern, 'leap');
+  assert.equal(boss.timer, 23);
+});
+
+test('three taps 50ms apart are retained and a queued cross honors held direction', () => {
+  const right = makeEnemy('heavy', 121, 184, 0, -1);
+  const left = makeEnemy('heavy', 78, 184, 0, 1);
+  const world = arena([right, left]);
+  heroFrames(world, 9, new Map([[0, 'attack'], [3, 'attack'], [6, 'attack']]));
+  heroFrames(world, 34, new Map(), key => key === 'left');
+  assert.equal(right.hp, 66 - 9);
+  assert.equal(left.hp, 66 - 12 - 23);
+  assert.equal(world.hero.chain, 3);
+  assert.equal(world.hero.queued, 0);
+});
+
+test('apex crossover misses the body and rear while connecting ahead of either foot', () => {
+  for (const facing of [-1, 1]) {
+    const rear = makeEnemy('heavy', 100 - facing * 2, 184, 0, facing);
+    const front = makeEnemy('heavy', 100 + facing * 27, 184, 0, -facing);
+    rear.z = front.z = 37;
+    const world = arena([rear, front]);
+    Object.assign(world.hero, { facing, z: 43, vz: -.3 });
+    heroFrames(world, 4, new Map([[0, 'attack']]));
+    assert.equal(rear.hp, 66);
+    assert.equal(front.hp, 66 - 17);
+  }
+});
+
+test('pre-landing jump is buffered; an earlier jump input expires', () => {
+  const near = arena();
+  Object.assign(near.hero, { z: 10, vz: -2 });
+  heroFrames(near, 5, new Map([[0, 'jump']]));
+  assert.ok(near.hero.z > 0 && near.hero.vz > 0);
+  const high = arena();
+  Object.assign(high.hero, { z: 42, vz: -1 });
+  heroFrames(high, 24, new Map([[0, 'jump']]));
+  assert.equal(high.hero.z, 0);
+  assert.equal(high.hero.vz, 0);
+});
+
+test('late recovery can turn and jump; diving touchdown plants Axel', () => {
+  const world = arena();
+  heroFrames(world, 11, new Map([[0, 'attack']]));
+  heroFrames(world, 1, new Map([[0, 'jump']]), key => key === 'left');
+  assert.equal(world.hero.attack, null);
+  assert.equal(world.hero.facing, -1);
+  assert.ok(world.hero.vz > 0);
+  heroFrames(world, 2, new Map([[0, 'attack']]));
+  while (world.hero.z > 0) heroFrames(world, 1);
+  assert.equal(world.hero.pose, 'land');
+  assert.equal(world.hero.vx, 0);
+});
+
+test('healing pickup includes both lane edges but not farther away or airborne', () => {
+  const hero = makeHero(100, 184);
+  const food = { x: 109, y: 198, age: 13 };
+  assert.equal(canCollectFood(hero, food), false);
+  hero.hp = 80;
+  assert.equal(canCollectFood(hero, food), true);
+  food.y = 170;
+  assert.equal(canCollectFood(hero, food), true);
+  food.y = 169;
+  assert.equal(canCollectFood(hero, food), false);
+  food.y = 184;
+  hero.z = 11;
+  assert.equal(canCollectFood(hero, food), false);
+});
+
+test('hero and bosses stay within sprite bounds; hero idles when movement is blocked', () => {
+  const world = arena();
+  world.hero.x = 0;
+  heroFrames(world, 2, new Map(), key => key === 'left');
+  assert.equal(world.hero.x, spriteInset(world.hero));
+  assert.ok(['idle', 'breath'].includes(world.hero.pose));
+  world.camera = 250;
+  world.lock = {};
+  world.hero.x = 570;
+  heroFrames(world, 2, new Map(), key => key === 'right');
+  assert.equal(world.hero.x, 570 - spriteInset(world.hero));
+  assert.ok(['idle', 'breath'].includes(world.hero.pose));
+  const boss = makeEnemy('boss', 600, 184, 2, 1);
+  updateEnemy(world, boss, 0);
+  assert.equal(boss.x, 570 - spriteInset(boss));
+  Object.assign(boss, { x: 249, stun: 5 });
+  updateEnemy(world, boss, 0);
+  assert.equal(boss.x, 250 + spriteInset(boss));
+});
+
+test('intact props block straight ground movement and allow sidestepping', () => {
+  const world = arena();
+  world.props.push({ x: 115, y: 184, sprite: 'crate' });
+  heroFrames(world, 8, new Map(), key => key === 'right');
+  assert.equal(world.hero.x, 103);
+  heroFrames(world, 16, new Map(), key => key === 'right' || key === 'down');
+  assert.ok(world.hero.x > 112 && world.hero.y > 190);
+});
+
+test('shockwave only damages Axel when the visible ring reaches his lane and distance', () => {
+  const world = arena();
+  const wave = { x: 150, y: 184, facing: 1, z: 0, life: SHOCK_TICKS, ttl: SHOCK_TICKS };
+  updateShockwave(world, wave);
+  assert.equal(world.hero.hp, 100);
+  for (let age = 1; age < SHOCK_TICKS; age++) {
+    wave.ttl--;
+    updateShockwave(world, wave);
+    if (shockSize(age)[0] < 50) assert.equal(world.hero.hp, 100);
+  }
+  assert.equal(world.hero.hp, 79);
+  assert.ok(wave.connected);
+});

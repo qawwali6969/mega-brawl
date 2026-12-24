@@ -1,0 +1,500 @@
+import { muted, sound, startMusic, toggleMute, unlockAudio } from './audio.js';
+import { drawActor, drawPortrait, spritesReady } from './actors.js';
+import { SHOCK_TICKS, canCollectFood, clamp, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateShockwave } from './entities.js';
+import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
+import { pixelText, pixelWidth } from './pixels.js';
+import { drawStage } from './scenery.js';
+import { items, shadow } from './sprites.js';
+
+const canvas = document.querySelector('#game');
+const ctx = canvas.getContext('2d', { alpha: false });
+ctx.imageSmoothingEnabled = false;
+const screen = document.querySelector('#screen');
+const mappings = {
+  ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
+  KeyJ: 'attack', KeyZ: 'attack', Space: 'jump', KeyK: 'jump', KeyX: 'jump',
+  Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
+};
+const pressed = new Map();
+const taps = new Map();
+const held = action => [...pressed.values()].includes(action);
+const tap = action => taps.get(action) ?? 0;
+const queueTap = action => taps.set(action, tap(action) + 1);
+const waveGap = 42;
+let mode = 'title';
+let crt = true;
+let best = 0;
+try { best = Number(localStorage.getItem('mega-brawl-best')) || 0; } catch {}
+let clock = 0;
+let world;
+
+function score(amount) {
+  world.score += amount;
+  if (world.score <= best) return;
+  best = world.score;
+  try { localStorage.setItem('mega-brawl-best', String(best)); } catch {}
+}
+
+function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
+  const stage = stages[stageIndex];
+  const hero = makeHero(47, 184);
+  hero.hp = heroHP;
+  world = {
+    hero, stage, stageIndex, lives, score: points, sound, tick: 0, camera: 0, nextZone: 0,
+    intro: 105, lock: null, goFrom: null, enemies: [], props: stage.props.map(([x, y, sprite, food]) => ({ x, y, z: 0, sprite, food })),
+    drops: [], particles: [], freeze: 0, shake: 0, combo: 0, comboTimer: 0, defeated: 0,
+    impact(x, y, z, sprite, freeze, effect) {
+      world.freeze = Math.max(world.freeze, freeze);
+      world.shake = Math.max(world.shake, freeze + 3);
+      world.particle(sprite, x, y, z);
+      sound(effect);
+    },
+    particle(sprite, x, y, z, label = '') {
+      const ttl = sprite === 'label' ? 52 : sprite === 'dust' ? 15 : sprite === 'shock' ? SHOCK_TICKS : 12;
+      world.particles.push({ sprite, x, y, z, ttl, life: ttl, label });
+    },
+    shockwave(x, y) {
+      world.particles.push({ sprite: 'shock', x, y, z: 0, facing: 1, ttl: SHOCK_TICKS, life: SHOCK_TICKS });
+      world.shake = Math.max(world.shake, 10);
+      sound('heavy');
+    },
+    resetCombo() { world.combo = world.comboTimer = 0; },
+    registerHit() { world.combo++; world.comboTimer = 85; },
+    defeat(enemy) {
+      const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, boss: 1800 };
+      score(points[enemy.kind]);
+      world.defeated++;
+      if (!enemy.boss && world.defeated % 4 === 0) drop(enemy.x, enemy.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
+      sound('ko');
+    },
+    breakProp(prop) {
+      drop(prop.x, prop.y, prop.food);
+      world.impact(prop.x, prop.y, 9, 'dust', 3, 'heavy');
+      score(50);
+    },
+    loseLife() {
+      if (!--world.lives) {
+        mode = 'over';
+        sound('ko');
+        return;
+      }
+      const { x, y } = world.hero;
+      world.hero = makeHero(x, y);
+      world.hero.invuln = 150;
+      world.resetCombo();
+    },
+  };
+}
+
+function drop(x, y, sprite) {
+  world.drops.push({ x, y, sprite, age: 0 });
+}
+
+function command(action) {
+  unlockAudio();
+  if (action === 'mute') {
+    toggleMute();
+    document.querySelector('#sound-status').textContent = muted ? 'OFF' : 'ON';
+    document.querySelector('[data-key="mute"]').setAttribute('aria-pressed', String(muted));
+    if (!muted) sound('select');
+  } else if (action === 'crt') {
+    crt = !crt;
+    screen.classList.toggle('clean', !crt);
+    document.querySelector('#crt-status').textContent = crt ? 'ON' : 'OFF';
+    document.querySelector('[data-key="crt"]').setAttribute('aria-pressed', String(crt));
+  } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
+    if (mode === 'play') mode = 'pause';
+    else if (mode === 'pause') mode = 'play';
+    taps.clear();
+  } else if (action === 'start' && ['title', 'over', 'victory'].includes(mode)) {
+    load(0);
+    taps.clear();
+    mode = 'play';
+    startMusic();
+    sound('select');
+  }
+}
+
+const commands = new Set(['start', 'pause', 'mute', 'crt']);
+window.addEventListener('keydown', event => {
+  const action = mappings[event.code];
+  if (!action || (event.target instanceof HTMLButtonElement && ['Enter', 'Space'].includes(event.code))) return;
+  event.preventDefault();
+  if (!event.repeat) {
+    if (commands.has(action)) command(action);
+    else {
+      pressed.set(event.code, action);
+      queueTap(action);
+    }
+  }
+});
+window.addEventListener('keyup', event => pressed.delete(event.code));
+window.addEventListener('blur', () => {
+  pressed.clear();
+  taps.clear();
+  if (mode === 'play') mode = 'pause';
+});
+for (const button of document.querySelectorAll('[data-key]')) {
+  button.addEventListener('click', () => { command(button.dataset.key); canvas.focus({ preventScroll: true }); });
+}
+for (const button of document.querySelectorAll('[data-hold]')) {
+  button.addEventListener('pointerdown', event => {
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    const action = button.dataset.hold;
+    pressed.set(event.pointerId, action);
+    queueTap(action);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(event, event => pressed.delete(event.pointerId));
+  }
+}
+
+function spawnWave() {
+  const { lock, camera, stageIndex } = world;
+  lock.zone.waves[lock.wave].forEach((kind, index) => {
+    const fromLeft = kind !== 'boss' && (index + lock.wave) % 2 === 1;
+    const x = fromLeft ? camera - 26 - index * 14 : camera + VIEW_W + 26 + index * 14;
+    const y = kind === 'boss' ? 184 : [180, 198, 164][index];
+    const enemy = makeEnemy(kind, x, y, stageIndex, fromLeft ? 1 : -1);
+    if (enemy.boss) enemy.x = camera + VIEW_W - spriteInset(enemy);
+    world.enemies.push(enemy);
+    if (kind === 'boss') sound('alarm');
+  });
+}
+
+function encounters() {
+  const { hero, stage, lock } = world;
+  if (!lock) {
+    const zone = stage.zones[world.nextZone];
+    if (world.goFrom !== null && hero.x > world.goFrom + 116) world.goFrom = null;
+    const target = clamp(hero.x - 106, 0, stage.length - VIEW_W);
+    world.camera += (target - world.camera) * .13;
+    if (zone && hero.x >= zone.at) {
+      world.goFrom = null;
+      world.lock = { zone, wave: 0, delay: 0 };
+      spawnWave();
+    }
+    return;
+  }
+  if (world.enemies.length) return;
+  const nextWave = lock.wave + 1 < lock.zone.waves.length;
+  if (++lock.delay < (nextWave ? waveGap : 27)) return;
+  if (++lock.wave < lock.zone.waves.length) {
+    lock.delay = 0;
+    spawnWave();
+    return;
+  }
+  world.lock = null;
+  world.nextZone++;
+  if (world.nextZone === stage.zones.length) {
+    world.clearTimer = 152;
+    score(1000);
+    sound('clear');
+    mode = 'clear';
+  } else {
+    world.goFrom = hero.x;
+    sound('go');
+  }
+}
+
+function step() {
+  clock++;
+  if (mode === 'clear') {
+    if (!--world.clearTimer) {
+      if (world.stageIndex + 1 >= stages.length) mode = 'victory';
+      else {
+        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score);
+        mode = 'play';
+      }
+    }
+    return;
+  }
+  if (mode !== 'play') return;
+  if (world.shake) world.shake--;
+  if (world.freeze) { world.freeze--; return; }
+  world.tick++;
+  world.particles = world.particles.filter(particle => --particle.ttl);
+  if (world.intro) world.intro--;
+  if (world.comboTimer && !--world.comboTimer) world.resetCombo();
+  updateHero(world, held, tap);
+  taps.clear();
+  if (mode !== 'play') return;
+  world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
+  world.enemies = world.enemies.filter(enemy => enemy.hp || enemy.down);
+  world.props = world.props.filter(prop => !prop.broken);
+  for (const particle of world.particles) {
+    if (particle.sprite === 'shock') updateShockwave(world, particle);
+  }
+  world.drops = world.drops.filter(food => {
+    const hero = world.hero;
+    food.age++;
+    if (!canCollectFood(hero, food)) return true;
+    const hp = Math.min(hero.maxHP - hero.hp, hero.maxHP * (food.sprite === 'pizza' ? .25 : .5));
+    hero.hp += hp;
+    world.particle('label', food.x, food.y, 21, '+' + hp + ' HP');
+    sound('food');
+    return false;
+  });
+  if (world.hero.hp) encounters();
+}
+
+const ink = '#100b24';
+const cream = '#fff4cf';
+const gold = '#ffd272';
+const gray = '#a9b9df';
+const mint = '#8cf1bb';
+
+function rect(x, y, width, height, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, width, height);
+}
+function text(label, x, y, { size = 8, color = cream, align = 'left' } = {}) {
+  pixelText(ctx, label, x, y, { color, align, scale: size >= 14 ? 2 : 1 });
+}
+function centered(label, y, size = 8, color = cream) {
+  text(label, 160, y, { size, color, align: 'center' });
+}
+function bar(x, y, w, hp, colors) {
+  const [bright, middle, lower] = colors;
+  rect(x-1,y-1,w+2,10,ink);
+  rect(x,y,w,8,'#97602f');
+  rect(x,y,w,1,'#ffe6a0');
+  rect(x+1,y+1,w-2,6,'#2e1934');
+  rect(x+2,y+2,w-4,4,'#b5294c');
+  rect(x+2,y+2,w-4,1,'#e96166');
+  const width = Math.ceil((w - 4) * hp);
+  rect(x+2,y+2,width,4,middle);
+  rect(x+2,y+2,width,1,bright);
+  rect(x+2,y+5,width,1,lower);
+}
+function hud() {
+  rect(5,4,24,25,ink);
+  rect(6,5,22,23,'#4676ad');
+  rect(7,6,20,21,'#24466f');
+  rect(7,6,20,1,'#96d8eb');
+  drawPortrait(ctx,7,6);
+  text('1P', 33, 5, { color: gold });
+  text('AXEL', 50, 5);
+  bar(32, 17, 89, world.hero.hp / world.hero.maxHP, ['#fff688','#ccea53','#639e4d']);
+  text('×' + world.lives, 125, 18, { color: gold });
+  text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
+  text(world.stage.name, 164, 18, { color: gray });
+  text('SCORE', 313, 5, { align: 'right', color: gold });
+  text(String(world.score).padStart(7, '0'), 313, 17, { align: 'right' });
+  if (world.combo > 1) text(world.combo + ' HIT', 9, 33, { size: 14, color: mint });
+  const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
+  if (boss) {
+    centered(world.stage.boss, 34, 9, gold);
+    bar(97, 45, 126, boss.hp / boss.maxHP, ['#ffe49b','#f87559','#c3384d']);
+  }
+}
+function drawParticle(obj, x, y) {
+  const age = obj.life - obj.ttl;
+  if (obj.sprite === 'label') {
+    const pad = Math.ceil(pixelWidth(obj.label) / 2) + 4;
+    const color = obj.label.startsWith('+') ? mint : obj.label === 'ARMOR' ? '#83cafa' : gold;
+    text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 13), { color, size: 9, align: 'center' });
+  } else if (obj.sprite === 'shock') {
+    const [rx, ry] = shockSize(age);
+    groundRing(x, y, rx, ry, age % 4 < 2 ? '#ffc27590' : '#f98d7890', cream);
+  } else if (obj.ttl < 4 && obj.ttl % 2) return;
+  else {
+    const art = items[obj.sprite];
+    const w = art.width + (obj.sprite === 'dust' ? age : age >= 5 ? 6 : 0);
+    const h = art.height + (obj.sprite === 'dust' ? 0 : age >= 5 ? 4 : 0);
+    ctx.drawImage(art, x - Math.floor(w / 2), y - obj.z - Math.floor(h / 2), w, h);
+  }
+}
+function groundRing(x, y, rx, ry, band, rim) {
+  const span = (w, h, dy) => Math.floor(w * Math.sqrt(1 - (dy / h) ** 2));
+  for (let dy = -ry; dy <= ry; dy++) {
+    const outer = span(rx, ry, dy);
+    const inner = ry > 5 && Math.abs(dy) < ry - 5 ? span(Math.max(1, rx - 10), ry - 5, dy) : -1;
+    if (inner >= 0) {
+      rect(x - outer, y + dy, outer - inner, 1, band);
+      rect(x + inner + 1, y + dy, outer - inner, 1, band);
+    } else rect(x - outer, y + dy, outer * 2 + 1, 1, band);
+    rect(x - outer, y + dy, 1, 1, rim);
+    rect(x + outer, y + dy, 1, 1, rim);
+  }
+}
+function actorGround(obj, x, y) {
+  const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
+  shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
+  if (obj.kind === 'dasher' && obj.mode === 'rush') {
+    for (const [distance, opacity] of [[16,.18],[8,.32]]) {
+      ctx.globalAlpha=opacity;
+      drawActor(ctx,obj,x-obj.facing*distance,y,world.tick);
+    }
+    ctx.globalAlpha=1;
+  }
+  drawActor(ctx, obj, x, y, world.tick);
+}
+function directionalTells() {
+  for (const enemy of world.enemies) {
+    const x = Math.round(enemy.x - world.camera), y = Math.round(enemy.y);
+    if (enemy.mode === 'wind' && enemy.pattern === 'rush') {
+      const color = world.tick % 8 < 4 ? cream : '#fc7b75';
+      for (let i = 0; i < 3; i++) {
+        const p = x + enemy.facing * (12 + i * 10);
+        for (let j = -3; j <= 3; j++) {
+          const tip = p + enemy.facing * (3 - Math.abs(j));
+          rect(tip - 2, y + 7 + j, 4, 1, ink);
+          rect(tip - 1, y + 6 + j, 3, 1, color);
+        }
+      }
+    } else if (enemy.kind === 'dasher' && enemy.mode === 'rush') {
+      for (let i = 0; i < 3; i++) rect(x - enemy.facing * (17 + 7 * i), y - i * 4, 9 - i * 2, 1, '#ffc275');
+    } else if (enemy.kind === 'jumper' && ['wind', 'leap'].includes(enemy.mode)) {
+      for (let i = 0; i < 3; i++) rect(x - enemy.facing * (11 + i * 5), y + 3 + i * 2, 4, 1, '#ce91ee');
+    }
+  }
+}
+function scene() {
+  const offset = world.shake ? (world.shake % 2 ? -1 : 1) * (world.shake > 4 ? 2 : 1) : 0;
+  const { lock } = world;
+  const incoming = lock?.delay && lock.wave + 1 < lock.zone.waves.length;
+  if (offset) rect(0, 0, VIEW_W, VIEW_H, ink);
+  ctx.save();
+  ctx.translate(offset, 0);
+  drawStage(ctx, world.stageIndex, world.camera, world.tick);
+  for (const boss of world.enemies) {
+    if (!boss.boss || boss.pattern !== 'leap' || !['wind', 'leap'].includes(boss.mode)) continue;
+    const x = Math.round(boss.landingX - world.camera), y = Math.round(boss.landingY);
+    const color = world.tick % 12 < 6 ? '#f98d78' : '#fbb273';
+    const [rx, ry] = shockSize(SHOCK_TICKS - 1);
+    groundRing(x, y, rx, ry, '#ed6c5328', '#f98d7870');
+    groundRing(x, y, 14, 7, '#ef775c70', color);
+    rect(x - 5, y, 11, 1, color);
+    rect(x, y - 3, 1, 7, color);
+  }
+  const drawables = [
+    ...[world.hero, ...world.enemies].map(obj => [obj, 'actor']),
+    ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'food']),
+    ...world.particles.map(obj => [obj, 'fx']),
+  ].sort(([a], [b]) => a.y - b.y);
+  for (const [obj, kind] of drawables) {
+    const x = Math.round(obj.x - world.camera), y = Math.round(obj.y);
+    if (x < -36 || x > VIEW_W + 36) continue;
+    if (kind === 'actor') actorGround(obj, x, y);
+    else if (kind === 'fx') drawParticle(obj, x, y);
+    else {
+      const art = items[obj.sprite];
+      const bounce = kind === 'food' ? Math.max(0, 11 - obj.age) + (obj.age % 28 < 14 ? 2 : 3) : 0;
+      shadow(ctx, x, y, bounce, kind === 'food' ? 8 : 10, kind === 'food' ? .29 : .12);
+      ctx.drawImage(art, x - Math.floor(art.width / 2), y - art.height - bounce);
+    }
+  }
+  directionalTells();
+  ctx.restore();
+  if (lock) {
+    for (const x of [8, VIEW_W - 9]) {
+      rect(x, TOP - 3, 1, BOTTOM - TOP + 6, '#ffd38650');
+      for (let y = TOP + 2; y < BOTTOM; y += 10) rect(x - 2, y, 5, 1, '#ffd38680');
+    }
+    if (incoming) {
+      rect(106, 66, 108, 24, '#17142aeb');
+      centered('WAVE ' + (lock.wave + 2), 68, 11, gold);
+      centered('INCOMING', 81, 7, cream);
+    }
+  }
+  hud();
+  if (world.goFrom !== null && world.tick % 34 < 23) {
+    rect(257, 61, 56, 21, ink);
+    text('GO →', 283, 64, { size: 14, color: gold, align: 'center' });
+  }
+  if (world.intro > 0 && mode === 'play' && !incoming) {
+    rect(72, 64, 176, 27, '#171429eb');
+    rect(72, 64, 176, 1, '#685371');
+    centered(world.stage.district, 68, 7, mint);
+    centered(world.stage.name, 77, 10, gold);
+  }
+}
+
+function chromeWord(word, scale, colors) {
+  const surface=document.createElement('canvas');
+  const h=7*scale,w=pixelWidth(word,scale,2);
+  surface.width=w;surface.height=h;
+  const font=surface.getContext('2d');
+  pixelText(font,word,0,0,{scale,gap:2,shade:null});
+  const pixels=font.getImageData(0,0,w,h).data;
+  const rows=Array.from({length:h},(_,y)=>{
+    const xs=[];
+    for(let x=0;x<w;x++) if(pixels[(y*w+x)*4+3]) xs.push(x+Math.floor((h-y)/4));
+    return xs;
+  });
+  const canvas=document.createElement('canvas');
+  canvas.width=w+Math.ceil(h/4)+9;canvas.height=h+9;
+  const c=canvas.getContext('2d');
+  const paint=(dx,dy,swatch)=>rows.forEach((xs,y)=>{
+    c.fillStyle=typeof swatch==='function'?swatch(y):swatch;
+    for(const x of xs)c.fillRect(x+dx+3,y+dy+3,1,1);
+  });
+  for(let i=5;i>=0;i--) for(const [x,y] of [[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[1,1],[-1,1],[1,-1]]){
+    paint(x+i,y+i,'#120a27');
+  }
+  for(let i=4;i>0;i--)paint(i,i,i===1?'#f05a5a':'#77324f');
+  paint(0,0,y=>colors[Math.min(colors.length-1,Math.floor(y*colors.length/h))]);
+  return canvas;
+}
+const titleMark=[
+  chromeWord('MEGA',5,['#fff6d6','#aaddfb','#7fb4f0','#3b59af','#eefbff','#a0d4fa','#5386d4']),
+  chromeWord('BRAWL',7,['#ffffcf','#ffee99','#ffca62','#db764c','#fff2a0','#ffa759','#ec5c53']),
+];
+function title() {
+  drawStage(ctx, 0, 40+Math.floor(clock/18)%27, clock);
+  rect(0,0,320,148,'#130f2b35');
+  centered('LOWTOWN / 12:08 AM', 13, 8, '#c5e7ff');
+  for(const [i,art] of titleMark.entries()) ctx.drawImage(art,160-(art.width>>1),i===0?24:63);
+  for(const x of [53,267]){
+    rect(x-16,95,32,1,'#eb8a75');
+    rect(x-12,97,24,1,'#63406f');
+  }
+  for (const [sprite, x, y, facing, pose] of [
+    ['brawler', 80, 171, 1, 'wind'], ['blocker', 241, 171, -1, 'breath'], ['hero', 155, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
+  ]) {
+    shadow(ctx, x, y, 0, 13);
+    drawActor(ctx, { sprite, z: 0, facing, pose }, x, y, clock);
+  }
+  rect(74,192,172,21,'#130e29');
+  rect(74,192,172,1,'#c17660');
+  rect(74,212,172,1,'#503452');
+  centered('PRESS START', 196, 14, clock % 72 < 52 ? gold : '#ae805a');
+}
+function overlay(heading, message, detail) {
+  rect(0, 0, 320, 224, '#120e25a6');
+  rect(30, 72, 260, 80, '#171428');
+  rect(30, 72, 260, 1, '#b46781');
+  rect(30, 151, 260, 1, '#725675');
+  centered(heading, 85, 19, gold);
+  centered(message, 113, 9, cream);
+  centered(detail, 130, 8, mint);
+}
+function render() {
+  if (mode === 'title') return title();
+  scene();
+  if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'P / ESC / START TO RESUME');
+  else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 CLEAR BONUS');
+  else if (mode === 'over') overlay('GAME OVER', 'SCORE ' + world.score + '  /  BEST ' + best, 'ENTER / START TO RETRY');
+  else if (mode === 'victory') overlay('VICTORY', 'LOWTOWN IS YOURS  /  SCORE ' + world.score, 'ENTER / START TO PLAY AGAIN');
+}
+
+let before = 0;
+let accumulator = 0;
+function frame(now) {
+  if (!before) before = now;
+  accumulator += Math.min(100, now - before);
+  before = now;
+  while (accumulator >= 1000 / 60) {
+    step();
+    accumulator -= 1000 / 60;
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+spritesReady.then(() => requestAnimationFrame(frame), error => {
+  console.error(error);
+  rect(0, 0, VIEW_W, VIEW_H, ink);
+  overlay('ART LOAD FAILED', 'SERVE THE FULL GAME OVER HTTP', 'CHECK ASSETS / SPRITES');
+});

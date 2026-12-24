@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  font-family: ui-monospace, "Courier New", monospace;
+  background: #090910;
+  color: #dbdeeb;
+}
+* { box-sizing: border-box; }
+body {
+  min-height: 100dvh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: #090910;
+}
+.arcade {
+  --controls: 36px;
+  --available: min(100vw, calc((100dvh - var(--controls)) * 10 / 7));
+  width: var(--available);
+  max-width: 100%;
+}
+@supports (width: round(down, 350px, 320px)) {
+  .arcade { width: max(min(320px, var(--available)), round(down, var(--available), 320px)); }
+}
+.screen {
+  aspect-ratio: 10 / 7;
+  position: relative;
+  background: #100e26;
+  box-shadow: 0 0 0 1px #262637;
+  container-type: inline-size;
+}
+canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; outline: none; }
+button:focus-visible, canvas:focus-visible { outline: 1px solid #f6c475; outline-offset: -2px; }
+.scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 .234375cqw, #07061921 .234375cqw .3125cqw);
+}
+.screen.clean .scanlines { display: none; }
+.controlbar {
+  min-height: 36px;
+  padding: 2px 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+.guide {
+  margin: 0;
+  font-size: 10px;
+  color: #a1a0af;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+kbd { color: #d6d3e3; }
+.toggles { display: flex; gap: 2px; }
+button {
+  font: bold 10px ui-monospace, monospace;
+  letter-spacing: .035em;
+  padding: 7px 9px;
+  color: #dcd8e7;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid #272632;
+  background: #12121e;
+}
+button:hover { background: #232235; }
+button:active { transform: translateY(1px); }
+button i { font-style: normal; margin-right: 4px; }
+button b, button.start { color: #f6c475; }
+.touch { display: none; }
+@media (pointer: coarse) {
+  .arcade { --controls: 91px; }
+  .touch {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 2px;
+    gap: 6px;
+    touch-action: none;
+    user-select: none;
+  }
+  .touch button { min-width: 40px; min-height: 44px; }
+  .directions, .actions { display: flex; gap: 3px; }
+}
+@media (max-width: 650px) {
+  .guide { display: none; }
+  .controlbar button { padding-inline: 6px; }
+}

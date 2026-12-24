@@ -3,11 +3,12 @@ import test from 'node:test';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { coordinateEnemies, heroes, makeEnemy, makeHero, targetFor, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons, SHOCK_TICKS } = await import('./src/entities.js');
+const { coordinateEnemies, heroes, makeEnemy, makeHero, targetFor, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, TEAM_SPECIAL_WINDOW } = await import('./src/entities.js');
 const { advanceBossIntro } = await import('./src/dialogue.js');
 const { TOP, VIEW_W, stages } = await import('./src/levels.js');
 const coop = await import('./src/coop.js');
 const { guestSession, hostSession } = await import('./src/net.js');
+const { addCallout } = await import('./src/vfx.js');
 
 const nobody = () => false;
 function team(enemies = [], spots = [[100, 184], [200, 184], [150, 204]]) {
@@ -16,6 +17,7 @@ function team(enemies = [], spots = [[100, 184], [200, 184], [150, 204]]) {
     tick: 0, hero: fighters[0], heroes: fighters, camera: 0, stage: { length: 600 }, stageIndex: 0, enemies,
     props: [], drops: [], particles: [], projectiles: [], combo: 0, lost: [],
     defeat: empty, particle: empty, resetCombo: empty, shockwave: empty, sound: empty, impact: empty,
+    callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
     registerHit(hero) { world.combo++; world.comboSlot = hero.slot; },
     loseLife(hero) { world.lost.push(hero.id); },
   };
@@ -118,9 +120,152 @@ test('a teammate hit breaks another hero\'s grab', () => {
 
 test('a fallen hero reports which player lost a life', () => {
   const world = team();
+  for (const hero of world.heroes.slice(0, 2)) Object.assign(hero, { hp: 0, lives: 0, out: true });
   Object.assign(world.heroes[2], { hp: 0, down: 1 });
   updateHero(world, nobody, nobody, world.heroes[2]);
+  updateRevives(world);
   assert.deepEqual(world.lost, ['p2']);
+});
+
+test('a KO opens a revive window only in co-op with a surviving teammate', () => {
+  const enemy = makeEnemy('brawler', 105, 184, 0, 1);
+  const world = team([enemy], [[100, 184], [150, 184]]);
+  const [fallen, ally] = world.heroes;
+  const projectile = { x: 95, y: 184, z: 11, ttl: 40, vx: 5, facing: 1 };
+  fallen.hp = 1;
+  assert.equal(updateProjectile(world, projectile), false);
+  assert.equal(fallen.hp, 0);
+  assert.equal(targetFor(world, enemy), ally);
+  for (let tick = 0; tick < 100 && !fallen.reviveTimer; tick++) {
+    updateHero(world, nobody, nobody, fallen);
+    updateRevives(world);
+  }
+  assert.equal(fallen.reviveTimer, REVIVE_TICKS);
+  assert.equal(fallen.pose, 'down');
+  assert.deepEqual(world.lost, []);
+  const x = fallen.x;
+  updateHero(world, key => key === 'right', key => key === 'attack', fallen);
+  assert.equal(fallen.x, x);
+  assert.equal(fallen.attack, null);
+
+  const solo = team([], [[100, 184]]);
+  delete solo.heroes;
+  Object.assign(solo.hero, { hp: 0, down: 1 });
+  updateHero(solo, nobody, nobody);
+  assert.deepEqual(solo.lost, ['p0']);
+  assert.equal(solo.hero.reviveTimer, 0);
+});
+
+test('an uninterrupted nearby teammate hold revives with half HP and no life lost', () => {
+  const world = team([], [[100, 184], [119, 184]]);
+  const [fallen, ally] = world.heroes;
+  fallen.hp = 0;
+  updateRevives(world);
+  for (let tick = 0; tick < 12; tick++) updateRevives(world);
+  assert.equal(fallen.reviveProgress, 12);
+  ally.y += 18;
+  updateRevives(world);
+  assert.equal(fallen.reviveProgress, 0);
+  ally.y -= 18;
+  ally.stun = 2;
+  updateRevives(world);
+  assert.equal(fallen.reviveProgress, 0);
+  ally.stun = 0;
+  for (let tick = 0; tick < REVIVE_HOLD - 1; tick++) updateRevives(world);
+  assert.equal(fallen.hp, 0);
+  updateRevives(world);
+  assert.deepEqual([fallen.hp, fallen.invuln, fallen.lives], [50, 120, 3]);
+  assert.deepEqual([fallen.reviveProgress, fallen.reviveTimer], [0, 0]);
+  assert.deepEqual(world.lost, []);
+  assert.equal(world.particles.at(-1).label, 'REVIVED!');
+});
+
+test('revive expiration or a wipe settles life loss even when a respawn is immediate', () => {
+  const world = team();
+  const [fallen, ally, last] = world.heroes;
+  fallen.hp = 0;
+  updateRevives(world);
+  assert.equal(fallen.reviveTimer, REVIVE_TICKS);
+  for (let tick = 0; tick < REVIVE_TICKS; tick++) updateRevives(world);
+  assert.deepEqual(world.lost, ['p0']);
+
+  // Model the real world replacing a hero as soon as a life is lost.
+  world.loseLife = hero => {
+    world.lost.push(hero.id);
+    world.heroes[hero.slot] = { ...hero, hp: 100, lives: hero.lives - 1 };
+  };
+  world.lost.length = 0;
+  updateRevives(world);
+  assert.equal(fallen.reviveTimer, REVIVE_TICKS);
+  Object.assign(ally, { hp: 0, down: 45 });
+  Object.assign(last, { hp: 0, down: 45 });
+  assert.equal(targetFor(world, makeEnemy('brawler', 100, 184, 0, 1)), null);
+  updateRevives(world);
+  assert.deepEqual(world.lost, ['p0', 'p1', 'p2']);
+  assert.equal(fallen.reviveTimer, 0);
+});
+
+const special = (world, hero) => updateHero(world, nobody, key => key === 'special', hero);
+
+test('nearby specials combine once, clearing the screen across lanes and sparing offscreen and spawning enemies', () => {
+  const onscreen = makeEnemy('heavy', VIEW_W - 1, 150, 0, -1);
+  const offscreen = makeEnemy('heavy', VIEW_W + 1, 184, 0, -1);
+  const spawning = makeEnemy('heavy', 200, 184, 0, -1, { animKind: 'manhole' });
+  Object.assign(onscreen, { mode: 'wind', down: 12 });
+  const world = team([onscreen, offscreen, spawning], [[100, 184], [125, 192], [146, 193]]);
+  special(world, world.hero);
+  updateTeamSpecial(world);
+  assert.equal(world.particles.length, 0);
+  world.tick = TEAM_SPECIAL_WINDOW;
+  for (const hero of world.heroes.slice(1)) special(world, hero);
+  updateTeamSpecial(world);
+  assert.equal(onscreen.hp, onscreen.maxHP - 56);
+  assert.ok(onscreen.vz > 0);
+  assert.equal(offscreen.hp, offscreen.maxHP);
+  assert.equal(spawning.hp, spawning.maxHP);
+  assert.ok(world.heroes.every(hero => hero.invuln >= 90));
+  assert.deepEqual(world.particles.map(({ sprite, label }) => [sprite, label]), [
+    ['teamSuper', undefined], ['callout', 'TEAM SUPER!'],
+  ]);
+  assert.ok(world.flash > 0);
+  updateTeamSpecial(world);
+  assert.equal(world.particles.length, 2);
+
+  const pair = team([], [[100, 184], [125, 184]]);
+  for (const hero of pair.heroes) special(pair, hero);
+  updateTeamSpecial(pair);
+  assert.equal(pair.particles.at(-1).label, 'TEAM SUPER!');
+});
+
+test('a team special does not combine outside the range or window, or with a refused special', () => {
+  for (const [x, y, tick, hp] of [
+    [180, 184, 2, 100], [112, 155, 2, 100], [112, 184, TEAM_SPECIAL_WINDOW + 1, 100], [112, 184, 2, 1],
+  ]) {
+    const world = team([], [[100, 184], [x, y]]);
+    special(world, world.hero);
+    world.tick = tick;
+    world.heroes[1].hp = hp;
+    special(world, world.heroes[1]);
+    updateTeamSpecial(world);
+    assert.ok(world.hero.attack.move.damage);
+    assert.equal(world.particles.length, 0);
+  }
+});
+
+test('guests receive revive progress and the team super effect in the same snapshot', () => {
+  const world = team([], [[100, 184], [118, 184], [146, 184]]);
+  world.hero.hp = 0;
+  updateRevives(world);
+  updateRevives(world);
+  for (const hero of world.heroes.slice(1)) special(world, hero);
+  updateTeamSpecial(world);
+  const copy = coop.unpackWorld(JSON.parse(JSON.stringify(coop.packWorld(world))));
+  assert.deepEqual([copy.hero.reviveTimer, copy.hero.reviveProgress], [REVIVE_TICKS - 1, 1]);
+  assert.deepEqual(copy.particles, world.particles);
+  assert.equal(copy.particles.at(-1).label, 'TEAM SUPER!');
+  assert.equal(copy.flash, world.flash);
+  assert.equal(copy.heroes[1].attack.move.pose, 'special');
+  assert.equal(copy.heroes[2].invuln, 90);
 });
 
 test('rosters hold three players with different heroes', () => {

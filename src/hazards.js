@@ -165,7 +165,8 @@ function updatePits(world, pits, actors) {
       world.resetCombo();
       if (!actor.hp) {
         actor.pose = 'down';
-        world.loseLife(actor);
+        actor.stun = 0;
+        if (!(world.heroes?.length > 1)) world.loseLife(actor);
       }
     } else if (!actor.hp) {
       Object.assign(actor, { down: 45, pose: 'down', mode: 'approach' });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { packWorld, unpackWorld } from './src/coop.js';
-import { makeEnemy, makeHero, primeBarrel, updateEnemy, updateHero, updateProjectile, weapons } from './src/entities.js';
+import { REVIVE_HOLD, REVIVE_TICKS, makeEnemy, makeHero, primeBarrel, updateEnemy, updateHero, updateProjectile, updateRevives, weapons } from './src/entities.js';
 import { PIT_FALL_TICKS, makeStageHazards, updateHazards } from './src/hazards.js';
 import { BOTTOM, TOP, stages } from './src/levels.js';
 
@@ -236,6 +236,22 @@ test('no hazards can be simulated and old guest snapshots without hazards load s
   assert.deepEqual(packed.hazards, []);
   delete packed.hazards;
   assert.deepEqual(unpackWorld(packed).hazards, []);
+});
+
+test('a lethal pit fall in co-op opens a revive window on the safe ledge instead of taking a life', () => {
+  const hero = Object.assign(makeHero(150, 201), { hp: 1, lives: 3 });
+  const ally = makeHero(152, 185);
+  const world = arena([pit], [], hero);
+  world.heroes = [hero, ally];
+  updateAt(world, 1);
+  assert.equal(hero.hp, 0);
+  assert.ok(hero.y < pit.y);
+  assert.deepEqual(world.lost, []);
+  updateRevives(world);
+  assert.equal(hero.reviveTimer, REVIVE_TICKS);
+  for (let tick = 0; tick < REVIVE_HOLD; tick++) updateRevives(world);
+  assert.deepEqual([hero.hp, hero.lives, hero.reviveTimer, hero.stun], [50, 3, 0, 0]);
+  assert.deepEqual(world.lost, []);
 });
 
 test('co-op snapshots preserve live hazard, pit fall, and explosion effect states', () => {

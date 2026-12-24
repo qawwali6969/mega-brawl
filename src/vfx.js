@@ -28,7 +28,7 @@ function stamp(name, colors, x, y, frame, facing = 1, size = '') {
   const frames = vfxFrames(name + size, colors);
   return { art: frames[frame % frames.length], x, y, facing };
 }
-const LARGE = '_large', SMALL = '_small';
+const LARGE = '_large', SMALL = '_small', TINY = '_tiny';
 
 const heroSpecials = { rivet: ['sweep', palettes.piston], nika: ['gale', palettes.gale], goran: ['cyclone', palettes.lariat] };
 
@@ -78,6 +78,18 @@ export function actorVfx(actor, tick) {
       back.push(stamp('cyclone', colors ?? palettes.cyan, 0, -34, beat, way, big));
       front.push(stamp('cyclone', colors ?? palettes.cyan, 0, -14, beat + 2, way, SMALL));
       break;
+    case 'skate':
+      if (actor.timer > 38 || actor.timer <= 26) back.push(stamp('bolt', palettes.gold, -way * 24, -5, beat, way, TINY));
+      break;
+    case 'lob':
+      if (actor.timer < 36 && actor.timer >= 28) front.push(stamp('flash', palettes.piston, way * 24, -48, Math.floor((35 - actor.timer) / 2), way, SMALL));
+      break;
+    case 'parry':
+      front.push(stamp('barrier', palettes.gold, way * 20, -32, beat, way, SMALL));
+      break;
+    case 'slash':
+      if (actor.timer < 17 && actor.timer > 7) front.push(stamp('sweep', palettes.steel, way * 30, -26, Math.floor((16 - actor.timer) / 3), way, SMALL));
+      break;
     case 'guard':
       front.push(stamp('barrier', colors, way * 25, -31, beat, way, big));
       break;
@@ -107,6 +119,8 @@ export function actorVfx(actor, tick) {
         front.push(stamp('barrier', palettes.steel, way * 22, -30, beat, way));
       } else if (actor.kind === 'brawler' && ((actor.timer <= 20 && actor.timer > 15) || (actor.timer <= 8 && actor.timer > 3))) {
         front.push(stamp('claws', palettes.dust, way * 22, -30, 1, way, SMALL));
+      } else if ((actor.kind === 'lasher' || actor.kind === 'skater') && actor.timer <= 13 && actor.timer > 7) {
+        front.push(stamp('flash', palettes.steel, way * 34, -34, Math.floor((13 - actor.timer) / 2), way, SMALL));
       }
       break;
   }

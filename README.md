@@ -5,6 +5,13 @@ Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Dodge just before a hit lands for a PERFECT dodge: time slows and your super meter fills. Walk into a foe to grab, then hit to throw them into the crowd. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
+Four enemies need their own answer:
+
+- **Scarlet (lasher):** her chain drags you in for a kick. Sidestep it, get close, or dodge before the kick.
+- **Pyro (bomber):** his firebomb lands on the marked spot and burns. Step off the marker, or jump the flames, and rush him while he gloats.
+- **Turbo (skater):** he rams past you, brakes, and comes back along your new lane.
+- **Kenji (ronin):** light hits on his raised sword get countered. Grab him or use a finisher.
+
 After choosing a solo fighter, choose a mode and difficulty. Use up/down to switch rows, left/right to pick an option, and Hit, Jump, or Enter/Start to confirm. On a touchscreen, tap each option and then the confirmation button.
 
 - **Story:** Choose an unlocked stage; on touchscreens, tap it twice. Clearing a stage unlocks the next one on this browser.

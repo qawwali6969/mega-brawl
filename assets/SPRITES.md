@@ -16,8 +16,9 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 
 | Animation | Frames | Used for |
 | --- | --- | --- |
-| `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4) |
+| `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4; `lasher`, `bomber`, `skater` and `ronin` in 8) |
 | `attack` or `jab`, `cross`, `finish`, `special` | 4 each | windup, swing, impact, follow-through |
+| `attack` (`lasher`, `bomber`, `skater`, `ronin`) | 7 | timed per move by `attackFrames` in `src/actors.js` |
 | `jump`, `dodge`, `land` (heroes) | 2, 2, 1 | leaving the ground, rolling, touching down |
 | `hurt` / `gut` | 1 / 1 | head snap / body blow |
 | `fly`, `down`, `rise` | 1 each | airborne, flat on the floor, getting up |

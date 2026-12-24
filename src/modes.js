@@ -18,7 +18,7 @@ export function bossRushFight(index) {
 }
 
 const early = ['brawler', 'dasher', 'jumper'];
-const advanced = ['blocker', 'thrower', 'grappler', 'spinner', 'heavy'];
+const advanced = ['blocker', 'thrower', 'grappler', 'spinner', 'heavy', 'skater', 'lasher', 'bomber', 'ronin'];
 
 export function survivalWave(wave) {
   const boss = wave % 5 === 0;

@@ -13,17 +13,17 @@ TONES = [rgb(c) for c in ('#8a3014', '#f07820', '#ffc83c', '#fff0a0', '#ffffff')
 BOSS = ('dust', 'cyan', 'violet', 'piston', 'gold', 'toxic')
 # Every strip and palette the game draws.
 USES = {
-    'sweep': ('piston', 'gold'), 'sweep_large': ('gold',),
+    'sweep': ('piston', 'gold'), 'sweep_large': ('gold',), 'sweep_small': ('steel',),
     'gale': ('gale',), 'gale_large': ('gold',),
     'cyclone': ('lariat', *BOSS), 'cyclone_small': ('lariat', 'cyan', *BOSS), 'cyclone_large': ('gold', *BOSS),
     'flame': (*BOSS, 'toxic'), 'flame_small': ('violet', 'piston'), 'flame_large': BOSS,
-    'bolt': ('cyan',), 'bolt_large': BOSS,
+    'bolt': ('cyan',), 'bolt_large': BOSS, 'bolt_tiny': ('gold',),
     'eruption': (*BOSS, 'steel'), 'eruption_large': BOSS,
     'claws': ('toxic',), 'claws_small': ('dust',),
-    'flash': (*BOSS, 'steel'), 'flash_large': BOSS,
+    'flash': (*BOSS, 'steel'), 'flash_large': BOSS, 'flash_small': ('piston', 'steel'),
     'aura': ('gold',), 'aura_large': ('gold', *BOSS),
     'portal_large': BOSS,
-    'barrier': ('steel',), 'barrier_large': BOSS,
+    'barrier': ('steel',), 'barrier_large': BOSS, 'barrier_small': ('gold',),
 }
 HITS = {'hit_light': None, 'hit_heavy': None,
         'hit_block': ['#143a68', '#2c80b8', '#5cd8f0', '#b8f4ff', '#ffffff'],

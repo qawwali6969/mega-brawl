@@ -10,8 +10,19 @@ const sheetNames = {
 // Game ticks per walk frame.
 const stride = {
   rivet: 5, nika: 4, goran: 6, brawler: 6, dasher: 5, blocker: 7, jumper: 6, heavy: 8,
-  thrower: 6, grappler: 8, spinner: 5,
+  thrower: 6, grappler: 8, spinner: 5, lasher: 5, bomber: 6, skater: 4, ronin: 6,
   boss1: 4, boss2: 6, boss3: 4, boss4: 7, boss5: 4, boss6: 6, boss7: 5, boss8: 5,
+};
+export const enemyNames = {
+  brawler: 'SPIKE', dasher: 'RAZOR', blocker: 'RIOT', jumper: 'SHADE',
+  heavy: 'BRUTUS', thrower: 'JINX', grappler: 'MAULER', spinner: 'ZEPHYR',
+  lasher: 'SCARLET', bomber: 'PYRO', skater: 'TURBO', ronin: 'KENJI',
+};
+// Top-left of the 16px face crop in each idle frame.
+export const enemyFaces = {
+  brawler: [10, 0], dasher: [10, 0], blocker: [10, 0], jumper: [22, 0],
+  heavy: [12, 0], thrower: [10, 0], grappler: [12, 0], spinner: [12, 0],
+  lasher: [12, 0], bomber: [15, 0], skater: [18, 0], ronin: [29, 1],
 };
 const swings = ['jab', 'cross', 'finish', 'special'];
 
@@ -49,11 +60,25 @@ function strikeFrame(kind, timer) {
   return timer >= 10 ? 0 : timer >= 8 ? 1 : timer >= 3 ? 2 : 3;
 }
 
+// Attack frames of the newer enemies as [timer above which it shows, frame], by mode.
+const attackFrames = {
+  lasher: {
+    wind: [[0, 0]], lash: [[38, 1], [32, 2], [24, 3], [12, 4], [2, 5], [0, 6]], strike: [[13, 4], [4, 5], [0, 6]],
+  },
+  bomber: { wind: [[12, 0], [0, 1]], lob: [[46, 1], [36, 2], [30, 3], [24, 4], [0, 6]] },
+  skater: {
+    wind: [[0, 0]], skate: [[58, 1], [38, 2], [26, 4], [20, 1], [0, 3]], strike: [[13, 6], [4, 5], [0, 6]],
+  },
+  ronin: { wind: [[0, 0]], parry: [[36, 0], [24, 1], [12, 0], [0, 1]], slash: [[17, 2], [14, 3], [8, 4], [3, 5], [0, 6]] },
+};
+
 function enemyFrame(entity) {
   const { kind, mode, timer, pose, spawnType, spawnTick, spawnDuration } = entity;
   if (mode === 'spawn' && spawnType) {
     return ['spawn_' + spawnType, Math.min(2, Math.floor(spawnTick / Math.max(1, spawnDuration) * 3))];
   }
+  const steps = attackFrames[kind]?.[mode];
+  if (steps) return ['attack', pose === 'follow' ? 6 : steps.find(([above]) => timer > above)?.[1] ?? steps.at(-1)[1]];
   const hops = kind === 'jumper';
   if (entity.boss && mode === 'recover' && pose === 'follow') {
     if (entity.pattern === 'guard') return ['idle', 0];
@@ -92,7 +117,7 @@ export function frameFor(entity, tick) {
     return [entity.hp > 0 && entity.down > 0 && entity.down <= RISE_TICKS ? 'rise' : 'down', 0];
   }
   if (pose.startsWith('run')) {
-    const length = entity.sprite === 'jumper' ? 4 : 6;
+    const length = entity.sprite === 'jumper' ? 4 : entity.sprite in attackFrames ? 8 : 6;
     return ['walk', Math.floor(tick / stride[entity.sprite]) % length];
   }
   return entity.sprite in heroes ? heroFrame(entity, tick) : enemyFrame(entity);
@@ -143,6 +168,17 @@ export function drawSheetFrame(ctx, sprite, anim, index, x, y) {
   const { image, frames } = sheets.get(sheetNames[sprite] ?? sprite);
   const [sx, sy, w, h] = frames[anim][index];
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
+}
+
+// Chain and fire frames carry their own anchor point.
+export function drawEnemyFx(ctx, anim, index, x, y, facing = 1) {
+  const { image, frames } = sheets.get('enemy_fx');
+  const [sx, sy, w, h, ax, ay] = frames[anim][index];
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing, 1);
+  ctx.drawImage(image, sx, sy, w, h, -ax, -ay, w, h);
+  ctx.restore();
 }
 
 export function drawActor(ctx, entity, x, y, tick, tint) {

@@ -12,7 +12,7 @@ from px import INK, rgb
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / 'sprites' / 'fx'
 TONES = np.array([rgb(c) for c in ('#8a3014', '#f07820', '#ffc83c', '#fff0a0', '#ffffff')])
-LARGE, SMALL = 1.4, .75
+LARGE, SMALL, TINY = 1.4, .75, .45
 
 # sheet, top and bottom of the row, columns, width in the game, extra sizes
 STRIPS = {
@@ -20,17 +20,17 @@ STRIPS = {
     'hit_heavy': ('hits', 265, 520, 5, 52, ()),
     'hit_block': ('hits', 520, 760, 5, 34, ()),
     'hit_dust': ('hits', 760, 1024, 5, 42, ()),
-    'sweep': ('moves', 0, 285, 4, 60, (LARGE,)),
+    'sweep': ('moves', 0, 285, 4, 60, (LARGE, SMALL)),
     'gale': ('moves', 285, 500, 4, 78, (LARGE,)),
     'cyclone': ('moves', 500, 770, 4, 72, (LARGE, SMALL)),
     'flame': ('moves', 770, 1024, 4, 52, (LARGE, SMALL)),
-    'bolt': ('boss', 0, 222, 4, 56, (LARGE,)),
+    'bolt': ('boss', 0, 222, 4, 56, (LARGE, TINY)),
     'eruption': ('boss', 222, 490, 4, 52, (LARGE,)),
     'claws': ('boss', 490, 735, 4, 46, (SMALL,)),
-    'flash': ('boss', 735, 1024, 4, 34, (LARGE,)),
+    'flash': ('boss', 735, 1024, 4, 34, (LARGE, SMALL)),
     'aura': ('tall', 0, 343, 4, 62, (LARGE,)),
     'portal': ('tall', 343, 677, 4, 50, (LARGE,)),
-    'barrier': ('tall', 677, 1024, 4, 32, (LARGE,)),
+    'barrier': ('tall', 677, 1024, 4, 32, (LARGE, SMALL)),
 }
 # left, top, right, bottom, height in the game
 WORDS = {
@@ -121,7 +121,7 @@ def main():
             small = [shrink(frame, w, h) for frame in frames]
             if name in ('hit_light', 'hit_heavy'):
                 small[1] = fill(*small[1])
-            suffix = {1: '', LARGE: '_large', SMALL: '_small'}[scale]
+            suffix = {1: '', LARGE: '_large', SMALL: '_small', TINY: '_tiny'}[scale]
             strip([rgba(nearest(color, TONES), solid) for color, solid in small]).save(OUT / f'{name}{suffix}.png', optimize=True)
 
     blast = sheet('explosion')
@@ -148,6 +148,7 @@ def main():
         for row, name in enumerate(names):
             part = art[LABEL_ROWS[row]:LABEL_ROWS[row + 1], column * 760:760 + column * 776]
             word(part, 12, 6).save(OUT / f'label_{name}.png', optimize=True)
+    word(sheet('counter'), 12, 6).save(OUT / 'label_counter.png', optimize=True)
 
 
 def blast_cells(art):

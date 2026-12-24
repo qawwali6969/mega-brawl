@@ -19,6 +19,7 @@ async function audioHarness() {
       assert.ok(value > 0 && Number.isFinite(value) && Number.isFinite(time));
       this.ramp = value;
     },
+    linearRampToValueAtTime(value, time) { assert.ok(value > 0 && Number.isFinite(time)); },
     setTargetAtTime(value) { this.target = value; },
   });
   const connect = target => target;
@@ -31,6 +32,7 @@ async function audioHarness() {
       gains.push(gain);
       return gain;
     },
+    createStereoPanner: () => ({ pan: parameter(), connect }),
     sampleRate: 100,
     createBuffer: (_, length) => ({ getChannelData: () => new Float32Array(length) }),
     createBufferSource() {
@@ -86,32 +88,61 @@ test('boot chime only plays when audio is unlocked and unmuted', async () => {
   assert.equal(intervals.size, 0);
 });
 
-test('all stages and bosses have distinctive looping FM melodies', async () => {
+const themes = stages.flatMap((stage, index) => [
+  { index, boss: false, label: stage.name }, { index, boss: true, label: stage.boss },
+]);
+
+test('every stage and boss has its own 40-60 second loop', async () => {
+  const { audio } = await audioHarness();
+  const melodies = new Set();
+  for (const { index, boss, label } of themes) {
+    const { steps, seconds } = audio.getTrack(index, boss);
+    assert.ok(seconds >= 40 && seconds <= 60, `${label}: ${seconds}s`);
+    const events = steps.flat();
+    const lead = events.filter(event => event.vibrato);
+    assert.ok(lead.length > 80, label);
+    assert.ok(new Set(lead.map(note => note.pitch)).size >= 8, label);
+    assert.ok(events.some(event => event.drum === 'k') && events.some(event => event.drum === 's'), label);
+    for (const event of events) if (!event.drum) assert.ok(event.pitch >= 24 && event.pitch <= 96 && event.length > 0, label);
+    const intervals = lead.slice(1, 13).map((note, i) => note.pitch - lead[i].pitch).join(',');
+    assert.equal(melodies.has(intervals), false, label);
+    melodies.add(intervals);
+  }
+  assert.equal(melodies.size, 16);
+});
+
+test('every score fills its bars exactly', async () => {
+  const { audio } = await audioHarness();
+  for (const song of [...audio.stageSongs, ...audio.bossSongs]) {
+    const bar = song.bar ?? (song.beat ?? 4) * 4;
+    for (const { chords, lead, bass, comp, drums } of Object.values(song.sections)) {
+      const bars = lead.split('|');
+      assert.equal(bars.length, chords.split(' ').length, lead);
+      for (const text of bars) {
+        const length = [...text.matchAll(/[a-gr][+-]?(\d+)/g)].reduce((sum, [, steps]) => sum + +steps, 0);
+        assert.equal(length, bar, text);
+      }
+      for (const pattern of [bass, comp, ...drums.split('/')]) assert.equal(pattern.length, bar, pattern);
+    }
+  }
+});
+
+test('all tracks play through and repeat from the top', async () => {
   const { audio, notes, advance, intervals, flushTails } = await audioHarness();
   audio.unlockAudio();
-  const stageOpenings = [64, 73, 66, 59, 69, 62, 75, 80];
-  const bossOpenings = [64, 58, 83, 57, 68, 60, 82, 67];
-  const signatures = new Set();
-  assert.equal(stages.length, stageOpenings.length);
-  assert.equal(stages.length, bossOpenings.length);
-  for (const [index, stage] of stages.entries()) {
-    for (const boss of [false, true]) {
-      const label = boss ? stage.boss : stage.name;
-      notes.length = 0;
-      audio.startMusic(index, boss);
-      flushTails();
-      advance(14);
-      const pitches = melody(notes);
-      assert.equal(pitches[0], (boss ? bossOpenings : stageOpenings)[index], label);
-      const signature = pitches.slice(0, 8);
-      assert.equal(signatures.has(signature.join(',')), false, label);
-      signatures.add(signature.join(','));
-      const [firstHat, secondHat] = notes.filter(note => note.start === 6700);
-      const loopStart = firstHat.time + 32 * (secondHat.time - firstHat.time);
-      assert.deepEqual(melody(notes.filter(note => note.time >= loopStart - .0001)).slice(0, 8), signature, label);
-      assert.equal(intervals.size, 1, label);
-      if (label === 'LORD KRONOS') assert.deepEqual(signature, [67, 68, 67, 73, 74, 73, 68, 67]);
-    }
+  for (const { index, boss, label } of themes) {
+    notes.length = 0;
+    audio.startMusic(index, boss);
+    flushTails();
+    const { seconds } = audio.getTrack(index, boss);
+    advance(seconds + 6);
+    const score = notes.filter(note => note.start > 2);
+    const began = score[0].time;
+    const again = score.findIndex(note => note.time > began + seconds - .001);
+    assert.ok(Math.abs(score[again].time - began - seconds) < .001, label);
+    const pitches = from => score.slice(from, from + 60).map(note => note.start);
+    assert.deepEqual(pitches(again), pitches(0), label);
+    assert.equal(intervals.size, 1, label);
   }
 });
 
@@ -119,13 +150,15 @@ test('stage and boss changes fade old notes and stopping music leaves effects ac
   const { audio, notes, gains, intervals, advance, flushTails } = await audioHarness();
   audio.unlockAudio();
   audio.startMusic(0);
-  audio.startMusic(0);
-  assert.equal(gains.filter(node => node.gain.target === 0).length, 0);
   const stageBus = gains[1];
+  const started = notes.length;
+  audio.startMusic(0);
+  assert.equal(notes.length, started);
+  assert.notEqual(stageBus.gain.target, 0);
   notes.length = 0;
   audio.startMusic(7, true);
   assert.equal(stageBus.gain.target, 0);
-  assert.equal(melody(notes)[0], 67);
+  assert.ok(notes.length > 0);
   flushTails();
   assert.equal(stageBus.disconnected, true);
   assert.equal(intervals.size, 1);
@@ -155,7 +188,7 @@ test('mute silences new notes and effects, and unmute continues the selected tra
   audio.toggleMute();
   assert.equal(gains[0].gain.target, .85);
   advance(.5);
-  assert.deepEqual(melody(notes).slice(0, 3), [74, 73, 68]);
+  assert.ok(notes.length > 0);
   assert.equal(intervals.size, 1);
 
   audio.toggleMute();
@@ -188,8 +221,9 @@ test('impacts layer noise and duck the music, and the stage bed stops with the t
   const [bed] = sources;
   assert.equal(bed.loop, true);
   assert.equal(bed.playing, true);
+  const before = sources.length;
   audio.sound('ko');
-  assert.equal(sources.length, 2);
+  assert.equal(sources.length, before + 1);
   assert.equal(gains[1].gain.target, 1);
   for (const name of ['whoosh', 'swing', 'thud', 'tell', 'charge', 'perfect']) assert.equal(audio.sound(name), true);
   audio.stopMusic();

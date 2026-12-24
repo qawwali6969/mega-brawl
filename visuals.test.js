@@ -231,7 +231,8 @@ test('hero specials and every enemy and boss attack have a VFX sprite', () => {
     assert.equal(count(hero), normal + 1);
   }
   const attacks = [['dasher', 'rush', 10], ['jumper', 'leap', 0], ['grappler', 'lunge', 12], ['spinner', 'spin', 20],
-    ['thrower', 'throw', 14], ['heavy', 'strike', 10], ['blocker', 'strike', 12], ['brawler', 'strike', 18]];
+    ['thrower', 'throw', 14], ['heavy', 'strike', 10], ['blocker', 'strike', 12], ['brawler', 'strike', 18],
+    ['lasher', 'strike', 12], ['bomber', 'lob', 32], ['skater', 'skate', 50], ['ronin', 'parry', 20], ['ronin', 'slash', 12]];
   for (const [kind, mode, timer] of attacks) {
     assert.ok(count({ ...makeEnemy(kind, 0, 184, 0, 1), mode, timer }), `${kind} ${mode}`);
   }
@@ -518,7 +519,7 @@ test('every combat word has a drawn sprite that fits the screen', async () => {
     }
   }
   for (const word of ['STRIKE!', 'PERFECT!', 'JUGGLE!', 'GUARD', 'GUARD BREAK', 'ARMOR', 'SUPER!', 'BROKE!', 'LOW HP',
-    'DODGE', 'PHASE 2', 'FINAL PHASE', 'WALL BOUNCE', 'SPLASH!', 'SIZZLE!', 'WHOOSH!']) {
+    'DODGE', 'PHASE 2', 'FINAL PHASE', 'WALL BOUNCE', 'COUNTER', 'SPLASH!', 'SIZZLE!', 'WHOOSH!']) {
     assert.ok(frame(labelSprite(word))[2] < VIEW_W / 2, word);
   }
   assert.equal(labelSprite('+80'), null);

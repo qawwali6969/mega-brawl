@@ -1,5 +1,9 @@
+import { DIFFICULTIES } from './modes.js';
+
 const scoreKey = 'mega-brawl-scores';
 const bestKey = 'mega-brawl-best';
+const survivalScoreKey = 'mega-brawl-survival-scores';
+const survivalBestKey = 'mega-brawl-survival-best';
 const limit = 5;
 
 const validScore = score => Number.isSafeInteger(score) && score >= 0;
@@ -51,6 +55,42 @@ export function recordScore(storage, entry) {
   try {
     storage.setItem(scoreKey, JSON.stringify(updated));
     storage.setItem(bestKey, String(loadBest(storage, updated)));
+  } catch {}
+  return updated;
+}
+
+const validSurvivalEntry = entry => entry && typeof entry.hero === 'string' && !!entry.hero &&
+  validScore(entry.score) && Number.isSafeInteger(entry.wave) && entry.wave > 0 &&
+  Object.hasOwn(DIFFICULTIES, entry.difficulty);
+
+function survivalEntry({ hero, score, wave, difficulty, initials }) {
+  return { hero, score, wave, difficulty, initials: normalizeInitials(initials) };
+}
+
+export function loadSurvivalScores(storage) {
+  try {
+    const entries = JSON.parse(storage.getItem(survivalScoreKey));
+    return Array.isArray(entries) ? ranked(entries.filter(validSurvivalEntry).map(survivalEntry)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function loadSurvivalBest(storage, scores = loadSurvivalScores(storage)) {
+  let previous = 0;
+  try { previous = Number(storage.getItem(survivalBestKey)); } catch {}
+  return Math.max(validScore(previous) ? previous : 0, scores[0]?.score ?? 0);
+}
+
+export const isSurvivalHighScore = isHighScore;
+
+export function recordSurvivalScore(storage, entry) {
+  const scores = loadSurvivalScores(storage);
+  if (!validSurvivalEntry(entry)) return scores;
+  const updated = ranked([...scores, survivalEntry(entry)]);
+  try {
+    storage.setItem(survivalScoreKey, JSON.stringify(updated));
+    storage.setItem(survivalBestKey, String(loadSurvivalBest(storage, updated)));
   } catch {}
   return updated;
 }

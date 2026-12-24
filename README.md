@@ -5,7 +5,13 @@ Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
-After choosing a solo fighter, choose a stage with the direction controls and confirm with Hit, Jump, or Enter/Start. On a touchscreen, tap an unlocked stage twice. Clearing a stage unlocks the next one on this browser.
+After choosing a solo fighter, choose a mode and difficulty. Use up/down to switch rows, left/right to pick an option, and Hit, Jump, or Enter/Start to confirm. On a touchscreen, tap each option and then the confirmation button.
+
+- **Story:** Choose an unlocked stage; on touchscreens, tap it twice. Clearing a stage unlocks the next one on this browser.
+- **Boss Rush:** Fight all eight bosses in order, with a chance to pick up food between fights.
+- **Survival:** Fight endless waves of escalating enemies and periodic bosses. Survival has a separate high-score table that records your wave and difficulty.
+
+Normal uses the classic balance. On Hard and Mania, enemies attack more often, move faster, and hit harder. Co-op retains the classic Story rules.
 
 When your score makes the top five, use up/down to change each initial and left/right to switch letters. Hit or Jump advances to the next letter (or saves on the third), Dodge or Backspace moves back one letter, and Enter/Start or the on-screen SAVE button saves your score.
 

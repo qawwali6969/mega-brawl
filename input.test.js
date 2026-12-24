@@ -99,6 +99,17 @@ test('gamepad polls stick directions, D-pad and action edges without sticking on
   assert.ok(!input.held('left'));
 });
 
+test('Backspace provides a menu back tap without triggering the gameplay dodge', () => {
+  const { window, tap } = controls();
+  assert.equal(tap('back'), 0);
+  const event = fire(window, 'keydown', { code: 'Backspace' });
+  assert.ok(event.defaultPrevented);
+  assert.equal(tap('back'), 1);
+  assert.equal(tap('dodge'), 0);
+  fire(window, 'keydown', { code: 'Backspace', repeat: true });
+  assert.equal(tap('back'), 1);
+});
+
 test('gamepad start and pause fire only on new presses, never during blur', () => {
   const { window, pollGamepad, commands } = controls();
   const pad = { axes: [0, 0], buttons: [] };

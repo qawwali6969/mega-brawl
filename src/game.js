@@ -10,8 +10,9 @@ import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
 import { guestSession, hostSession, loadPeer } from './net.js';
 import { pixelText, pixelWidth } from './pixels.js';
+import { canStartStage, loadUnlockedStages, moveStagePick, stageColumns, unlockNextStage } from './progress.js';
 import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
-import { isHighScore, loadBest, loadScores, recordScore } from './scores.js';
+import { cycleInitial, defaultInitials, isHighScore, loadBest, loadScores, moveInitialSlot, normalizeInitials, recordScore } from './scores.js';
 import { items, shadow } from './sprites.js';
 import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, palettes, vfxFrames } from './vfx.js';
 
@@ -35,6 +36,10 @@ let portrait = false;
 let portraitPaused = false;
 const roster = Object.keys(heroes);
 let pick = 0;
+let stagePick = 0;
+let tappedStage = null;
+let unlockedStages = 1;
+let initialsEntry;
 let crt = true;
 const sessionScores = new Map();
 const storage = {
@@ -82,13 +87,30 @@ function score(amount) {
 }
 
 function finish(victory) {
-  world.newHigh = isHighScore(loadScores(storage), world.score);
-  scores = recordScore(storage, {
-    hero: world.hero.sprite, score: world.score, stage: world.stageIndex + 1, victory,
-  });
+  hush();
+  scores = loadScores(storage);
+  world.newHigh = isHighScore(scores, world.score);
+  if (world.newHigh && coop?.type !== 'guest') {
+    initialsEntry = { victory, letters: defaultInitials, slot: 0 };
+    mode = 'initials';
+    reset();
+  } else showEnding(victory);
+}
+
+function showEnding(victory) {
   world.best = loadBest(storage, scores);
   mode = victory ? 'victory' : 'over';
-  hush();
+  reset();
+}
+
+function saveInitials() {
+  const { victory, letters } = initialsEntry;
+  scores = recordScore(storage, {
+    hero: world.hero.sprite, score: world.score, stage: world.stageIndex + 1, victory, initials: letters,
+  });
+  initialsEntry = undefined;
+  showEnding(victory);
+  sound('select');
 }
 
 const spawns = [[47, 184], [70, 166], [70, 202]];
@@ -221,6 +243,12 @@ function command(action, from) {
     document.querySelector('[data-key="crt"]').setAttribute('aria-pressed', String(crt));
   } else if (action === 'leave') {
     leave();
+  } else if (mode === 'stage' && action === 'pause') {
+    backToFighters();
+  } else if (mode === 'stage' && action === 'start') {
+    play();
+  } else if (mode === 'initials') {
+    if (action === 'start' && coop?.type !== 'guest') saveInitials();
   } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
     if (mode === 'lobby') leave();
     else if (mode === 'title') {
@@ -244,7 +272,7 @@ function command(action, from) {
       mode = 'select';
       sound('select');
     } else if (mode === 'select') {
-      play();
+      openStageSelect();
     } else if (mode === 'play' && world.dialogue) {
       advanceDialogue(true);
     }
@@ -273,9 +301,27 @@ function togglePause() {
   coop?.session?.clearTaps();
 }
 
+function openStageSelect() {
+  if (portrait) return;
+  stagePick = 0;
+  tappedStage = null;
+  unlockedStages = loadUnlockedStages(storage);
+  mode = 'stage';
+  reset();
+  sound('select');
+}
+
+function backToFighters() {
+  mode = 'select';
+  reset();
+  sound('select');
+}
+
 function play() {
   if (portrait) return;
-  load(0, [freshHero({ id: 'solo', pick })]);
+  unlockedStages = loadUnlockedStages(storage);
+  if (!canStartStage(stagePick, unlockedStages)) return;
+  load(stagePick, [freshHero({ id: 'solo', pick })]);
   reset();
   mode = 'play';
   cue('select');
@@ -293,6 +339,7 @@ function leave() {
   attempt++;
   notice = '';
   hush();
+  initialsEntry = undefined;
   reset();
   if (coop) {
     // A guest has been showing the host's score table.
@@ -462,7 +509,38 @@ function choose() {
     pick = (pick + move + roster.length) % roster.length;
     sound('select');
   }
+  if (tap('attack') || tap('jump')) openStageSelect();
+  clearTaps();
+}
+
+function chooseStage() {
+  if (tap('dodge')) return backToFighters();
+  const dx = (tap('right') > 0) - (tap('left') > 0);
+  const dy = (tap('down') > 0) - (tap('up') > 0);
+  if (dx || dy) {
+    stagePick = moveStagePick(stagePick, dx, dy);
+    tappedStage = null;
+    sound('select');
+  }
   if (tap('attack') || tap('jump')) play();
+  clearTaps();
+}
+
+function editInitial(direction) {
+  initialsEntry.letters = cycleInitial(initialsEntry.letters, initialsEntry.slot, direction);
+  sound('select');
+}
+
+function chooseInitials() {
+  const dx = (tap('right') > 0) - (tap('left') > 0);
+  const dy = (tap('up') > 0) - (tap('down') > 0);
+  if (dy) editInitial(dy);
+  const advance = tap('attack') || tap('jump');
+  const back = tap('dodge') || tap('back');
+  if (back) initialsEntry.slot = moveInitialSlot(initialsEntry.slot, -1);
+  else if (advance && initialsEntry.slot === defaultInitials.length - 1) return saveInitials();
+  else if (dx || advance) initialsEntry.slot = moveInitialSlot(initialsEntry.slot, advance ? 1 : dx);
+  if (dx || advance || back) sound('select');
   clearTaps();
 }
 
@@ -532,13 +610,33 @@ syncOrientation();
 canvas.addEventListener('click', event => {
   if (portrait) return;
   if (['boot', 'title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
-  if (mode !== 'select') return;
+  if (!['select', 'stage', 'initials'].includes(mode) || coop?.type === 'guest') return;
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
+  unlockAudio();
+  if (mode === 'stage') {
+    if (contains(stageBack, x, y)) return backToFighters();
+    const selected = stages.findIndex((_, i) => contains(stageCard(i), x, y));
+    if (selected < 0) return;
+    stagePick = selected;
+    if (canStartStage(selected, unlockedStages) && tappedStage === selected) return play();
+    tappedStage = selected;
+    sound('select');
+    return;
+  }
+  if (mode === 'initials') {
+    if (contains(initialsSave, x, y)) return saveInitials();
+    const selected = [...defaultInitials].findIndex((_, i) => contains(initialCard(i), x, y));
+    if (selected < 0) return;
+    const active = initialsEntry.slot === selected;
+    initialsEntry.slot = selected;
+    if (active && (y < initialLettersTop || y >= initialLettersBottom)) editInitial(y < initialLettersTop ? 1 : -1);
+    else sound('select');
+    return;
+  }
   const i = Math.floor((x - 8) / 104);
   if (y < 21 || y >= 178 || i < 0 || i >= roster.length || x - 8 - i * 104 >= 96) return;
-  unlockAudio();
-  if (pick === i) play();
+  if (pick === i) openStageSelect();
   else {
     pick = i;
     sound('select');
@@ -611,6 +709,7 @@ function encounters() {
   world.lock = null;
   world.nextZone++;
   if (world.nextZone === stage.zones.length) {
+    unlockNextStage(storage, world.stageIndex);
     world.clearTimer = 152;
     score(1000);
     hush();
@@ -635,6 +734,8 @@ function step() {
   if (coop?.type === 'guest') return guestStep();
   if (mode === 'lobby') return lobbyStep();
   if (mode === 'select') return choose();
+  if (mode === 'stage') return chooseStage();
+  if (mode === 'initials') return chooseInitials();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) finish(true);
@@ -1306,8 +1407,80 @@ function select() {
       rect(268 + pip * 8, 184 + i * 10, 6, 7, pip < stat(name, measure) ? gold : '#3b3458');
     }
   });
-  centered('TAP / STICK CHOOSE · HIT / ENTER FIGHT', 216, 8, gray);
+  centered('TAP / STICK CHOOSE · HIT / ENTER NEXT', 216, 8, gray);
 }
+
+const stageCard = i => [13 + i % stageColumns * 148, 85 + Math.floor(i / stageColumns) * 23, 146, 21];
+const stageBack = [106, 188, 108, 20];
+const initialCard = i => [66 + i * 65, 81, 58, 85];
+const initialLettersTop = 101;
+const initialLettersBottom = 146;
+const initialsSave = [106, 178, 108, 25];
+
+function contains([left, top, w, h], x, y) {
+  return x >= left && x < left + w && y >= top && y < top + h;
+}
+
+function stageSelect() {
+  drawStage(ctx, stagePick, 54, clock);
+  rect(0, 0, VIEW_W, VIEW_H, '#130f2bbd');
+  chromeTitle('STAGE SELECT', 13);
+  const stage = stages[stagePick];
+  const unlocked = canStartStage(stagePick, unlockedStages);
+  plate(13, 44, 294, 37, unlocked ? gold : '#806884');
+  rect(20, 47, 31, 31, '#47355c');
+  bossFace(stagePick, 20, 47, 31, 1);
+  text(stage.district, 60, 50, { color: mint });
+  text('BOSS / ' + stage.boss, 60, 65);
+  text(unlocked ? 'READY' : 'LOCKED', 297, 65, { color: unlocked ? gold : '#e3a8bb', align: 'right' });
+  stages.forEach(({ name }, i) => {
+    const bounds = stageCard(i);
+    const [x, y, w] = bounds;
+    const active = i === stagePick;
+    const open = canStartStage(i, unlockedStages);
+    plate(...bounds, active ? gold : open ? '#b46781' : '#575273');
+    if (active) rect(x + 4, y + 3, w - 8, 15, '#65405e');
+    text('STAGE ' + (i + 1), x + 7, y + 3, { color: open ? gold : gray });
+    text(open ? 'OPEN' : 'LOCKED', x + w - 7, y + 3, { align: 'right', color: open ? mint : '#e3a8bb' });
+    text(name, x + 7, y + 11, { color: open ? cream : gray });
+  });
+  plate(...stageBack, '#b46781');
+  centered('BACK', 194, 8, cream);
+  centered(unlocked ? 'HIT / ENTER TO START · TAP TWICE' : 'CLEAR THE PREVIOUS STAGE TO UNLOCK', 214, 8, gray);
+}
+
+function initialArrow(x, y, direction) {
+  for (let row = 0; row < 6; row++) rect(x - row, y + row * direction, row * 2 + 1, 1, mint);
+}
+
+function initialsScreen() {
+  if (coop?.type === 'guest') {
+    scene();
+    return overlay('HIGH SCORE', 'HOST IS ENTERING INITIALS', 'WAITING FOR THE HOST');
+  }
+  drawStage(ctx, world.stageIndex, 54, clock);
+  rect(0, 0, VIEW_W, VIEW_H, '#130f2bcf');
+  sunburst(160, 118, '#f6b47719');
+  marquee();
+  chromeTitle('NEW HIGH SCORE', 21);
+  plate(80, 54, 160, 21, '#b46781');
+  centered('SCORE ' + world.score, 61, 8, gold);
+  [...initialsEntry.letters].forEach((letter, i) => {
+    const [x, , w] = initialCard(i);
+    const active = i === initialsEntry.slot;
+    plate(x, initialLettersTop, w, initialLettersBottom - initialLettersTop, active ? gold : '#806884');
+    if (active) {
+      rect(x + 4, initialLettersTop + 4, w - 8, initialLettersBottom - initialLettersTop - 8, '#65405e');
+      initialArrow(x + w / 2, 89, 1);
+      initialArrow(x + w / 2, 158, -1);
+    }
+    pixelText(ctx, letter, x + w / 2, 109, { scale: 4, color: active ? gold : cream, align: 'center' });
+  });
+  plate(...initialsSave, gold);
+  centered('SAVE', 183, 14, gold);
+  centered('UP / DOWN CHANGE · LEFT / RIGHT MOVE', 210, 8, gray);
+}
+
 function overlay(heading, message, detail) {
   rect(0, 0, 320, 224, '#120e25a6');
   plate(30, 72, 260, 80, gold);
@@ -1323,12 +1496,20 @@ function scorePanel(x, y, width, count) {
   plate(x, y, width, 20 + count * 11, '#b46781');
   text('HIGH SCORES', x + width / 2, y + 5, { align: 'center', color: gold });
   if (!scores.length) text('NO SCORES YET', x + width / 2, y + 22, { align: 'center', color: gray });
-  scores.slice(0, count).forEach(({ hero, score, stage, victory }, index) => {
+  scores.slice(0, count).forEach(({ hero, score, stage, victory, initials }, index) => {
     const row = y + 17 + index * 11;
+    const points = String(score), edge = x + width - 6;
+    const gap = pixelWidth(points) > width - 48 ? 0 : 1;
+    const pointsStart = edge - pixelWidth(points, 1, gap);
     text(String(index + 1) + '.', x + 5, row, { color: gray });
-    text((heroes[hero]?.name ?? hero).slice(0, 7), x + 21, row);
-    if (count > 3) text(victory ? 'WIN' : 'ST ' + stage, x + width - 51, row, { align: 'right', color: victory ? mint : gray });
-    text(String(score), x + width - 6, row, { align: 'right', color: index ? cream : gold });
+    text(normalizeInitials(initials), x + 21, row, { color: mint });
+    const fighter = (heroes[hero]?.name ?? hero).slice(0, 7);
+    const result = victory ? 'WIN' : 'ST ' + stage;
+    const resultStart = Math.min(edge - 45, pointsStart - 6) - pixelWidth(result);
+    const showResult = count > 3 && resultStart >= x + 46;
+    if (x + 46 + pixelWidth(fighter) + 5 <= (showResult ? resultStart : pointsStart)) text(fighter, x + 46, row);
+    if (showResult) text(result, resultStart, row, { color: victory ? mint : gray });
+    pixelText(ctx, points, edge, row, { align: 'right', gap, color: index ? cream : gold });
   });
 }
 
@@ -1358,7 +1539,7 @@ function ending(victory) {
     rect(155, 70, 151, 49, '#171326ed');
     text(heroes[hero].name + '  /  GRADE ' + grade, 162, 75, { color: gold });
     text('FINAL SCORE ' + world.score, 162, 86);
-    text('STAGES CLEARED ' + stages.length + '/' + stages.length, 162, 97);
+    text('STAGES CLEARED ' + (stages.length - (coop ? 0 : stagePick)) + '/' + stages.length, 162, 97);
     text('ENEMIES DEFEATED ' + world.totalDefeated, 162, 108);
     scorePanel(155, 123, 151, 5);
   } else {
@@ -1409,6 +1590,8 @@ function render() {
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootLogo);
   if (mode === 'title') return title();
   if (mode === 'select') return select();
+  if (mode === 'stage') return stageSelect();
+  if (mode === 'initials') return initialsScreen();
   if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
   scene();

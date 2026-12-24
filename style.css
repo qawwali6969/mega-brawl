@@ -47,7 +47,7 @@ button:active { transform: translateY(1px); box-shadow: inset 1px 1px 0 #5a3a5c,
 button b { color: #f6c475; }
 .touch { display: none; }
 @media (any-pointer: coarse) {
-  .arcade:is([data-mode="play"], [data-mode="select"]) .touch {
+  .arcade:is([data-mode="play"], [data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .touch {
     display: flex;
     position: absolute;
     left: max(8px, env(safe-area-inset-left));
@@ -109,6 +109,9 @@ button b { color: #f6c475; }
   .actions button[data-active] { background: #665493de; border-color: #f6c475; }
   .arcade[data-mode="select"] .actions { grid-template-columns: var(--size); }
   .arcade[data-mode="select"] .actions button:not([data-action="attack"]) { display: none; }
+  .arcade:is([data-mode="stage"], [data-mode="initials"]) .joystick { width: clamp(48px, 17dvh, 86px); }
+  .arcade:is([data-mode="stage"], [data-mode="initials"]) .actions button:is([data-action="special"], [data-action="jump"]) { display: none; }
+  .arcade[data-mode="initials"][data-coop="guest"] .touch { display: none; }
 }
 #rotate-overlay:not([hidden]) {
   position: fixed;

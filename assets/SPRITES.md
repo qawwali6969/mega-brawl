@@ -18,6 +18,7 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 | --- | --- | --- |
 | `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4) |
 | `attack` or `jab`, `cross`, `finish`, `special` | 4 each | windup, swing, impact, follow-through |
+| `jump`, `dodge`, `land` (heroes) | 2, 2, 1 | leaving the ground, rolling, touching down |
 | `hurt` / `gut` | 1 / 1 | head snap / body blow |
 | `fly`, `down`, `rise` | 1 each | airborne, flat on the floor, getting up |
 

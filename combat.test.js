@@ -948,6 +948,32 @@ test('all eight regular enemy sheets exist and every frame lies inside its sheet
 globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
 const { frameFor } = await import('./src/actors.js');
 
+test('each hero has dedicated rising, falling, dodge and landing cels', () => {
+  const root = new URL('./assets/sprites/', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
+  for (const sprite of ['rivet', 'nika', 'goran']) {
+    const png = readFileSync(new URL(sprite + '.png', root));
+    const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+    const frame = (pose, tick, vz) => frameFor({ sprite, pose, vz }, tick);
+    assert.deepEqual([frame('air', 0, 2), frame('air', 0, 1), frame('air', 0, -2)],
+      [['jump', 0], ['jump', 1], ['jump', 1]]);
+    assert.deepEqual([0, 3, 4, 7, 8].map(tick => frame('dodge', tick)),
+      [['dodge', 0], ['dodge', 0], ['dodge', 1], ['dodge', 1], ['dodge', 0]]);
+    assert.deepEqual(frame('land', 0), ['land', 0]);
+    assert.deepEqual(frame('dive', 0), ['dive', 0]);
+    assert.deepEqual(frame('breath', 0), ['idle', 1]);
+    for (const [animation, count] of Object.entries({ jump: 2, dodge: 2, land: 1 })) {
+      const frames = manifest[sprite][animation];
+      assert.equal(frames.length, count, `${sprite}/${animation}`);
+      assert.equal(new Set(frames.map(([x, y]) => `${x},${y}`)).size, count);
+      for (const [x, y, w, h, anchor] of frames) {
+        assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height);
+        assert.ok(anchor >= 0 && anchor < w);
+      }
+    }
+  }
+});
+
 test('each regular enemy has three bounded entry cels per spawn type and selects them in order', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));

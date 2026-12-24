@@ -440,6 +440,41 @@ test('regular attackers retreat after an attack and close throwers kite instead 
   assert.ok(thrower.x <= 100 - 58);
 });
 
+test('a solo thrower moved behind Nika by Monkey Flip kites and throws from its new side', () => {
+  const thrower = activeFoe('thrower', 216);
+  const world = duel('nika', [thrower]);
+  world.hero.x = 200;
+  coordinateEnemies(world);
+  assert.equal(thrower.flank, 1);
+  updateHero(world, right, nobody);
+  assert.equal(world.hero.grab?.target, thrower);
+  const heroX = world.hero.x;
+  for (let tick = 0; tick < 300 && !world.projectiles.length; tick++) {
+    updateHero(world, nobody, key => tick === 0 && key === 'attack');
+    enemyFrame(world);
+  }
+  assert.equal(world.hero.x, heroX);
+  assert.equal(thrower.hp, 26 - heroes.nika.throw.damage);
+  assert.equal(thrower.flank, -1);
+  assert.ok(thrower.x <= heroX - 58);
+  assert.equal(world.projectiles[0]?.vx, 3.6);
+});
+
+test('a grouped thrower assigned the opposite flank can detour and attack from that flank', () => {
+  const thrower = Object.assign(activeFoe('thrower', 279), { flank: -1 });
+  const brawler = Object.assign(activeFoe('brawler', 280), { flank: 1, cooldown: 1000 });
+  const world = arena([thrower, brawler]);
+  world.hero.x = 200;
+  let crossedAt;
+  for (let tick = 0; tick < 300 && !world.projectiles.length; tick++) {
+    enemyFrame(world);
+    if (thrower.x < world.hero.x) crossedAt ??= Math.abs(world.hero.y - thrower.y);
+  }
+  assert.ok(crossedAt > 11);
+  assert.equal(thrower.flank, -1);
+  assert.equal(world.projectiles[0]?.vx, 3.6);
+});
+
 test('thrower animates its release and knives hit only overlapping x, lane, and height', () => {
   for (const evade of ['none', 'jump', 'sidestep']) {
     const thrower = activeFoe('thrower', 195);

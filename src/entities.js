@@ -412,6 +412,10 @@ export function coordinateEnemies(world) {
     enemy.slot = false;
     return enemy.hp && !enemy.held && !enemy.down && !enemy.stun && enemy.mode !== 'entry';
   });
+  const [solo] = group;
+  if (group.length === 1 && solo.kind === 'thrower' && solo.mode === 'approach') {
+    solo.flank = dir(solo.x - hero.x);
+  }
   const left = group.filter(enemy => enemy.flank === -1);
   const right = group.filter(enemy => enemy.flank === 1);
   for (const enemy of group) {
@@ -531,7 +535,7 @@ export function updateEnemy(world, enemy, index) {
     const range = enemy.boss ? 112 : info.range;
     const wrongSide = enemy.flank && dx * enemy.flank > 0;
     const slotted = enemy.slot !== false && !enemy.cooldown;
-    if (enemy.kind === 'thrower' && Math.abs(dx) < THROWER_SPACE) {
+    if (enemy.kind === 'thrower' && !wrongSide && Math.abs(dx) < THROWER_SPACE) {
       recover(enemy, 16);
     } else if (slotted && !wrongSide && canAttack(enemy, hero) && hero.hp) windup(world, enemy, dx);
     else {

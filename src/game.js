@@ -1,7 +1,7 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
-import { comboSheet, drawActor, drawBossPortrait, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
+import { comboSheet, drawActor, drawBossPortrait, drawPortrait, drawSheetFrame, spritesReady, TELL_FLASH } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
@@ -34,6 +34,7 @@ const arenaBreakTicks = 180;
 const stageIntroTicks = 105;
 const bossIntroTicks = 90;
 const finisherFlashTicks = 9;
+const focusTicks = 150;
 let mode = 'boot';
 let bootTick = 0;
 let bootChimed = false;
@@ -160,6 +161,19 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     spawnPoints: arena ? [] : stageSpawnLayout(stageIndex),
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
     combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: fighters[0].hp, ghostBoss: 0,
+    focus: null, focusEnemy: null,
+    focusOn(enemy) {
+      if (enemy.boss) return;
+      const ghost = world.focusEnemy === enemy && world.focus ? world.focus.ghost : enemy.maxHP;
+      world.focusEnemy = enemy;
+      world.focus = { kind: enemy.kind, hp: enemy.hp, maxHP: enemy.maxHP, ghost, timer: focusTicks };
+    },
+    thud(actor) {
+      world.particle('dust', actor.x - 9, actor.y, 2);
+      world.particle('dust', actor.x + 9, actor.y, 2);
+      kick(0, actor.boss || actor.kind === 'heavy' ? 4 : 2, 6);
+      cue('thud');
+    },
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
     impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
       world.freeze = Math.max(world.freeze, freeze);
@@ -955,6 +969,11 @@ function step() {
   updateSpawnPoints(world.spawnPoints, shatterWindow);
   if (world.intro) world.intro--;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
+  if (world.focus) {
+    world.focus.hp = world.focusEnemy.hp;
+    world.focus.ghost = Math.max(world.focus.hp, world.focus.ghost - .5);
+    if (!--world.focus.timer) world.focus = world.focusEnemy = null;
+  }
   for (const hero of [...team()]) {
     if (hero.out) continue;
     const input = controls(hero);
@@ -1064,6 +1083,27 @@ function portraitBadge(hero, x, rim) {
   spr(ctx, 'badge', x, 4, { index: rim === mint ? 1 : 0 });
   drawPortrait(ctx, hero.sprite + '_hud', x + 2, 6);
 }
+const enemyNames = {
+  brawler: 'SPIKE', dasher: 'RAZOR', blocker: 'RIOT', jumper: 'SHADE',
+  heavy: 'BRUTUS', thrower: 'JINX', grappler: 'MAULER', spinner: 'ZEPHYR',
+};
+// Top-left of the 16px face crop in each idle frame.
+const enemyFaces = {
+  brawler: [10, 0], dasher: [10, 0], blocker: [10, 0], jumper: [22, 0],
+  heavy: [12, 0], thrower: [10, 0], grappler: [12, 0], spinner: [12, 0],
+};
+function focusPanel({ kind, hp, maxHP, ghost }) {
+  plate(2, 39, 88, 21, '#fb866e');
+  const [fx, fy] = enemyFaces[kind];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(5, 42, 16, 16);
+  ctx.clip();
+  drawSheetFrame(ctx, kind, 'idle', 0, 5 - fx, 42 - fy);
+  ctx.restore();
+  text(enemyNames[kind], 25, 41, { color: hp ? cream : gray });
+  bar(24, 50, 62, hp / maxHP, ['#fb866e'], ghost / maxHP);
+}
 function soloPanel(hero) {
   plate(2, 1, 152, 36);
   portraitBadge(hero, 5, '#96d8eb');
@@ -1107,6 +1147,7 @@ function hud() {
   const squad = Boolean(world.heroes);
   if (squad) world.heroes.forEach(teamPanel);
   else soloPanel(world.hero);
+  if (world.focus) focusPanel(world.focus);
   const scoreY = squad ? 37 : 28;
   plate(268, scoreY, 50, squad ? 30 : 20);
   text('SCORE', 313, scoreY + 2, { align: 'right', color: gold });
@@ -1164,9 +1205,9 @@ function drawParticle(obj, x, y) {
   if (obj.sprite === 'callout' || obj.sprite === 'teamSuper') return;
   if (obj.sprite === 'label') {
     const pad = Math.ceil(pixelWidth(obj.label) / 2) + 4;
-    const color = obj.label.startsWith('+') || obj.label === 'JUGGLE!' ? mint
+    const color = obj.label.startsWith('+') || ['JUGGLE!', 'STRIKE!'].includes(obj.label) ? mint
       : obj.label === 'WALL BOUNCE' ? '#ff9aad'
-      : ['DODGE', 'ARMOR', 'SUPER!'].includes(obj.label) ? '#83e4fa' : gold;
+      : ['DODGE', 'ARMOR', 'SUPER!', 'PERFECT!'].includes(obj.label) ? '#83e4fa' : gold;
     text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 15),
       { color, size: 9, align: 'center' });
   } else if (obj.sprite === 'spark' && obj.color) {
@@ -1294,6 +1335,9 @@ function directionalTells() {
     } else if (enemy.kind === 'jumper' && ['wind', 'leap'].includes(enemy.mode)) {
       for (let i = 0; i < 3; i++) spr(ctx, 'speed', x - enemy.facing * (14 + i * 5), y + 3 + i * 3, { flip: enemy.facing < 0, tint: '#ce91ee' });
     }
+    if (!enemy.boss && enemy.mode === 'wind' && enemy.timer <= TELL_FLASH) {
+      spr(ctx, 'twinkle', x + enemy.facing * 10, y - 46, { index: enemy.timer > 5 ? 1 : 2, tint: '#fffbe8' });
+    }
     if (enemy.boss && enemy.mode === 'wind') {
       spr(ctx, 'twinkle', x + enemy.facing * 6, y - 66, { index: (world.tick >> 2) % 4, tint: bossPalettes[enemy.stage][2] });
       spr(ctx, 'fx_flash_' + bossTells[enemy.stage], x + enemy.facing * 6, y - 66, { index: (world.tick >> 2) % 4 });
@@ -1376,7 +1420,11 @@ function scene() {
     }
     const x = Math.round(obj.x - world.camera), y = Math.round(obj.y);
     if (x < -36 || x > VIEW_W + 36) continue;
-    if (kind === 'actor') actorGround(obj, x, y);
+    if (kind === 'actor') {
+      // Whoever was just struck rattles in place while the hit is held.
+      const rattle = world.freeze && obj.hitFlash >= 4 ? clock % 4 < 2 ? 2 : -2 : 0;
+      actorGround(obj, x + rattle, y);
+    }
     else if (kind === 'fx') drawParticle(obj, x, y);
     else if (kind === 'projectile') {
       const art = items[obj.sprite];

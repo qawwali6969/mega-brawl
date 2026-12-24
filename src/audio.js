@@ -9,7 +9,26 @@ const sounds = {
   dodge: [430, 92, .16, 2.8, 460],
   crunch: [185, 47, .19, 3.45, 840], glass: [1320, 275, .19, 2.79, 1130],
   boost: [142, 610, .24, 1.51, 390],
+  thud: [88, 34, .15, 1.5, 110], tell: [880, 1245, .07, 2, 90], charge: [64, 148, .28, 1.5, 230],
+  perfect: [659, 1318, .13, 2, 120],
 };
+// Filtered noise gives impacts their crack and swings their air: length, volume, filter, sweep.
+const textures = {
+  punch: [.06, .3, 'bandpass', 2600, 800], heavy: [.15, .42, 'lowpass', 3400, 260],
+  ko: [.28, .32, 'lowpass', 2800, 160], thud: [.12, .5, 'lowpass', 620, 90],
+  clang: [.05, .14, 'highpass', 5200, 3000], armor: [.09, .18, 'highpass', 3600, 1800],
+  break: [.2, .28, 'bandpass', 3800, 900], crunch: [.18, .32, 'bandpass', 1500, 420],
+  glass: [.24, .2, 'highpass', 4200, 7600], dodge: [.14, .13, 'bandpass', 2200, 700],
+  whoosh: [.09, .12, 'bandpass', 900, 2700], swing: [.15, .18, 'bandpass', 520, 2100],
+};
+const quiet = { tell: .06, charge: .11, thud: .2 };
+const ducking = { heavy: .6, ko: .35, perfect: .4 };
+// Looping background bed per stage: filter, center, volume, swell speed and swell depth.
+const beds = [
+  ['lowpass', 520, .05, .12, 300], ['lowpass', 170, .13, .3, 60], ['highpass', 3600, .016, .2, 400],
+  ['lowpass', 310, .1, .5, 160], ['bandpass', 650, .024, .35, 220], ['bandpass', 480, .06, .6, 260],
+  ['bandpass', 2200, .008, 1.5, 500], ['lowpass', 430, .06, .09, 260],
+];
 let context;
 let master;
 let musicOutput;
@@ -17,6 +36,9 @@ let track;
 let timer;
 let nextNote;
 let beat = 0;
+let stageIndex;
+let ambience;
+let noiseBuffer;
 export let muted = false;
 
 export function unlockAudio() {
@@ -55,6 +77,52 @@ function fm(t, start, end, length, ratio, depth, volume, type = 'sine', output =
   carrier.start(t);
   modulator.stop(t + length);
   carrier.stop(t + length);
+}
+
+function noiseSource() {
+  if (!noiseBuffer) {
+    noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  }
+  const source = context.createBufferSource();
+  source.buffer = noiseBuffer;
+  source.loop = true;
+  return source;
+}
+
+function hiss(t, [length, volume, type, start, end]) {
+  const source = noiseSource();
+  const filter = context.createBiquadFilter();
+  const envelope = context.createGain();
+  filter.type = type;
+  filter.frequency.setValueAtTime(start, t);
+  filter.frequency.exponentialRampToValueAtTime(end, t + length);
+  envelope.gain.setValueAtTime(.001, t);
+  envelope.gain.exponentialRampToValueAtTime(volume, t + .004);
+  envelope.gain.exponentialRampToValueAtTime(.001, t + length);
+  source.connect(filter).connect(envelope).connect(master);
+  source.start(t, Math.random());
+  source.stop(t + length);
+}
+
+function startAmbience() {
+  const [type, center, volume, speed, depth] = beds[stageIndex];
+  const source = noiseSource();
+  const swell = context.createOscillator();
+  const sweep = context.createGain();
+  const filter = context.createBiquadFilter();
+  const level = context.createGain();
+  filter.type = type;
+  filter.frequency.value = center;
+  swell.frequency.value = speed;
+  sweep.gain.value = Math.min(depth, center * .7);
+  level.gain.value = volume;
+  swell.connect(sweep).connect(filter.frequency);
+  source.connect(filter).connect(level).connect(musicOutput);
+  source.start(context.currentTime);
+  swell.start(context.currentTime);
+  ambience = [source, swell];
 }
 
 const streetBass = [0, null, 0, 12, 0, null, 7, null, 0, 0, null, 12, 0, null, 7, 10];
@@ -172,6 +240,7 @@ const hz = midi => 440 * 2 ** ((midi - 69) / 12);
 
 function schedule() {
   if (context.state !== 'running') return;
+  if (!ambience && !muted) startAmbience();
   const { stepLength, roots, bars, bass, kick, ratio, color } = track;
   const now = context.currentTime;
   if (nextNote < now) nextNote = now + .035;
@@ -199,11 +268,12 @@ function schedule() {
   }
 }
 
-export function startMusic(stageIndex, boss = false) {
-  const selected = (boss ? bossThemes : stageThemes)[stageIndex];
+export function startMusic(stage, boss = false) {
+  const selected = (boss ? bossThemes : stageThemes)[stage];
   if (!context || !selected || selected === track) return;
   stopMusic();
   track = selected;
+  stageIndex = stage;
   musicOutput = context.createGain();
   musicOutput.connect(master);
   beat = 0;
@@ -215,19 +285,30 @@ export function startMusic(stageIndex, boss = false) {
 export function stopMusic() {
   if (!track) return;
   window.clearInterval(timer);
-  const tail = musicOutput;
+  const tail = musicOutput, loops = ambience ?? [];
   tail.gain.setTargetAtTime(0, context.currentTime, .012);
-  window.setTimeout(() => tail.disconnect(), 80);
-  track = musicOutput = undefined;
+  window.setTimeout(() => {
+    tail.disconnect();
+    for (const loop of loops) loop.stop();
+  }, 80);
+  track = musicOutput = ambience = undefined;
 }
 
 export function sound(name) {
   if (muted || !context || context.state !== 'running') return false;
-  const phrase = { boot: [1, 1.5, 2], food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2] };
+  const phrase = { boot: [1, 1.5, 2], food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2], perfect: [1, 1.5] };
+  if (textures[name]) hiss(context.currentTime, textures[name]);
+  if (musicOutput && ducking[name]) {
+    musicOutput.gain.setTargetAtTime(ducking[name], context.currentTime, .01);
+    musicOutput.gain.setTargetAtTime(1, context.currentTime + .14, .12);
+  }
+  if (!sounds[name]) return true;
   const [start, end, length, ratio, depth] = sounds[name];
+  // A little drift keeps repeated hits from sounding like one sample.
+  const drift = ['punch', 'heavy', 'thud'].includes(name) ? .93 + Math.random() * .14 : 1;
   (phrase[name] ?? [1]).forEach((pitch, i) => {
     const t = context.currentTime + i * (length * .77);
-    fm(t, start * pitch, end * pitch, length, ratio, depth, .16);
+    fm(t, start * pitch * drift, end * pitch * drift, length, ratio, depth, quiet[name] ?? .16);
   });
   return true;
 }

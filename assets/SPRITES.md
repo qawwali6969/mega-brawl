@@ -1,0 +1,35 @@
+# Sprite guide
+
+The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosses 68-72 px, all facing right.
+
+## What makes a frame read as 16-bit
+
+- **Draw poses, never rotate them.** A rotated standing frame keeps the light on the wrong side and floats above the floor. Knockdowns used to be the hurt frame turned 90 degrees; every fighter now has its own.
+- **Change the silhouette.** Fill the frame with black: windup, impact and recoil must still be three different shapes.
+- **Snap, then hold.** Use one frame of anticipation, go almost straight to impact, hold impact longest, then follow through. More in-betweens make a punch softer.
+- **One palette per fighter, at most 64 colors.** Reduce new frames to the existing sheet's palette, or colors shimmer between poses.
+- **Dark rim, light from above.** Keep the outline one pixel wide and darker than the fill.
+- **Plant the feet.** The anchor is the sole of the foot on the floor. If it drifts, the fighter slides.
+- **Keep effects off the body.** Slashes, flames and sparks are separate frames, so they can be retinted and layered.
+
+## Frames per fighter
+
+| Animation | Frames | Used for |
+| --- | --- | --- |
+| `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4) |
+| `attack` or `jab`, `cross`, `finish`, `special` | 4 each | windup, swing, impact, follow-through |
+| `hurt` / `gut` | 1 / 1 | head snap / body blow |
+| `fly`, `down`, `rise` | 1 each | airborne, flat on the floor, getting up |
+
+## Adding reaction frames
+
+1. Give the image generator the fighter's `idle` and `hurt` frames, enlarged with nearest-neighbor, as the reference.
+2. Ask for one row of five separate figures on flat magenta: neutral stance, gut hit, airborne knockback, lying flat, get-up on one knee. The neutral stance sets the scale.
+3. Save it as `assets/raw/<name>_react.png` (not committed) and run `python3 assets/generate_reactions.py`. It scales, outlines, matches the palette and packs the row without moving existing frames.
+4. Run `node --test` and look at the frame in the game at 320x224, not at the generator's size.
+
+## Next art worth making
+
+- A second impact frame for each finisher, so the held hit is not a still.
+- Reaction frames that keep the Blocker's shield and Kage Viper's blades; both vanish while they are hurt.
+- A two-frame turn for bosses, which currently flip instantly.

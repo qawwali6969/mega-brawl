@@ -3,7 +3,7 @@ Mega Brawl 16-bit beat 'em up web game (GitHub Pages)
 
 Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the card again or press HIT. Use the on-screen stick and buttons to move, hit, jump, dodge and use your fighter's special. Turning the screen upright pauses an active fight until you rotate back.
 
-Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
+Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Dodge just before a hit lands for a PERFECT dodge: time slows and your super meter fills. Walk into a foe to grab, then hit to throw them into the crowd. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
 After choosing a solo fighter, choose a mode and difficulty. Use up/down to switch rows, left/right to pick an option, and Hit, Jump, or Enter/Start to confirm. On a touchscreen, tap each option and then the confirmation button.
 
@@ -31,5 +31,7 @@ Press **2–3 PLAYER CO-OP** on the title screen (or gamepad Select). Each playe
 - **Team Special:** Use your specials almost together while standing near each other to launch a screen-wide Team Super. Ordinary special costs still apply.
 
 Online play uses WebRTC through [PeerJS](https://peerjs.com) 1.5.5 (MIT, vendored in `vendor/`) and its free public signalling server; very strict networks may not be able to connect.
+
+Drawing or adding sprites: see [assets/SPRITES.md](assets/SPRITES.md).
 
 Tests: `node --test`

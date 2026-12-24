@@ -1,7 +1,8 @@
 import { startDialogue, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
-import { drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
-import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
+import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
+import { drawCombo } from './combo.js';
+import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
@@ -516,17 +517,7 @@ function hud() {
   plate(268, 28, 50, 20);
   text('SCORE', 313, 30, { align: 'right', color: gold });
   text(String(world.score).padStart(7, '0'), 314, 39, { align: 'right' });
-  if (world.combo > 1) {
-    const rank = comboRank(world.combo);
-    const color = rank.startsWith('S') ? gold : rank === 'A' ? '#ff9aad' : mint;
-    const pop = Math.max(0, 4 - Math.floor((COMBO_TICKS - world.comboTimer) / 2));
-    const y = 39;
-    rect(6, y, 84, 22, '#160f2ce8');
-    rect(6, y, 23, 19, pop ? cream : color);
-    pixelText(ctx, rank, 17, y + 3, { align: 'center', scale: 2, color: ink, shade: null });
-    text(world.combo + ' HIT', 34, y + 6, { color: pop ? cream : color });
-    rect(6, y + 20, Math.ceil(84 * world.comboTimer / COMBO_TICKS), 2, color);
-  }
+  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, 6, 39);
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
   if (boss && !world.dialogue) {
     plate(92, 39, 160, 25, '#f87559');

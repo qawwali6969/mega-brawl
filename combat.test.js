@@ -1465,3 +1465,32 @@ test('the newer enemies walk through eight frames and use at least six attack fr
     assert.ok(attack.size >= 6, `${kind} ${[...attack]}`);
   }
 });
+
+test('every hero can dodge the counter their own jab provoked, and sidestep then roll through the skater', () => {
+  for (const kind of ['rivet', 'nika', 'goran']) {
+    const ronin = Object.assign(activeFoe('ronin', 122), { mode: 'parry', pose: 'parry', timer: 40 });
+    const world = arena([ronin]);
+    world.hero = makeHero(100, 184, kind);
+    heroFrames(world, 1, new Map([[0, 'attack']]));
+    for (let tick = 0; tick < 40; tick++) {
+      heroFrames(world, 1, ronin.mode === 'slash' && ronin.timer < 20 ? new Map([[0, 'dodge']]) : undefined);
+      enemyFrame(world);
+    }
+    assert.equal(ronin.hp, 48, kind);
+    assert.equal(world.hero.hp, 100, kind);
+  }
+  const skater = activeFoe('skater', 200);
+  const world = arena([skater]);
+  world.hero.x = 130;
+  enemyFrame(world);
+  let rolled = false;
+  while (['wind', 'skate'].includes(skater.mode)) {
+    const returning = skater.mode === 'skate' && skater.timer <= 26;
+    const roll = returning && !rolled && world.hero.x - skater.x < 24;
+    rolled ||= roll;
+    heroFrames(world, 1, roll ? new Map([[0, 'dodge']]) : undefined, key => !returning && key === 'down');
+    enemyFrame(world);
+  }
+  assert.ok(rolled);
+  assert.equal(world.hero.hp, 100);
+});

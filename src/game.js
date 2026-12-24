@@ -24,8 +24,16 @@ let portraitPaused = false;
 const roster = Object.keys(heroes);
 let pick = 0;
 let crt = true;
-let storage;
-try { storage = window.localStorage; } catch {}
+const sessionScores = new Map();
+const storage = {
+  getItem(key) {
+    try { return window.localStorage.getItem(key); } catch { return sessionScores.get(key) ?? null; }
+  },
+  setItem(key, value) {
+    sessionScores.set(key, value);
+    try { window.localStorage.setItem(key, value); } catch {}
+  },
+};
 let scores = loadScores(storage);
 let clock = 0;
 let world;
@@ -35,10 +43,10 @@ function score(amount) {
 }
 
 function finish(victory) {
-  world.newHigh = isHighScore(scores, world.score);
+  world.newHigh = isHighScore(loadScores(storage), world.score);
   scores = recordScore(storage, {
     hero: world.hero.sprite, score: world.score, stage: world.stageIndex + 1, victory,
-  }, scores);
+  });
   world.best = loadBest(storage, scores);
   mode = victory ? 'victory' : 'over';
 }

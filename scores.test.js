@@ -28,6 +28,19 @@ test('high-score qualification handles an empty table, a full table and cutoff t
   assert.ok(!isHighScore([], NaN));
 });
 
+test('an older tab recording after a newer tab preserves both scores', () => {
+  const store = storage();
+  const olderTab = { ...store };
+  const newerTab = { ...store };
+  const olderView = loadScores(olderTab);
+  const winner = { hero: 'nika', score: 200, stage: 8, victory: true };
+  recordScore(newerTab, winner);
+  assert.deepEqual(olderView, []);
+  assert.deepEqual(recordScore(olderTab, entry(100), olderView), [winner, entry(100)]);
+  assert.deepEqual(loadScores(newerTab), [winner, entry(100)]);
+  assert.equal(store.getItem('mega-brawl-best'), '200');
+});
+
 test('malformed data and unavailable storage are safe and legacy best is retained', () => {
   const store = storage();
   store.setItem('mega-brawl-best', '800');

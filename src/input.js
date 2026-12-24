@@ -31,8 +31,15 @@ export function bindInput(touch, command, pauseOnBlur) {
     [...keyboard.values()].includes(action) || [...pointers.values()].some(input => input.action === action);
 
   function pollGamepad() {
+    let pads;
+    try {
+      pads = window.navigator?.getGamepads?.() ?? [];
+    } catch {
+      padActions.clear();
+      return;
+    }
     const next = new Set();
-    for (const pad of window.navigator?.getGamepads?.() ?? []) {
+    for (const pad of pads) {
       if (!pad || pad.connected === false) continue;
       for (const [action, buttons] of Object.entries(gamepadButtons)) {
         if (buttons.some(index => pad.buttons[index]?.pressed)) next.add(action);

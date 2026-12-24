@@ -26,7 +26,8 @@ export function isHighScore(scores, score) {
   return validScore(score) && (scores.length < limit || score > scores[limit - 1].score);
 }
 
-export function recordScore(storage, entry, scores = loadScores(storage)) {
+export function recordScore(storage, entry) {
+  const scores = loadScores(storage);
   if (!validEntry(entry)) return scores;
   const { hero, score, stage, victory } = entry;
   const updated = ranked([...scores, { hero, score, stage, victory }]);

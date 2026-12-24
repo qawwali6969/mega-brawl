@@ -143,6 +143,16 @@ test('gamepad left shoulders dodge independently of right shoulder specials', ()
   }
 });
 
+test('blocked gamepad access never throws or leaves held actions stuck', () => {
+  const { window, pollGamepad, held } = controls();
+  window.navigator = { getGamepads: () => [{ axes: [.8, 0], buttons: [] }] };
+  pollGamepad();
+  assert.ok(held('right'));
+  window.navigator.getGamepads = () => { throw new DOMException('Gamepad access blocked', 'SecurityError'); };
+  assert.doesNotThrow(pollGamepad);
+  assert.ok(!held('right'));
+});
+
 test('each touch releases only its own input and quick action taps stay buffered', () => {
   const { window, stick, jump, attack, held, tap, clearTaps } = controls();
   point(stick, 'pointerdown', 1, 90);

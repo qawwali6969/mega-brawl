@@ -1,6 +1,7 @@
-import { startDialogue, typedLength, updateDialogue, wrap } from './dialogue.js';
+import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
+import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { drawCombo } from './combo.js';
 import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
 import { bindInput } from './input.js';
@@ -21,7 +22,11 @@ const waveGap = 42;
 const stageIntroTicks = 105;
 const bossIntroTicks = 90;
 const finisherFlashTicks = 9;
-let mode = 'title';
+let mode = 'boot';
+let bootTick = 0;
+let bootChimed = false;
+let bootLogo;
+loadBootLogo().then(image => { bootLogo = image; }, error => console.warn('Boot sprites unavailable', error));
 let portrait = false;
 let portraitPaused = false;
 const roster = Object.keys(heroes);
@@ -107,7 +112,6 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
       const finisher = enemy.boss || (world.lock && world.enemies.every(foe => !foe.hp));
       burst(enemy.x, enemy.y, enemy.z + 20, way, finisher ? 20 : 10, ['#fffbe8', '#ffb180', '#ff6158']);
       world.callout(finisher ? 'K.O.!' : 'KO!', enemy.x, enemy.y, enemy.z + 48);
-      if (enemy.boss) world.bossIntro = 0;
       if (finisher) {
         world.slowMo = 32;
         world.flash = finisherFlashTicks;
@@ -176,6 +180,8 @@ function command(action) {
     if (mode === 'play') mode = 'pause';
     else if (mode === 'pause') mode = 'play';
     reset();
+  } else if (action === 'start' && mode === 'boot') {
+    finishBoot();
   } else if (action === 'start' && ['title', 'over', 'victory'].includes(mode)) {
     clearTaps();
     mode = 'select';
@@ -185,6 +191,11 @@ function command(action) {
   } else if (action === 'start' && mode === 'play' && world.dialogue) {
     advanceDialogue(true);
   }
+}
+
+function finishBoot() {
+  reset();
+  mode = 'title';
 }
 
 function advanceDialogue(pressed) {
@@ -240,7 +251,7 @@ syncOrientation();
 
 canvas.addEventListener('click', event => {
   if (portrait) return;
-  if (['title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
+  if (['boot', 'title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
   if (mode !== 'select') return;
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
@@ -284,7 +295,6 @@ function spawnWave() {
     if (enemy.boss) {
       world.bossIntro = bossIntroTicks;
       world.intro = 0;
-      world.dialogue = startDialogue(stageIndex);
       world.ghostBoss = enemy.hp;
       startMusic(stageIndex, true);
       sound('alarm');
@@ -331,6 +341,13 @@ function encounters() {
 function step() {
   if (portrait) return;
   clock++;
+  if (mode === 'boot') {
+    if (tap('attack') || tap('jump')) command('start');
+    else if (++bootTick === BOOT_TICKS) finishBoot();
+    else if (bootTick >= 14 && bootTick < SEGA_TICKS - 18 && !bootChimed) bootChimed = sound('boot');
+    clearTaps();
+    return;
+  }
   if (mode === 'select') return choose();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
@@ -344,6 +361,10 @@ function step() {
     return;
   }
   if (mode !== 'play') return;
+  if (advanceBossIntro(world)) {
+    clearTaps();
+    return;
+  }
   if (world.dialogue) {
     const pressed = ['attack', 'jump', 'special'].some(action => tap(action));
     clearTaps();
@@ -376,7 +397,6 @@ function step() {
   });
   updateSpawnPoints(world.spawnPoints, shatterWindow);
   if (world.intro) world.intro--;
-  if (world.bossIntro) world.bossIntro--;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
   updateHero(world, held, tap);
   clearTaps();
@@ -481,6 +501,7 @@ const bossFaces = [[10, 0], [17, 0], [17, 0], [19, 0], [22, 0], [18, 0], [9, 4],
 function bossFace(stage, x, y, size, facing = -1) {
   const [fx, fy] = bossFaces[stage];
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   ctx.beginPath();
   ctx.rect(x, y, size, size);
   ctx.clip();
@@ -517,9 +538,9 @@ function hud() {
   plate(268, 28, 50, 20);
   text('SCORE', 313, 30, { align: 'right', color: gold });
   text(String(world.score).padStart(7, '0'), 314, 39, { align: 'right' });
-  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, 6, 39);
+  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, VIEW_W / 2, 77);
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
-  if (boss && !world.dialogue) {
+  if (boss && !world.bossIntro && !world.dialogue) {
     plate(92, 39, 160, 25, '#f87559');
     rect(94, 41, 21, 21, '#f87559');
     rect(95, 42, 19, 19, '#3a1c34');
@@ -671,23 +692,52 @@ function directionalTells() {
     }
   }
 }
-function introBanner(eyebrow, title, remaining, total, warning = false) {
+function introBanner(eyebrow, title, remaining, total) {
   const slide = clamp(Math.min(total - remaining + 1, remaining) / 13, 0, 1);
   const x = Math.round((1 - slide) ** 2 * VIEW_W) * (remaining < 13 ? 1 : -1);
-  const accent = warning ? (world.tick % 16 < 8 ? '#ff625b' : gold) : mint;
   ctx.save();
-  ctx.translate(x, 0);
+  ctx.translate(x, 34);
   rect(0, 69, VIEW_W, 37, '#080713e8');
   rect(0, 69, VIEW_W, 1, '#382845');
   rect(0, 105, VIEW_W, 1, '#382845');
-  rect(32, 69, 60, 2, accent);
+  rect(32, 69, 60, 2, mint);
   rect(228, 104, 60, 2, gold);
   for (let i = 0; i < 3; i++) {
-    rect(26 + i * 4, 78 + i * 3, 12, 1, accent);
+    rect(26 + i * 4, 78 + i * 3, 12, 1, mint);
     rect(281 - i * 4, 94 - i * 3, 12, 1, gold);
   }
-  centered(eyebrow, 75, 8, accent);
-  centered(title, 86, 14, warning ? cream : gold);
+  centered(eyebrow, 75, 8, mint);
+  centered(title, 86, 14, gold);
+  ctx.restore();
+}
+function bossEntrance() {
+  const remaining = world.bossIntro;
+  const age = bossIntroTicks - remaining;
+  const fade = Math.min(1, (age + 1) / 10, remaining / 12);
+  const ease = 1 - (1 - fade) ** 2;
+  const bars = Math.round(19 * ease);
+  const accent = '#ff625b';
+  const y = 42 - Math.round((1 - ease) * 12);
+  ctx.save();
+  ctx.globalAlpha = .74 * ease;
+  rect(0, 0, VIEW_W, VIEW_H, '#10091d');
+  ctx.globalAlpha = 1;
+  for (const edge of [0, VIEW_H - bars]) rect(0, edge, VIEW_W, bars, '#080711');
+  rect(0, bars, VIEW_W, 1, '#6e2b43');
+  rect(0, VIEW_H - bars - 1, VIEW_W, 1, '#6e2b43');
+  ctx.globalAlpha = ease;
+  plate(108, y - 4, 104, 104, accent);
+  rect(112, y, 96, 96, '#31182e');
+  for (let i = 0; i < 96; i += 4) rect(112, y + i, 96, 1, '#4b233d');
+  bossFace(world.stageIndex, 112, y, 96);
+  for (const x of [36, 228]) {
+    rect(x, 152, 56, 1, '#75304b');
+    rect(x + (x < 100 ? 48 : 0), 152, 8, 2, accent);
+  }
+  centered('WARNING // BOSS', 147, 8, accent);
+  centered(world.stage.boss, 165, 14, '#ffe3ad');
+  ctx.globalAlpha = .42 * Math.max(0, 1 - age / 5);
+  rect(0, 0, VIEW_W, VIEW_H, '#ffd9ab');
   ctx.restore();
 }
 
@@ -756,9 +806,9 @@ function scene() {
       for (let y = TOP + 2; y < BOTTOM; y += 10) rect(x - 2, y, 5, 1, '#ffd38680');
     }
     if (incoming) {
-      rect(106, 66, 108, 24, '#17142aeb');
-      centered('WAVE ' + (lock.wave + 2), 68, 11, gold);
-      centered('INCOMING', 81, 7, cream);
+      rect(106, 103, 108, 24, '#17142aeb');
+      centered('WAVE ' + (lock.wave + 2), 105, 11, gold);
+      centered('INCOMING', 118, 7, cream);
     }
   }
   hud();
@@ -767,8 +817,8 @@ function scene() {
     text('GO →', 283, 64, { size: 14, color: gold, align: 'center' });
   }
   if (mode !== 'play') return;
-  if (world.dialogue) dialogueBox();
-  else if (world.bossIntro) introBanner('WARNING // BOSS APPROACHING', world.stage.boss, world.bossIntro, bossIntroTicks, true);
+  if (world.bossIntro) bossEntrance();
+  else if (world.dialogue) dialogueBox();
   else if (world.intro && !incoming) introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks);
 }
 
@@ -984,6 +1034,7 @@ function render() {
     pauseButton.hidden = !['play', 'pause'].includes(mode);
     pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
   }
+  if (mode === 'boot') return drawBoot(ctx, bootTick, bootLogo);
   if (mode === 'title') return title();
   if (mode === 'select') return select();
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');

@@ -16,7 +16,7 @@ const stride = {
 export const enemyNames = {
   brawler: 'SPIKE', dasher: 'RAZOR', blocker: 'RIOT', jumper: 'SHADE',
   heavy: 'BRUTUS', thrower: 'JINX', grappler: 'MAULER', spinner: 'ZEPHYR',
-  lasher: 'LASHER', bomber: 'BOMBER', skater: 'SKATER', ronin: 'RONIN',
+  lasher: 'SCARLET', bomber: 'PYRO', skater: 'TURBO', ronin: 'KENJI',
 };
 // Top-left of the 16px face crop in each idle frame.
 export const enemyFaces = {

@@ -627,27 +627,89 @@ test('spinner sweeps diagonally and can hit behind its facing', () => {
   assert.equal(spinner.mode, 'retreat');
 });
 
-test('all eight regular enemy sheets exist and new sheets contain four walk and three attack frames', () => {
+test('all eight regular enemy sheets exist and every frame lies inside its sheet', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
-  for (const [kind, frames] of Object.entries({
-    brawler: ['idle', 'walk', 'attack'], dasher: ['idle', 'windup', 'dash'],
-    blocker: ['guard', 'walk', 'bash'], jumper: ['idle', 'leap', 'dive'], heavy: ['idle', 'walk', 'slam'],
-    ...Object.fromEntries(['thrower', 'grappler', 'spinner'].map(name =>
-      [name, ['walk1', 'walk2', 'walk3', 'walk4', 'windup', 'attack', 'follow']])),
+  for (const [kind, counts] of Object.entries({
+    ...Object.fromEntries(['brawler', 'dasher', 'blocker', 'heavy'].map(name => [name, { walk: 6, attack: 4, idle: 2 }])),
+    jumper: { walk: 4, air: 3, idle: 2 },
+    ...Object.fromEntries(['thrower', 'grappler', 'spinner'].map(name => [name, { walk: 4, attack: 3, idle: 2 }])),
   })) {
     const png = readFileSync(new URL(kind + '.png', root));
     assert.equal(png.toString('ascii', 1, 4), 'PNG');
     const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-    const rects = [...frames, 'hurt', 'down'].map(frame => {
-      const rect = manifest[kind]?.[frame];
-      assert.ok(rect, `${kind}/${frame}`);
-      const [x, y, w, h, anchor] = rect;
-      assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height);
-      assert.ok(anchor >= 0 && anchor <= w);
-      return x;
-    });
-    assert.equal(new Set(rects).size, rects.length);
+    for (const [anim, count] of Object.entries({ ...counts, hurt: 1, down: 1 })) {
+      assert.equal(manifest[kind]?.[anim]?.length, count, `${kind}/${anim}`);
+      for (const [x, y, w, h, anchor] of manifest[kind][anim]) {
+        assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height);
+        assert.ok(anchor >= 0 && anchor <= w);
+      }
+    }
+  }
+});
+
+globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
+const { frameFor } = await import('./src/actors.js');
+
+test('every frame the game can ask for exists in its sheet', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  const check = (name, entity, tick = 0) => {
+    const [anim, index] = frameFor(entity, tick);
+    assert.ok(manifest[name][anim]?.[index], `${name} ${entity.pose} ${entity.mode ?? ''} -> ${anim}[${index}]`);
+  };
+  for (const kind of roster) {
+    for (const move of [...heroes[kind].combo, heroes[kind].air, heroes[kind].throw, heroes[kind].special]) {
+      for (let tick = 0; tick <= move.duration; tick++) {
+        check(kind, { hero: true, sprite: kind, pose: move.pose, attack: { move, tick } });
+      }
+    }
+    for (let tick = 0; tick < 48; tick++) {
+      for (const pose of ['idle', 'breath', 'run1', 'run2', 'air', 'land', 'grab', 'dodge', 'hurt', 'down', 'jab', 'special']) {
+        check(kind, { sprite: kind, pose }, tick);
+      }
+    }
+  }
+  const sheets = {
+    boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex', boss4: 'boss_slag_titan',
+    boss5: 'boss_kage_viper', boss6: 'boss_rail_crusher', boss7: 'boss_dr_volt', boss8: 'boss_lord_kronos',
+  };
+  const enemies = [['brawler'], ['dasher'], ['blocker'], ['jumper'], ['heavy'], ['thrower'], ['grappler'], ['spinner'], ...stages.map((_, stage) => ['boss', stage])];
+  for (const [kind, stage] of enemies) {
+    const enemy = makeEnemy(kind, 0, 0, stage ?? 0, 1);
+    const name = sheets[enemy.sprite] ?? enemy.sprite;
+    const attack = { dasher: 'rush', jumper: 'leap', thrower: 'throw', grappler: 'lunge', spinner: 'spin' }[kind] ?? 'strike';
+    const modes = kind === 'boss'
+      ? ['wind', 'rush', 'leap', 'dash', 'guard', 'slam', 'throw', 'spin', 'blink', 'roar'] : ['wind', attack];
+    for (let timer = 0; timer < 48; timer++) {
+      for (const mode of ['approach', 'recover', 'retreat', ...modes]) {
+        for (const pose of ['idle', 'breath', 'run1', 'run2', 'hurt', 'down', 'wind', 'air', 'dive', 'follow', 'cross', 'dash', 'guard', 'roar', 'slam', 'throw', 'spin', 'blink', ...(kind === 'boss' ? ['run3', 'run4'] : []), ...(kind === 'thrower' || kind === 'grappler' || kind === 'spinner' ? ['run3', 'run4', attack] : [])]) {
+          check(name, { ...enemy, mode, pose, timer }, timer);
+        }
+      }
+    }
+  }
+});
+
+test('boss attacks animate through their new moves and hold the follow-through on recovery', () => {
+  const at = (sprite, mode, pose, timer, pattern = mode) =>
+    frameFor({ kind: 'boss', boss: true, sprite, mode, pose, timer, pattern }, 0).join();
+  assert.deepEqual([22, 10, 3].map(timer => at('boss3', 'dash', 'dash', timer)), ['attack,1', 'attack,2', 'attack,3']);
+  assert.deepEqual([24, 16, 8].map(timer => at('boss2', 'slam', 'slam', timer)), ['air,1', 'air,2', 'attack,3']);
+  assert.equal(at('boss1', 'recover', 'follow', 30, 'rush'), 'attack,3');
+  assert.equal(at('boss1', 'recover', 'follow', 30, 'leap'), 'air,2');
+  assert.equal(at('boss4', 'throw', 'follow', 5), 'attack,2');
+  assert.equal(at('boss8', 'roar', 'roar', 30), 'attack,0');
+});
+
+test('walk cycles step through every frame and swings land on the impact frame', () => {
+  for (const kind of roster) {
+    const walk = new Set();
+    for (let tick = 0; tick < 48; tick++) walk.add(frameFor({ sprite: kind, pose: 'run1' }, tick)[1]);
+    assert.equal(walk.size, 6, kind);
+    for (const move of heroes[kind].combo) {
+      const at = tick => frameFor({ hero: true, sprite: kind, pose: move.pose, attack: { move, tick } }, 0)[1];
+      assert.deepEqual([at(0), at(move.frame - 1), at(move.frame), at(move.duration - 1)], [0, 1, 2, 3], kind);
+    }
   }
 });
 
@@ -674,24 +736,22 @@ test('eight distinct stages have valid props, regular waves, and a final boss zo
   assert.equal(kinds.size, 8);
 });
 
-test('all eight boss PNG sheets are registered and contain nine in-bounds poses', () => {
+test('all eight boss PNG sheets are registered and every frame lies inside its sheet', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
-  const bosses = ['dock_king', 'iron_warden', 'queen_vex', 'slag_titan', 'kage_viper',
-    'rail_crusher', 'dr_volt', 'lord_kronos'];
+  const redrawn = ['dock_king', 'iron_warden', 'queen_vex'];
+  const bosses = [...redrawn, 'slag_titan', 'kage_viper', 'rail_crusher', 'dr_volt', 'lord_kronos'];
   for (const name of bosses) {
     const file = 'boss_' + name;
     const png = readFileSync(new URL(file + '.png', root));
     assert.equal(png.toString('ascii', 1, 4), 'PNG');
-    const frames = manifest[file];
-    for (const frame of ['walk1', 'walk2', 'walk3', 'walk4', 'windup', 'attack', 'follow', 'hurt', 'down']) {
-      assert.ok(frames[frame], file + '/' + frame);
-    }
-    let edge = 0;
-    for (const [x, y, w, h, anchor] of Object.values(frames)) {
-      assert.ok(x >= edge && y >= 0 && w > 0 && h > 0 && anchor >= 0 && anchor < w);
-      assert.ok(x + w <= png.readUInt32BE(16) && y + h <= png.readUInt32BE(20));
-      edge = x + w;
+    const counts = redrawn.includes(name) ? { walk: 6, attack: 4, air: 3 } : { walk: 4, attack: 3 };
+    for (const [anim, count] of Object.entries({ ...counts, idle: 2, hurt: 1, down: 1 })) {
+      assert.equal(manifest[file]?.[anim]?.length, count, `${file}/${anim}`);
+      for (const [x, y, w, h, anchor] of manifest[file][anim]) {
+        assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && anchor >= 0 && anchor <= w);
+        assert.ok(x + w <= png.readUInt32BE(16) && y + h <= png.readUInt32BE(20));
+      }
     }
   }
 });

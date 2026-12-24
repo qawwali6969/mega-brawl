@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from PIL import Image, ImageColor, ImageDraw
@@ -13,11 +14,6 @@ BOSSES = {
     "rail_crusher": (15, ("#233247", "#3b6279", "#6797a4", "#a7c7bf"), ("#884137", "#e48948", "#ffe5a3")),
     "dr_volt": (11, ("#183e40", "#47736c", "#87ada1", "#d6e7ba"), ("#33665a", "#6ed576", "#e5ff9a")),
     "lord_kronos": (13, ("#4f1a39", "#952c4b", "#d25360", "#fe9480"), ("#93602c", "#f6bf5b", "#fff5b0")),
-}
-LEGACY = {
-    "boss_dock_king": ("charge", "slam"),
-    "boss_iron_warden": ("charge", "slam"),
-    "boss_queen_vex": ("dash", "dive"),
 }
 MOTION = (
     (-5, 5, 0, 0, 1, 10, 48), (-2, 2, 0, 5, -1, 9, 45),
@@ -175,55 +171,9 @@ def sprite(name, frame):
     return im
 
 
-def animate_legacy(file, frames, motion, impact):
-    png = ROOT / (file + ".png")
-    source = Image.open(png).convert("RGBA")
-    frames = {name: rect for name, rect in frames.items() if name not in FRAMES[:-2]}
-    width = max(x + w for x, _, w, _, _ in frames.values()) + 4
-    sheet = Image.new("RGBA", (width + 88 * 7, 88))
-    sheet.paste(source.crop((0, 0, width, source.height)), (0, 0))
-
-    def read(name):
-        x, y, w, h, anchor = frames[name]
-        return source.crop((x, y, x + w, y + h)), anchor
-
-    def shift(name, stride, lift, lean=0):
-        part, anchor = read(name)
-        frame = Image.new("RGBA", (88, 88))
-        for y in range(part.height):
-            pose = part.crop((0, y, part.width, y + 1))
-            waist = part.height * .58
-            if y <= waist:
-                offset = round(lean * (1 - y / waist))
-                height = round(lift * (1 - y / waist))
-                frame.paste(pose, (43 - anchor + offset, 85 - part.height + y + height))
-            else:
-                span = round(stride * (y - waist) / (part.height - waist))
-                for left, right, dx in ((0, anchor, -span), (anchor, part.width, span)):
-                    limb = pose.crop((left, 0, right, 1))
-                    frame.paste(limb, (43 - anchor + left + dx, 85 - part.height + y), limb)
-        return frame
-
-    poses = (
-        shift("idle", 3, 0), shift("idle", -1, -3, 1),
-        shift("idle", -3, 0, 2), shift("idle", 1, 2, 1),
-        shift("idle", 4, 5, -5), shift(impact, 0, 0),
-        shift(motion, 2, 3, 4),
-    )
-    for i, (name, art) in enumerate(zip(FRAMES, poses)):
-        left, top, right, bottom = art.getbbox()
-        x = width + i * 88
-        sheet.paste(art, (x, 0))
-        frames[name] = [x + left, top, right - left, bottom - top, 43 - left]
-    sheet.save(png)
-    return frames
-
-
 def main():
     manifest = ROOT / "manifest.json"
     sheets = json.loads(manifest.read_text())
-    for file, (motion, impact) in LEGACY.items():
-        sheets[file] = animate_legacy(file, sheets[file], motion, impact)
     for name in BOSSES:
         sheet = Image.new("RGBA", (112 * len(FRAMES), 88))
         frames = {}
@@ -234,8 +184,16 @@ def main():
             frames[frame] = [112 * i + left, top, right - left, bottom - top, 45 - left]
         file = "boss_" + name
         sheet.save(ROOT / (file + ".png"))
-        sheets[file] = frames
-    manifest.write_text(json.dumps(sheets, indent=2) + "\n")
+        sheets[file] = {
+            "walk": [frames[f"walk{i}"] for i in range(1, 5)],
+            "attack": [frames[k] for k in ("windup", "attack", "follow")],
+            "hurt": [frames["hurt"]],
+            "idle": [frames["walk1"]] * 2,
+            "down": [frames["down"]],
+        }
+    sheets["portraits"] = sheets.pop("portraits")
+    manifest.write_text(re.sub(r"\[[\d\s,]+\]", lambda m: "[" + ", ".join(re.findall(r"\d+", m[0])) + "]",
+                               json.dumps(sheets, indent=2)) + "\n")
 
 
 if __name__ == "__main__":

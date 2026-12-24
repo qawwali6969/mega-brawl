@@ -1,59 +1,83 @@
+import { heroes } from './entities.js';
+
 const spriteRoot = new URL('../assets/sprites/', import.meta.url);
 const sheets = new Map();
 
-const heroPoses = file => ({
-  file, idle: 'idle', run1: 'walk', jab: 'jab', cross: 'cross', finish: 'finish', air: 'walk', dive: 'dive',
-  grab: 'grab', throw: 'throw', special: 'special', land: 'idle', wind: 'idle', dodge: 'dive',
-});
-
-const enemyPoses = (file, attack) => ({
-  file, idle: 'walk1', run1: 'walk1', run2: 'walk2', run3: 'walk3', run4: 'walk4',
-  wind: 'windup', [attack]: 'attack', follow: 'follow',
-});
-
-const bossPoses = file => ({
-  ...enemyPoses(file, 'attack'), air: 'windup', guard: 'windup', roar: 'windup',
-  cross: 'attack', slam: 'attack', dash: 'attack', dive: 'attack',
-  throw: 'attack', spin: 'attack', blink: 'attack',
-});
-
-const poses = {
-  rivet: heroPoses('rivet'),
-  nika: heroPoses('nika'),
-  goran: heroPoses('goran'),
-  brawler: {
-    file: 'brawler', idle: 'idle', run1: 'walk', wind: 'idle', jab: 'attack', cross: 'attack',
-  },
-  dasher: {
-    file: 'dasher', idle: 'idle', run1: 'dash', wind: 'windup', cross: 'dash',
-  },
-  blocker: {
-    file: 'blocker', idle: 'guard', run1: 'walk', wind: 'guard', jab: 'bash', cross: 'bash',
-  },
-  jumper: {
-    file: 'jumper', idle: 'idle', run1: 'leap', wind: 'idle', air: 'leap', dive: 'dive',
-  },
-  heavy: {
-    file: 'heavy', idle: 'idle', run1: 'walk', wind: 'slam', heavy: 'slam',
-  },
-  thrower: enemyPoses('thrower', 'throw'),
-  grappler: enemyPoses('grappler', 'lunge'),
-  spinner: enemyPoses('spinner', 'spin'),
-  boss1: {
-    ...bossPoses('boss_dock_king'), idle: 'idle', cross: 'charge', air: 'slam',
-  },
-  boss2: {
-    ...bossPoses('boss_iron_warden'), idle: 'idle', cross: 'charge',
-  },
-  boss3: {
-    ...bossPoses('boss_queen_vex'), idle: 'idle', dash: 'dash', air: 'dive',
-  },
-  boss4: bossPoses('boss_slag_titan'),
-  boss5: bossPoses('boss_kage_viper'),
-  boss6: bossPoses('boss_rail_crusher'),
-  boss7: bossPoses('boss_dr_volt'),
-  boss8: bossPoses('boss_lord_kronos'),
+const sheetNames = {
+  boss1: 'boss_dock_king', boss2: 'boss_iron_warden', boss3: 'boss_queen_vex', boss4: 'boss_slag_titan',
+  boss5: 'boss_kage_viper', boss6: 'boss_rail_crusher', boss7: 'boss_dr_volt', boss8: 'boss_lord_kronos',
 };
+// Game ticks per walk frame.
+const stride = { rivet: 5, nika: 4, goran: 6, brawler: 6, dasher: 5, blocker: 7, jumper: 6, heavy: 8, boss1: 4, boss2: 6, boss3: 4 };
+// These are walked by their pose number (run1-run4) and swing in three frames.
+const posed = ['thrower', 'grappler', 'spinner', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8'];
+const swings = ['jab', 'cross', 'finish', 'special'];
+
+// Swing sheets hold windup, mid-swing, impact and follow-through.
+function swingFrame(move, tick) {
+  if (move.frames) return tick > move.frames.at(-1) + 2 ? 3 : Math.floor((tick + 1) % 8 * 3 / 8);
+  if (tick < move.frame / 2) return 0;
+  if (tick < move.frame && !move.drift) return 1;
+  const tail = (move.duration - move.frame) / 2;
+  if (move.drift) return tick < move.frame + tail ? 2 - Math.floor(Math.abs(tick - move.frame) / 4) % 2 : 3;
+  return tick < move.frame + tail ? 2 : 3;
+}
+
+function heroFrame(entity, tick) {
+  const { pose } = entity;
+  const move = entity.attack?.move.pose === pose ? entity.attack.move : null;
+  if (swings.includes(pose)) {
+    // Menu previews have no attack state, so they play the swing on the clock.
+    if (move) return [pose, swingFrame(move, entity.attack.tick)];
+    return [pose, entity.hero ? 3 : Math.floor(tick / 6) % 4];
+  }
+  if (pose === 'throw') return [pose, move && entity.attack.tick < move.frame ? 0 : 1];
+  if (pose === 'air') return ['walk', 2];
+  if (pose === 'dive' || pose === 'dodge') return ['dive', 0];
+  if (pose === 'grab') return [pose, 0];
+  return ['idle', pose === 'breath' || pose === 'land' ? 1 : 0];
+}
+
+// Strike timers count down; brawlers punch twice in one strike.
+function strikeFrame(kind, timer) {
+  if (kind !== 'brawler') return timer >= 13 ? 1 : timer >= 6 ? 2 : 3;
+  if (timer >= 12) return timer >= 22 ? 0 : timer >= 20 ? 1 : timer >= 14 ? 2 : 3;
+  return timer >= 10 ? 0 : timer >= 8 ? 1 : timer >= 3 ? 2 : 3;
+}
+
+function enemyFrame(entity) {
+  const { kind, mode, timer, pose } = entity;
+  const hops = kind === 'jumper';
+  if (posed.includes(entity.sprite)) {
+    if (['wind', 'guard', 'roar'].includes(mode) || pose === 'air') return ['attack', 0];
+    if (pose === 'follow') return ['attack', 2];
+    if (['rush', 'leap', 'dash', 'slam', 'blink', 'throw', 'lunge', 'spin'].includes(mode)) return ['attack', 1];
+    return ['idle', 0];
+  }
+  if (entity.boss && mode === 'recover' && pose === 'follow') {
+    if (entity.pattern === 'guard') return ['idle', 0];
+    return entity.pattern === 'leap' ? ['air', 2] : ['attack', 3];
+  }
+  if (mode === 'guard') return ['attack', 0];
+  if (mode === 'dash') return ['attack', timer > 16 ? 1 : timer > 5 ? 2 : 3];
+  if (mode === 'slam') return timer > 12 ? ['air', timer > 19 ? 1 : 2] : ['attack', 3];
+  if (mode === 'wind') return hops ? ['walk', 0] : ['attack', 0];
+  if (mode === 'strike') return ['attack', strikeFrame(kind, timer)];
+  if (mode === 'rush') return ['attack', timer > 22 ? 1 : timer > 6 ? 2 : 3];
+  if (mode === 'leap') return ['air', pose === 'dive' ? 2 : entity.vz > 3 ? 0 : 1];
+  return ['idle', pose === 'breath' ? 1 : 0];
+}
+
+export function frameFor(entity, tick) {
+  const { pose, mode } = entity;
+  if (pose === 'hurt' || pose === 'down') return [pose, 0];
+  if (pose.startsWith('run')) {
+    if (posed.includes(entity.sprite)) return ['walk', pose.slice(3) - 1];
+    const length = entity.sprite === 'jumper' ? 4 : 6;
+    return ['walk', Math.floor(tick / stride[entity.sprite]) % length];
+  }
+  return entity.sprite in heroes ? heroFrame(entity, tick) : enemyFrame(entity);
+}
 
 export const spritesReady = (async () => {
   const response = await fetch(new URL('manifest.json', spriteRoot));
@@ -75,11 +99,10 @@ export function drawPortrait(ctx, name, x, y) {
 
 export function drawActor(ctx, entity, x, y, tick, tint) {
   if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash && entity.pose !== 'dodge') return;
-  const map = poses[entity.sprite];
-  const { image, frames } = sheets.get(map.file);
-  const pose = entity.pose;
-  const frame = pose === 'hurt' || pose === 'down' ? pose : map[pose] ?? map.idle;
-  const [sx, sy, w, h, anchor] = frames[frame];
+  const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
+  const { pose } = entity;
+  const [anim, index] = frameFor(entity, tick);
+  const [sx, sy, w, h, anchor] = frames[anim][index];
   const draw = (dx, dy) => ctx.drawImage(image, sx, sy, w, h, dx - anchor, dy - h + 1, w, h);
   ctx.save();
   ctx.imageSmoothingEnabled = false;

@@ -9,11 +9,12 @@ import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, d
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
+import { advanceArena, arenaFight, BOSS_RUSH_STAGES, DIFFICULTIES, GAME_MODES } from './modes.js';
 import { guestSession, hostSession, loadPeer } from './net.js';
 import { pixelText, pixelWidth } from './pixels.js';
 import { canStartStage, loadUnlockedStages, moveStagePick, stageColumns, unlockNextStage } from './progress.js';
 import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
-import { cycleInitial, defaultInitials, isHighScore, loadBest, loadScores, moveInitialSlot, normalizeInitials, recordScore } from './scores.js';
+import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBest, loadScores, loadSurvivalBest, loadSurvivalScores, moveInitialSlot, normalizeInitials, recordScore, recordSurvivalScore } from './scores.js';
 import { items, shadow } from './sprites.js';
 import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawTeamSuper, palettes, vfxFrames } from './vfx.js';
 
@@ -25,6 +26,7 @@ const rotateOverlay = document.querySelector('#rotate-overlay');
 const pauseButton = document.querySelector('[data-key="pause"]');
 const leaveButton = document.querySelector('[data-key="leave"]');
 const waveGap = 42;
+const arenaBreakTicks = 180;
 const stageIntroTicks = 105;
 const bossIntroTicks = 90;
 const finisherFlashTicks = 9;
@@ -37,6 +39,11 @@ let portrait = false;
 let portraitPaused = false;
 const roster = Object.keys(heroes);
 let pick = 0;
+const gameModes = Object.keys(GAME_MODES);
+const difficulties = Object.keys(DIFFICULTIES);
+let optionsRow = 0;
+let modePick = 0;
+let difficultyPick = 0;
 let stagePick = 0;
 let tappedStage = null;
 let unlockedStages = 1;
@@ -53,6 +60,7 @@ const storage = {
   },
 };
 let scores = loadScores(storage);
+let survivalScores = loadSurvivalScores(storage);
 let clock = 0;
 let world;
 // null when playing alone, otherwise a local, host or guest session.
@@ -89,8 +97,14 @@ function score(amount) {
 
 function finish(victory) {
   hush();
-  scores = loadScores(storage);
-  world.newHigh = isHighScore(scores, world.score);
+  if (world.arena?.mode === 'bossRush') return showEnding(victory);
+  if (world.arena?.mode === 'survival') {
+    survivalScores = loadSurvivalScores(storage);
+    world.newHigh = isSurvivalHighScore(survivalScores, world.score);
+  } else {
+    scores = loadScores(storage);
+    world.newHigh = isHighScore(scores, world.score);
+  }
   if (world.newHigh && coop?.type !== 'guest') {
     initialsEntry = { victory, letters: defaultInitials, slot: 0 };
     mode = 'initials';
@@ -99,16 +113,18 @@ function finish(victory) {
 }
 
 function showEnding(victory) {
-  world.best = loadBest(storage, scores);
+  if (world.arena?.mode === 'survival') world.best = loadSurvivalBest(storage, survivalScores);
+  else if (!world.arena) world.best = loadBest(storage, scores);
   mode = victory ? 'victory' : 'over';
   reset();
 }
 
 function saveInitials() {
   const { victory, letters } = initialsEntry;
-  scores = recordScore(storage, {
-    hero: world.hero.sprite, score: world.score, stage: world.stageIndex + 1, victory, initials: letters,
-  });
+  const entry = { hero: world.hero.sprite, score: world.score, initials: letters };
+  if (world.arena?.mode === 'survival') {
+    survivalScores = recordSurvivalScore(storage, { ...entry, wave: world.arena.round, difficulty: world.difficulty });
+  } else scores = recordScore(storage, { ...entry, stage: world.stageIndex + 1, victory });
   initialsEntry = undefined;
   showEnding(victory);
   sound('select');
@@ -117,7 +133,7 @@ function saveInitials() {
 const spawns = [[47, 184], [70, 166], [70, 202]];
 const freshHero = player => ({ ...player, hp: 100, lives: 3, weapon: null, superMeter: 0 });
 
-function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0) {
+function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, difficulty = 'normal', arena = null) {
   const stage = stages[stageIndex];
   const fighters = lineup.map(({ id, pick, hp, lives, weapon, superMeter }, slot) => {
     const hero = makeHero(...spawns[slot], roster[pick]);
@@ -125,11 +141,11 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0) {
   });
   world = {
     hero: fighters[0], ...(fighters.length > 1 ? { heroes: fighters } : {}),
-    stage, stageIndex, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
-    intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
-    props: stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
-    hazards: makeStageHazards(stage),
-    spawnPoints: stageSpawnLayout(stageIndex),
+    stage, stageIndex, arena, difficulty, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
+    intro: arena ? 0 : stageIntroTicks, bossIntro: 0, lock: arena ? {} : null, goFrom: null, enemies: [],
+    props: arena ? [] : stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
+    hazards: arena ? [] : makeStageHazards(stage),
+    spawnPoints: arena ? [] : stageSpawnLayout(stageIndex),
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
     combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: fighters[0].hp, ghostBoss: 0,
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
@@ -245,8 +261,12 @@ function command(action, from) {
     document.querySelector('[data-key="crt"]').setAttribute('aria-pressed', String(crt));
   } else if (action === 'leave') {
     leave();
-  } else if (mode === 'stage' && action === 'pause') {
+  } else if (mode === 'options' && action === 'pause') {
     backToFighters();
+  } else if (mode === 'stage' && action === 'pause') {
+    openOptions();
+  } else if (mode === 'options' && action === 'start') {
+    confirmOptions();
   } else if (mode === 'stage' && action === 'start') {
     play();
   } else if (mode === 'initials') {
@@ -274,7 +294,7 @@ function command(action, from) {
       mode = 'select';
       sound('select');
     } else if (mode === 'select') {
-      openStageSelect();
+      openOptions();
     } else if (mode === 'play' && world.dialogue) {
       advanceDialogue(true);
     }
@@ -303,6 +323,26 @@ function togglePause() {
   coop?.session?.clearTaps();
 }
 
+function openOptions() {
+  if (portrait) return;
+  optionsRow = 0;
+  mode = 'options';
+  reset();
+  sound('select');
+}
+
+function confirmOptions() {
+  if (portrait) return;
+  const selected = gameModes[modePick];
+  if (selected === 'story') return openStageSelect();
+  const fight = arenaFight(selected, 1);
+  load(fight.stage, [freshHero({ id: 'solo', pick })], 0, 0, 0, difficulties[difficultyPick], { mode: selected, round: 1 });
+  spawnArena(fight);
+  reset();
+  mode = 'play';
+  cue('select');
+}
+
 function openStageSelect() {
   if (portrait) return;
   stagePick = 0;
@@ -323,7 +363,7 @@ function play() {
   if (portrait) return;
   unlockedStages = Math.max(unlockedStages, loadUnlockedStages(storage));
   if (!canStartStage(stagePick, unlockedStages)) return;
-  load(stagePick, [freshHero({ id: 'solo', pick })]);
+  load(stagePick, [freshHero({ id: 'solo', pick })], 0, 0, 0, difficulties[difficultyPick]);
   reset();
   mode = 'play';
   cue('select');
@@ -514,12 +554,24 @@ function choose() {
     pick = (pick + move + roster.length) % roster.length;
     sound('select');
   }
-  if (tap('attack') || tap('jump')) openStageSelect();
+  if (tap('attack') || tap('jump')) openOptions();
+  clearTaps();
+}
+
+function chooseOptions() {
+  if (tap('dodge') || tap('back')) return backToFighters();
+  const dx = (tap('right') > 0) - (tap('left') > 0);
+  const dy = (tap('down') > 0) - (tap('up') > 0);
+  if (dy) optionsRow = clamp(optionsRow + dy, 0, 1);
+  if (dx && optionsRow === 0) modePick = (modePick + dx + gameModes.length) % gameModes.length;
+  if (dx && optionsRow === 1) difficultyPick = (difficultyPick + dx + difficulties.length) % difficulties.length;
+  if (dx || dy) sound('select');
+  if (tap('attack') || tap('jump')) return confirmOptions();
   clearTaps();
 }
 
 function chooseStage() {
-  if (tap('dodge')) return backToFighters();
+  if (tap('dodge')) return openOptions();
   const dx = (tap('right') > 0) - (tap('left') > 0);
   const dy = (tap('down') > 0) - (tap('up') > 0);
   if (dx || dy) {
@@ -615,12 +667,26 @@ syncOrientation();
 canvas.addEventListener('click', event => {
   if (portrait) return;
   if (['boot', 'title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
-  if (!['select', 'stage', 'initials'].includes(mode) || coop?.type === 'guest') return;
+  if (!['select', 'options', 'stage', 'initials'].includes(mode) || coop?.type === 'guest') return;
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
   unlockAudio();
+  if (mode === 'options') {
+    if (contains(optionsBack, x, y)) return backToFighters();
+    if (contains(optionsStart, x, y)) return confirmOptions();
+    for (const [row, choices] of [gameModes, difficulties].entries()) {
+      const selected = choices.findIndex((_, i) => contains(optionCard(row, i), x, y));
+      if (selected < 0) continue;
+      optionsRow = row;
+      if (row === 0) modePick = selected;
+      else difficultyPick = selected;
+      sound('select');
+      break;
+    }
+    return;
+  }
   if (mode === 'stage') {
-    if (contains(stageBack, x, y)) return backToFighters();
+    if (contains(stageBack, x, y)) return openOptions();
     const selected = stages.findIndex((_, i) => contains(stageCard(i), x, y));
     if (selected < 0) return;
     stagePick = selected;
@@ -641,7 +707,7 @@ canvas.addEventListener('click', event => {
   }
   const i = Math.floor((x - 8) / 104);
   if (y < 21 || y >= 178 || i < 0 || i >= roster.length || x - 8 - i * 104 >= 96) return;
-  if (pick === i) openStageSelect();
+  if (pick === i) openOptions();
   else {
     pick = i;
     sound('select');
@@ -667,12 +733,12 @@ function spawnWave() {
       }
       world.enemies.push(makeEnemy(kind, sp.x, sp.y, stageIndex, facing, {
         animKind: sp.animKind, targetY: y,
-      }));
+      }, world.difficulty));
       return;
     }
     const fromLeft = kind !== 'boss' && (index + lock.wave) % 2 === 1;
     const x = fromLeft ? camera - 26 - index * 14 : camera + VIEW_W + 26 + index * 14;
-    const enemy = makeEnemy(kind, x, y, stageIndex, fromLeft ? 1 : -1);
+    const enemy = makeEnemy(kind, x, y, stageIndex, fromLeft ? 1 : -1, undefined, world.difficulty);
     if (enemy.boss) enemy.x = camera + VIEW_W - spriteInset(enemy);
     world.enemies.push(enemy);
     if (enemy.boss) {
@@ -685,7 +751,49 @@ function spawnWave() {
   });
 }
 
+function spawnArena({ stage, kinds, health }) {
+  world.enemies = kinds.map((kind, i) => {
+    const boss = kind === 'boss';
+    const fromLeft = !boss && i % 2 === 1;
+    const y = boss ? 184 : [180, 198, 164, 188, 206][i % 5];
+    const enemy = makeEnemy(kind, fromLeft ? 12 : VIEW_W - (boss ? 40 : 12), y, stage,
+      fromLeft ? 1 : -1, undefined, world.difficulty);
+    enemy.hp = enemy.maxHP = Math.round(enemy.maxHP * health);
+    if (boss) world.ghostBoss = enemy.hp;
+    return enemy;
+  });
+  const boss = kinds.includes('boss');
+  music(boss ? stage : world.stageIndex, boss);
+  cue(boss ? 'alarm' : 'go');
+}
+
+function arenaEncounters() {
+  if (world.enemies.length) return;
+  const { arena, hero } = world;
+  if (!arena.next) {
+    arena.next = advanceArena(arena.mode, arena.round, hero.x, hero.y, world.camera);
+    if (!arena.next) return finish(true);
+    world.projectiles = world.projectiles.filter(projectile => projectile.owner === 'hero');
+    world.particles = world.particles.filter(particle => particle.sprite !== 'shock');
+    const { x, y, sprite } = arena.next.drop;
+    drop(x, y, sprite);
+    arena.remaining = arenaBreakTicks;
+    cue('clear');
+    return;
+  }
+  if (--arena.remaining > 0) return;
+  const { round, fight } = arena.next;
+  const next = { mode: arena.mode, round };
+  if (arena.mode === 'bossRush') {
+    const { id, hp, lives, weapon, superMeter } = hero;
+    const lineup = [{ id, hp, lives, weapon, superMeter, pick: roster.indexOf(hero.sprite) }];
+    load(fight.stage, lineup, world.score, world.totalDefeated, world.maxCombo, world.difficulty, next);
+  } else world.arena = next;
+  spawnArena(fight);
+}
+
 function encounters() {
+  if (world.arena) return arenaEncounters();
   const { stage, lock } = world;
   const positions = team().filter(hero => !hero.out).map(hero => hero.x);
   const lead = Math.max(...positions);
@@ -739,6 +847,7 @@ function step() {
   if (coop?.type === 'guest') return guestStep();
   if (mode === 'lobby') return lobbyStep();
   if (mode === 'select') return choose();
+  if (mode === 'options') return chooseOptions();
   if (mode === 'stage') return chooseStage();
   if (mode === 'initials') return chooseInitials();
   if (mode === 'clear') {
@@ -755,7 +864,7 @@ function step() {
             hp: lives ? Math.min(100, hp + 25) : 0,
           };
         });
-        load(stageIndex + 1, lineup, score, totalDefeated, maxCombo);
+        load(stageIndex + 1, lineup, score, totalDefeated, maxCombo, world.difficulty);
         mode = 'play';
       }
     }
@@ -949,9 +1058,15 @@ function soloPanel(hero) {
   superBar(32, 27, 56, hero.superMeter / hero.maxSuper);
   if (hero.weapon) weaponMeter(hero.weapon, 92, 26);
   text('×' + hero.lives, 125, 18, { color: gold });
-  plate(158, 2, Math.max(108, pixelWidth(world.stage.name) + 12), 26, mint);
-  text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
-  text(world.stage.name, 164, 17, { color: gray });
+  const heading = world.arena?.mode === 'bossRush' ? 'BOSS ' + world.arena.round + '/' + BOSS_RUSH_STAGES.length
+    : world.arena ? 'WAVE ' + world.arena.round : 'STAGE 0' + (world.stageIndex + 1);
+  const detail = world.arena?.mode === 'survival' ? 'SURVIVAL' : world.stage.name;
+  const badge = world.difficulty === 'hard' || world.difficulty === 'mania' ? world.difficulty.toUpperCase() : '';
+  const width = Math.max(108, pixelWidth(detail) + 12, pixelWidth(heading) + pixelWidth(badge) + 24);
+  plate(158, 2, width, 26, mint);
+  text(heading, 164, 6, { color: gold });
+  text(detail, 164, 17, { color: gray });
+  if (badge) text(badge, 152 + width, 6, { align: 'right', color: '#ff987e' });
 }
 function teamPanel(hero) {
   const x = 3 + hero.slot * 106, color = playerColors[hero.slot];
@@ -987,8 +1102,8 @@ function hud() {
     plate(92, 39, 160, 25, '#f87559');
     rect(94, 41, 21, 21, '#f87559');
     rect(95, 42, 19, 19, '#3a1c34');
-    bossFace(world.stageIndex, 95, 42, 19);
-    text(world.stage.boss, 181, 43, { align: 'center', color: gold });
+    bossFace(boss.stage, 95, 42, 19);
+    text(stages[boss.stage].boss, 181, 43, { align: 'center', color: gold });
     bar(119, 53, 126, boss.hp / boss.maxHP, ['#ffe49b','#f87559','#c3384d'], world.ghostBoss / boss.maxHP);
     if (boss.phase) {
       rect(150, 65, 62, 11, ink);
@@ -1314,6 +1429,11 @@ function scene() {
     text('GO →', 283, 64, { size: 14, color: gold, align: 'center' });
   }
   if (mode !== 'play') return;
+  if (world.arena?.next) {
+    plate(86, 94, 148, 33, '#b46781');
+    centered('HEAL UP · ' + Math.ceil(world.arena.remaining / 60), 99, 10, mint);
+    centered((world.arena.mode === 'bossRush' ? 'NEXT BOSS ' : 'NEXT WAVE ') + world.arena.next.round, 115, 8, gold);
+  }
   if (world.bossIntro) bossEntrance();
   else if (world.dialogue) dialogueBox();
   else if (world.intro && !incoming) introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks);
@@ -1466,6 +1586,9 @@ function select() {
   centered('TAP / STICK CHOOSE · HIT / ENTER NEXT', 216, 8, gray);
 }
 
+const optionCard = (row, i) => [12 + i * 100, 65 + row * 58, 96, 24];
+const optionsBack = [12, 169, 88, 26];
+const optionsStart = [119, 169, 189, 26];
 const stageCard = i => [13 + i % stageColumns * 148, 85 + Math.floor(i / stageColumns) * 23, 146, 21];
 const stageBack = [106, 188, 108, 20];
 const initialCard = i => [66 + i * 65, 81, 58, 85];
@@ -1475,6 +1598,41 @@ const initialsSave = [106, 178, 108, 25];
 
 function contains([left, top, w, h], x, y) {
   return x >= left && x < left + w && y >= top && y < top + h;
+}
+
+function options() {
+  drawStage(ctx, 0, 72, clock);
+  rect(0, 0, VIEW_W, VIEW_H, '#130f2bcf');
+  sunburst(160, 102, '#f6b47719');
+  marquee();
+  chromeTitle('GAME SETUP', 12);
+  const descriptions = [
+    ['FIGHT THROUGH EIGHT STAGES', 'FIGHT ALL EIGHT BOSSES BACK TO BACK', 'ENDLESS WAVES · CHASE THE HIGH SCORE'],
+    ['CLASSIC ARCADE BALANCE', 'FASTER FOES · HARDER HITS', 'FASTEST FOES · HARDEST HITS'],
+  ];
+  const rows = [
+    ['MODE', gameModes.map(key => GAME_MODES[key]), modePick],
+    ['DIFFICULTY', difficulties.map(key => key.toUpperCase()), difficultyPick],
+  ];
+  rows.forEach(([label, choices, selected], row) => {
+    const focused = optionsRow === row;
+    if (focused) text('→', 12, 52 + row * 58, { color: mint });
+    text(label, 23, 52 + row * 58, { color: focused ? mint : gray });
+    choices.forEach((choice, i) => {
+      const bounds = optionCard(row, i);
+      const [x, y, w] = bounds;
+      const active = i === selected;
+      plate(...bounds, active ? gold : '#806884');
+      if (active) rect(x + 4, y + 4, w - 8, 16, '#65405e');
+      text(choice, x + w / 2, y + 8, { align: 'center', color: active ? gold : cream });
+    });
+    centered(descriptions[row][selected], 94 + row * 58, 8, gray);
+  });
+  plate(...optionsBack, '#b46781');
+  text('BACK', 56, 178, { align: 'center' });
+  plate(...optionsStart, gold);
+  text(modePick === 0 ? 'STAGE SELECT' : 'START RUN', 213, 176, { align: 'center', size: 12, color: gold });
+  centered('UP / DOWN ROW · ← / → CHOOSE · HIT / ENTER NEXT', 211, 8, gray);
 }
 
 function stageSelect() {
@@ -1520,7 +1678,7 @@ function initialsScreen() {
   marquee();
   chromeTitle('NEW HIGH SCORE', 21);
   plate(80, 54, 160, 21, '#b46781');
-  centered('SCORE ' + world.score, 61, 8, gold);
+  centered('SCORE ' + world.score + (world.arena ? ' / WAVE ' + world.arena.round : ''), 61, 8, gold);
   [...initialsEntry.letters].forEach((letter, i) => {
     const [x, , w] = initialCard(i);
     const active = i === initialsEntry.slot;
@@ -1548,11 +1706,12 @@ function overlay(heading, message, detail) {
   centered(message, 113, 9, cream);
   centered(detail, 130, 8, mint);
 }
-function scorePanel(x, y, width, count) {
+function scorePanel(x, y, width, count, survival = false) {
+  const entries = survival ? survivalScores : scores;
   plate(x, y, width, 20 + count * 11, '#b46781');
-  text('HIGH SCORES', x + width / 2, y + 5, { align: 'center', color: gold });
-  if (!scores.length) text('NO SCORES YET', x + width / 2, y + 22, { align: 'center', color: gray });
-  scores.slice(0, count).forEach(({ hero, score, stage, victory, initials }, index) => {
+  text(survival ? 'SURVIVAL HIGH SCORES' : 'HIGH SCORES', x + width / 2, y + 5, { align: 'center', color: gold });
+  if (!entries.length) text('NO SCORES YET', x + width / 2, y + 22, { align: 'center', color: gray });
+  entries.slice(0, count).forEach(({ hero, score, stage, victory, initials, wave, difficulty }, index) => {
     const row = y + 17 + index * 11;
     const points = String(score), edge = x + width - 6;
     const gap = pixelWidth(points) > width - 48 ? 0 : 1;
@@ -1560,7 +1719,7 @@ function scorePanel(x, y, width, count) {
     text(String(index + 1) + '.', x + 5, row, { color: gray });
     text(normalizeInitials(initials), x + 21, row, { color: mint });
     const fighter = (heroes[hero]?.name ?? hero).slice(0, 7);
-    const result = victory ? 'WIN' : 'ST ' + stage;
+    const result = survival ? 'W' + wave + ' ' + difficulty.toUpperCase() : victory ? 'WIN' : 'ST ' + stage;
     const resultStart = Math.min(edge - 45, pointsStart - 6) - pixelWidth(result);
     const showResult = count > 3 && resultStart >= x + 46;
     if (x + 46 + pixelWidth(fighter) + 5 <= (showResult ? resultStart : pointsStart)) text(fighter, x + 46, row);
@@ -1570,6 +1729,7 @@ function scorePanel(x, y, width, count) {
 }
 
 function ending(victory) {
+  const arenaMode = world.arena?.mode;
   if (victory) drawDawn(ctx, clock);
   else {
     scene();
@@ -1578,8 +1738,9 @@ function ending(victory) {
   rect(0, 10, VIEW_W, 37, '#140d29da');
   rect(0, 46, VIEW_W, 1, '#d5917b');
   chromeTitle(victory ? 'VICTORY' : 'GAME OVER', 10);
-  centered(victory ? 'LOWTOWN SAVED' : world.stage.name, 35, 8, cream);
-  if (world.newHigh) centered('NEW HIGH SCORE!', 57, 8, mint);
+  centered(arenaMode ? GAME_MODES[arenaMode] + ' / ' + world.difficulty.toUpperCase()
+    : victory ? 'LOWTOWN SAVED' : world.stage.name, 35, 8, cream);
+  if (world.newHigh) centered('NEW HIGH SCORE!', arenaMode === 'survival' ? 47 : 57, 8, mint);
   const mine = team().find(member => member.id === coop?.you) ?? world.hero;
   if (victory) {
     const hero = mine.sprite;
@@ -1595,9 +1756,18 @@ function ending(victory) {
     rect(155, 70, 151, 49, '#171326ed');
     text(heroes[hero].name + '  /  GRADE ' + grade, 162, 75, { color: gold });
     text('FINAL SCORE ' + world.score, 162, 86);
-    text('STAGES CLEARED ' + (stages.length - (coop ? 0 : stagePick)) + '/' + stages.length, 162, 97);
+    const cleared = arenaMode === 'bossRush' ? 'BOSSES DEFEATED ' + BOSS_RUSH_STAGES.length
+      : 'STAGES CLEARED ' + (stages.length - (coop ? 0 : stagePick)) + '/' + stages.length;
+    text(cleared, 162, 97);
     text('ENEMIES DEFEATED ' + world.totalDefeated, 162, 108);
-    scorePanel(155, 123, 151, 5);
+    if (!arenaMode) scorePanel(155, 123, 151, 5);
+  } else if (arenaMode === 'bossRush') {
+    centered('BOSS ' + world.arena.round + '/' + BOSS_RUSH_STAGES.length, 74, 9, gold);
+    centered('FINAL SCORE ' + world.score, 94, 9);
+  } else if (arenaMode === 'survival') {
+    centered('WAVE ' + world.arena.round + '  /  SCORE ' + world.score, 62, 9);
+    centered('BEST ' + world.best, 74, 9, gold);
+    scorePanel(39, 91, 242, 5, true);
   } else {
     centered('SCORE ' + world.score + '  /  BEST ' + world.best, 74, 9, cream);
     scorePanel(74, 91, 172, 5);
@@ -1646,6 +1816,7 @@ function render() {
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootLogo);
   if (mode === 'title') return title();
   if (mode === 'select') return select();
+  if (mode === 'options') return options();
   if (mode === 'stage') return stageSelect();
   if (mode === 'initials') return initialsScreen();
   if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);

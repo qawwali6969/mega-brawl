@@ -1345,10 +1345,11 @@ const recording = world => {
 };
 
 test('slipping a hit early in a dodge charges super and slows time once', () => {
-  for (const [delay, perfect] of [[2, true], [13, false]]) {
+  for (const [delay, perfect, invuln = 0] of [[2, true], [13, false], [2, false, 40]]) {
     const enemy = makeEnemy('brawler', 118, 184, 0, -1);
     const world = recording(arena([enemy]));
     const { hero } = world;
+    hero.invuln = invuln;
     updateHero(world, nobody, key => key === 'dodge');
     for (let i = 0; i < delay; i++) updateHero(world, nobody, () => false);
     for (let i = 0; i < 2; i++) {

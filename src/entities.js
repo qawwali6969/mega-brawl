@@ -608,7 +608,8 @@ function fall(world, actor) {
 function startDodge(world, hero, direction) {
   hero.dodge = DODGE_TICKS;
   hero.dodgeCooldown = 28;
-  hero.perfect = false;
+  // Already untouchable, so there is nothing to slip.
+  hero.perfect = hero.invuln > 0;
   hero.dodgeDir = hero.facing = direction || hero.facing;
   hero.invuln = Math.max(hero.invuln, DODGE_TICKS);
   hero.attack = null;

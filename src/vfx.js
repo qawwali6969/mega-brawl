@@ -1,7 +1,5 @@
 import { cut, frame, frameCount, spr } from './art.js';
-import { pixelText, pixelWidth } from './pixels.js';
-
-const ink = '#100b24';
+import { atlas } from './atlas.js';
 
 export const palettes = {
   piston: ['#7a2b33', '#ff8f47', '#fff0b0'],
@@ -25,10 +23,12 @@ export function vfxFrames(name, colors) {
   return cache.get(key);
 }
 
-function stamp(name, colors, x, y, frame, facing = 1, scale = 1) {
-  const frames = vfxFrames(name, colors);
-  return { art: frames[frame % frames.length], x, y, facing, scale };
+// `size` picks a strip drawn at that size, so effect pixels are never stretched.
+function stamp(name, colors, x, y, frame, facing = 1, size = '') {
+  const frames = vfxFrames(name + size, colors);
+  return { art: frames[frame % frames.length], x, y, facing };
 }
+const LARGE = '_large', SMALL = '_small';
 
 const heroSpecials = { rivet: ['sweep', palettes.piston], nika: ['gale', palettes.gale], goran: ['cyclone', palettes.lariat] };
 
@@ -42,21 +42,25 @@ export function actorVfx(actor, tick) {
     if (!move?.cost) return { back, front };
     const [name, colors] = heroSpecials[actor.sprite];
     const swatch = move.superFree ? palettes.gold : colors;
-    const scale = move.superFree ? 1.5 : 1;
+    const size = move.superFree ? LARGE : '';
     if (actor.sprite === 'rivet') {
-      if (actor.attack.tick >= move.frame - 3) {
-        front.push(stamp(name, swatch, way * 22, -30, beat, way, scale));
-        back.push(stamp(name, swatch, -way * 22, -30, beat + 2, -way, scale));
+      const swing = actor.attack.tick - move.frame + 3;
+      if (swing >= 0) {
+        front.push(stamp(name, swatch, way * 24, -32, Math.floor(swing / 3), way, size));
+        back.push(stamp(name, swatch, -way * 24, -32, Math.floor(swing / 3) + 2, -way, size));
       }
+    } else if (actor.sprite === 'nika') {
+      back.push(stamp(name, swatch, 0, -36, beat + 2, way, size));
+      front.push(stamp(name, swatch, 0, -20, beat, way, size));
     } else {
-      back.push(stamp(name, swatch, 0, -30, beat + 3, way, scale));
-      front.push(stamp(name, swatch, 0, -18, beat, way, scale));
+      back.push(stamp(name, swatch, 0, move.superFree ? -36 : -32, beat, way, size));
+      front.push(stamp(name, colors, 0, -14, beat + 2, way, SMALL));
     }
-    if (move.superFree) back.push(stamp('aura', palettes.gold, 0, -34, beat));
+    if (move.superFree) back.push(stamp('aura', palettes.gold, 0, -46, beat, 1, LARGE));
     return { back, front };
   }
   const colors = actor.boss ? bossPalettes[actor.stage] : null;
-  const big = actor.boss ? 1.35 : 1;
+  const big = actor.boss ? LARGE : '';
   switch (actor.mode) {
     case 'rush':
       back.push(stamp('flame', colors ?? palettes.piston, -way * 26, -25, beat, way, big));
@@ -65,28 +69,29 @@ export function actorVfx(actor, tick) {
       back.push(stamp('bolt', colors, -way * 30, -30, beat, way, big));
       break;
     case 'leap':
-      back.push(stamp('flame', colors ?? palettes.violet, -way * 18, -34, beat, way, actor.boss ? 1.1 : .8));
+      back.push(stamp('flame', colors ?? palettes.violet, -way * 18, -34, beat, way, actor.boss ? '' : SMALL));
       break;
     case 'lunge':
-      if (actor.timer > 6) front.push(stamp('claws', palettes.toxic, way * 25, -28, beat, way));
+      if (actor.timer > 6) front.push(stamp('claws', palettes.toxic, way * 25, -28, Math.floor(tick / 2), way));
       break;
     case 'spin':
-      back.push(stamp('cyclone', colors ?? palettes.cyan, 0, -30, beat + 3, way, actor.boss ? 1.3 : .8));
-      front.push(stamp('cyclone', colors ?? palettes.cyan, 0, -17, beat, way, actor.boss ? 1.15 : .7));
+      back.push(stamp('cyclone', colors ?? palettes.cyan, 0, -34, beat, way, big));
+      front.push(stamp('cyclone', colors ?? palettes.cyan, 0, -14, beat + 2, way, SMALL));
       break;
     case 'guard':
-      front.push(stamp('barrier', colors, way * 23, -30, beat, way, big));
+      front.push(stamp('barrier', colors, way * 25, -31, beat, way, big));
       break;
     case 'slam':
       if (actor.timer <= 19 && actor.timer > 5) {
-        front.push(stamp('eruption', colors, way * 24, -18, Math.min(3, Math.floor((19 - actor.timer) / 3)), way, 1.4));
+        front.push(stamp('eruption', colors, way * 24, -23, Math.min(3, Math.floor((19 - actor.timer) / 3)), way, LARGE));
       }
       break;
     case 'blink':
-      back.push(stamp('portal', colors, 0, -32, beat, way, 1.2));
+      back.push(stamp('portal', colors, 0, -38, beat, way, LARGE));
       break;
     case 'roar':
-      back.push(stamp('aura', colors, 0, -38, beat, way, 1.5));
+    case 'wind':
+      if (actor.boss) back.push(stamp('aura', colors, 0, -47, beat, way, LARGE));
       break;
     case 'throw': {
       const release = actor.boss ? 20 : 16;
@@ -95,16 +100,13 @@ export function actorVfx(actor, tick) {
       }
       break;
     }
-    case 'wind':
-      if (actor.boss) back.push(stamp('aura', colors, 0, -34, beat, way, 1.1));
-      break;
     case 'strike':
       if (actor.kind === 'heavy' && actor.timer <= 13 && actor.timer > 3) {
-        front.push(stamp('eruption', palettes.dust, way * 24, -18, Math.min(3, Math.floor((13 - actor.timer) / 2)), way));
+        front.push(stamp('eruption', palettes.dust, way * 24, -16, Math.min(3, Math.floor((13 - actor.timer) / 2)), way));
       } else if (actor.kind === 'blocker' && actor.timer <= 15 && actor.timer > 7) {
         front.push(stamp('barrier', palettes.steel, way * 22, -30, beat, way));
       } else if (actor.kind === 'brawler' && ((actor.timer <= 20 && actor.timer > 15) || (actor.timer <= 8 && actor.timer > 3))) {
-        front.push(stamp('claws', palettes.dust, way * 22, -30, 2, way, .7));
+        front.push(stamp('claws', palettes.dust, way * 22, -30, 1, way, SMALL));
       }
       break;
   }
@@ -112,13 +114,27 @@ export function actorVfx(actor, tick) {
 }
 
 export function drawEffect(ctx, effect, x, y) {
-  const { art, facing, scale } = effect;
-  const w = Math.round(art.width * scale), h = Math.round(art.height * scale);
+  const { art, facing } = effect;
   ctx.save();
   ctx.translate(x + effect.x, y + effect.y);
   ctx.scale(facing, 1);
-  ctx.drawImage(art, -Math.floor(w / 2), -Math.floor(h / 2), w, h);
+  ctx.drawImage(art, -Math.floor(art.width / 2), -Math.floor(art.height / 2));
   ctx.restore();
+}
+
+// Frame order per hit; the first one is what the hit-stop holds on screen.
+const hits = { spark: ['hit_light', [1, 2, 3, 4]], heavy: ['hit_heavy', [0, 1, 2, 3, 4]], block: ['hit_block', [1, 2, 3, 4]], dust: ['hit_dust', [0, 1, 2, 3, 4]] };
+export function drawHit(ctx, particle, x, y) {
+  const [name, order] = hits[particle.size > 1 && particle.sprite === 'spark' ? 'heavy' : particle.sprite];
+  const step = Math.floor((particle.life - particle.ttl) * order.length / particle.life);
+  spr(ctx, name, x, y, { index: order[step] });
+}
+
+const spriteName = word => word.toLowerCase().replace(/[!]|\.(?=!|$)/g, '').replace(/[ .]+/g, '_');
+// The drawn status word, or null for text without a sprite such as "+80".
+export function labelSprite(word) {
+  const name = 'label_' + spriteName(word);
+  return atlas[name] ? name : null;
 }
 
 export const CALLOUT_TICKS = 34;
@@ -142,7 +158,7 @@ export function drawTeamSuper(ctx, particle, x, y, width, height) {
   const core = y - 18;
   ctx.save();
   ctx.globalAlpha = Math.min(.8, particle.ttl / 24);
-  spr(ctx, 'rays', x, core, { index: Math.floor(age / 3) });
+  spr(ctx, 'rays', width / 2, height / 2, { index: Math.floor(age / 3) });
   for (let i = 0; i < 32; i++) {
     const angle = i * Math.PI / 16;
     const radius = 12 + age * (3 + i % 5) + (i * 19) % 39;
@@ -152,38 +168,14 @@ export function drawTeamSuper(ctx, particle, x, y, width, height) {
   ctx.restore();
 }
 
-const burstStyles = {
-  'POW!': 'hot', 'BAM!': 'cool', 'BOOM!': 'hot', 'KO!': 'royal', 'K.O.!': 'royal', 'REVIVED!': 'cool', 'TEAM SUPER!': 'royal',
-};
-const callouts = new Map();
-function calloutArt(word) {
-  if (callouts.has(word)) return callouts.get(word);
-  const big = word === 'K.O.!' || word === 'TEAM SUPER!';
-  const scale = big ? 3 : 2;
-  const textWidth = pixelWidth(word, scale);
-  const burst = 'burst_' + burstStyles[word];
-  const fit = [0, 1, 2, 3, 4].find(i => frame(burst, i)[2] >= textWidth + 22) ?? 4;
-  const art = document.createElement('canvas');
-  [, , art.width, art.height] = frame(burst, fit);
-  const ctx = art.getContext('2d');
-  const cx = art.width / 2, cy = art.height / 2;
-  spr(ctx, burst, cx, cy, { index: fit });
-  const left = Math.round(cx - textWidth / 2), top = Math.round(cy - 7 * scale / 2);
-  for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1], [2, 2], [3, 3]]) {
-    pixelText(ctx, word, left + dx, top + dy, { scale, color: ink });
-  }
-  pixelText(ctx, word, left, top, { scale, color: '#fffdf0' });
-  callouts.set(word, art);
-  return art;
-}
-
+// Callouts slam down onto a spot above the fighters' heads, clear of the hit and the status words.
+const slam = [-10, -6, -2, 2, 1];
 export function drawCallout(ctx, particle, x, y, viewWidth) {
-  const art = calloutArt(particle.label);
-  const age = particle.life - particle.ttl;
-  const scale = age < 2 ? .6 : age < 5 ? 1.2 : 1;
-  const w = Math.round(art.width * scale), h = Math.round(art.height * scale);
-  const cx = Math.max(art.width / 2, Math.min(viewWidth - art.width / 2, x));
-  const cy = Math.max(58, y - Math.floor(Math.max(0, age - 5) / 4));
   if (particle.ttl < 7 && particle.ttl % 2) return;
-  ctx.drawImage(art, Math.round(cx - w / 2), Math.round(cy - h / 2), w, h);
+  const name = 'call_' + spriteName(particle.label);
+  const age = particle.life - particle.ttl;
+  const half = Math.ceil(frame(name)[2] / 2);
+  const cx = Math.max(half, Math.min(viewWidth - half, x));
+  const cy = Math.max(62, y - 34 - Math.floor(Math.max(0, age - 5) / 4)) + (slam[age] ?? 0);
+  spr(ctx, name, cx, cy);
 }

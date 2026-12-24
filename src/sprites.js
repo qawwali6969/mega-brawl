@@ -1,7 +1,7 @@
 import { cut, frame, image } from './art.js';
 
 export const items = Object.fromEntries([
-  'crate', 'barrel', 'pizza', 'chicken', 'spark', 'block', 'dust', 'knife', 'pipe', 'bat', 'coin', 'gold', 'molten', 'shuriken', 'volt', 'energy',
+  'crate', 'barrel', 'pizza', 'chicken', 'knife', 'pipe', 'bat', 'coin', 'gold', 'molten', 'shuriken', 'volt', 'energy',
 ].map(name => [name, cut('item_' + name)]));
 
 export function shadow(ctx, x, y, z, wide = 11, contrast = 0) {

@@ -11,6 +11,12 @@ const enemyPoses = (file, attack) => ({
   wind: 'windup', [attack]: 'attack', follow: 'follow',
 });
 
+const bossPoses = file => ({
+  ...enemyPoses(file, 'attack'), air: 'windup', guard: 'windup', roar: 'windup',
+  cross: 'attack', slam: 'attack', dash: 'attack', dive: 'attack',
+  throw: 'attack', spin: 'attack', blink: 'attack',
+});
+
 const poses = {
   rivet: heroPoses('rivet'),
   nika: heroPoses('nika'),
@@ -34,14 +40,19 @@ const poses = {
   grappler: enemyPoses('grappler', 'lunge'),
   spinner: enemyPoses('spinner', 'spin'),
   boss1: {
-    file: 'boss_dock_king', idle: 'idle', run1: 'charge', wind: 'idle', cross: 'charge', air: 'slam', dive: 'slam',
+    ...bossPoses('boss_dock_king'), idle: 'idle', cross: 'charge', air: 'slam',
   },
   boss2: {
-    file: 'boss_iron_warden', idle: 'idle', run1: 'charge', wind: 'idle', cross: 'charge', air: 'charge', dive: 'slam',
+    ...bossPoses('boss_iron_warden'), idle: 'idle', cross: 'charge',
   },
   boss3: {
-    file: 'boss_queen_vex', idle: 'idle', run1: 'dash', wind: 'idle', cross: 'dash', air: 'dive', dive: 'dive',
+    ...bossPoses('boss_queen_vex'), idle: 'idle', dash: 'dash', air: 'dive',
   },
+  boss4: bossPoses('boss_slag_titan'),
+  boss5: bossPoses('boss_kage_viper'),
+  boss6: bossPoses('boss_rail_crusher'),
+  boss7: bossPoses('boss_dr_volt'),
+  boss8: bossPoses('boss_lord_kronos'),
 };
 
 export const spritesReady = (async () => {

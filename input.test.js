@@ -67,6 +67,60 @@ test('joystick has a dead zone, supports diagonal drag, and recenters on an outs
   assert.equal(stick.captured.size, 0);
 });
 
+test('gamepad polls stick directions, D-pad and action edges without sticking on disconnect', () => {
+  const input = controls();
+  const pad = { axes: [.3, -.29], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
+  let pads = [null, pad];
+  input.window.navigator = { getGamepads: () => pads };
+  input.pollGamepad();
+  assert.equal(input.tap('right'), 0);
+  assert.ok(!input.held('up'));
+  pad.axes = [-.55, -.56];
+  for (const index of [13, 15, 2, 3, 7]) pad.buttons[index].pressed = true;
+  input.pollGamepad();
+  for (const action of ['left', 'right', 'up', 'down', 'attack', 'jump', 'special']) {
+    assert.equal(input.tap(action), 1, action);
+    assert.ok(input.held(action), action);
+  }
+  input.clearTaps();
+  input.pollGamepad();
+  assert.equal(input.tap('attack'), 0);
+  pad.axes = [0, 0];
+  pad.buttons[12].pressed = pad.buttons[14].pressed = true;
+  input.pollGamepad();
+  assert.equal(input.tap('up'), 0);
+  assert.ok(input.held('left'));
+  pads = [];
+  input.pollGamepad();
+  assert.ok(!input.held('attack'));
+  assert.ok(!input.held('left'));
+});
+
+test('gamepad start and pause fire only on new presses, never during blur', () => {
+  const { window, pollGamepad, commands } = controls();
+  const pad = { axes: [0, 0], buttons: [] };
+  window.navigator = { getGamepads: () => [pad] };
+  pollGamepad();
+  pad.buttons[9] = { pressed: true };
+  pollGamepad();
+  pollGamepad();
+  pad.buttons[8] = { pressed: true };
+  pollGamepad();
+  pad.buttons[9].pressed = false;
+  pollGamepad();
+  fire(window, 'blur');
+  pad.buttons[9].pressed = true;
+  pollGamepad();
+  fire(window, 'focus');
+  pollGamepad();
+  assert.deepEqual(commands, ['start', 'pause', 'blur']);
+  pad.buttons[9].pressed = false;
+  pollGamepad();
+  pad.buttons[9].pressed = true;
+  pollGamepad();
+  assert.deepEqual(commands, ['start', 'pause', 'blur', 'start']);
+});
+
 test('each touch releases only its own input and quick action taps stay buffered', () => {
   const { window, stick, jump, attack, held, tap, clearTaps } = controls();
   point(stick, 'pointerdown', 1, 90);

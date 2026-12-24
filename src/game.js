@@ -4,7 +4,8 @@ import { SHOCK_TICKS, canCollectFood, clamp, coordinateEnemies, heroes, makeEnem
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
 import { pixelText, pixelWidth } from './pixels.js';
-import { drawStage } from './scenery.js';
+import { drawDawn, drawStage } from './scenery.js';
+import { isHighScore, loadBest, loadScores, recordScore } from './scores.js';
 import { items, shadow } from './sprites.js';
 
 const canvas = document.querySelector('#game');
@@ -16,24 +17,31 @@ let mode = 'title';
 const roster = Object.keys(heroes);
 let pick = 0;
 let crt = true;
-let best = 0;
-try { best = Number(localStorage.getItem('mega-brawl-best')) || 0; } catch {}
+let storage;
+try { storage = window.localStorage; } catch {}
+let scores = loadScores(storage);
 let clock = 0;
 let world;
 
 function score(amount) {
   world.score += amount;
-  if (world.score <= best) return;
-  best = world.score;
-  try { localStorage.setItem('mega-brawl-best', String(best)); } catch {}
 }
 
-function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
+function finish(victory) {
+  world.newHigh = isHighScore(scores, world.score);
+  scores = recordScore(storage, {
+    hero: world.hero.sprite, score: world.score, stage: world.stageIndex + 1, victory,
+  }, scores);
+  world.best = loadBest(storage, scores);
+  mode = victory ? 'victory' : 'over';
+}
+
+function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0) {
   const stage = stages[stageIndex];
   const hero = makeHero(47, 184, roster[pick]);
   hero.hp = heroHP;
   world = {
-    hero, stage, stageIndex, lives, score: points, sound, tick: 0, camera: 0, nextZone: 0,
+    hero, stage, stageIndex, lives, score: points, totalDefeated, sound, tick: 0, camera: 0, nextZone: 0,
     intro: 105, lock: null, goFrom: null, enemies: [], props: stage.props.map(([x, y, sprite, food]) => ({ x, y, z: 0, sprite, food })),
     drops: [], particles: [], projectiles: [], freeze: 0, shake: 0, combo: 0, comboTimer: 0, defeated: 0,
     impact(x, y, z, sprite, freeze, effect) {
@@ -46,8 +54,8 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
       const ttl = sprite === 'label' ? 52 : sprite === 'dust' ? 15 : sprite === 'shock' ? SHOCK_TICKS : 12;
       world.particles.push({ sprite, x, y, z, ttl, life: ttl, label });
     },
-    shockwave(x, y) {
-      world.particles.push({ sprite: 'shock', x, y, z: 0, facing: 1, ttl: SHOCK_TICKS, life: SHOCK_TICKS });
+    shockwave(x, y, harmless = false) {
+      world.particles.push({ sprite: 'shock', x, y, z: 0, facing: 1, ttl: SHOCK_TICKS, life: SHOCK_TICKS, harmless });
       world.shake = Math.max(world.shake, 10);
       sound('heavy');
     },
@@ -57,6 +65,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
       const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, thrower: 300, grappler: 450, spinner: 400, boss: 1800 };
       score(points[enemy.kind]);
       world.defeated++;
+      world.totalDefeated++;
       if (!enemy.boss && world.defeated % 4 === 0) drop(enemy.x, enemy.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
       sound('ko');
     },
@@ -67,7 +76,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0) {
     },
     loseLife() {
       if (!--world.lives) {
-        mode = 'over';
+        finish(false);
         sound('ko');
         return;
       }
@@ -126,7 +135,7 @@ function choose() {
   clearTaps();
 }
 
-const { held, tap, clearTaps } = bindInput(document.querySelector('.touch'), command, () => {
+const { held, tap, clearTaps, pollGamepad } = bindInput(document.querySelector('.touch'), command, () => {
   if (mode === 'play') mode = 'pause';
 });
 for (const button of document.querySelectorAll('[data-key]')) {
@@ -186,9 +195,9 @@ function step() {
   if (mode === 'select') return choose();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
-      if (world.stageIndex + 1 >= stages.length) mode = 'victory';
+      if (world.stageIndex + 1 >= stages.length) finish(true);
       else {
-        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score);
+        load(world.stageIndex + 1, Math.min(100, world.hero.hp + 25), world.lives, world.score, world.totalDefeated);
         mode = 'play';
       }
     }
@@ -265,7 +274,7 @@ function hud() {
   bar(32, 17, 89, world.hero.hp / world.hero.maxHP, ['#fff688','#ccea53','#639e4d']);
   text('×' + world.lives, 125, 18, { color: gold });
   text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
-  text(world.stage.name, 164, 18, { color: gray });
+  text(world.stage.name, Math.min(164, 266 - pixelWidth(world.stage.name)), 18, { color: gray });
   text('SCORE', 313, 5, { align: 'right', color: gold });
   text(String(world.score).padStart(7, '0'), 313, 17, { align: 'right' });
   if (world.combo > 1) text(world.combo + ' HIT', 9, 33, { size: 14, color: mint });
@@ -273,6 +282,10 @@ function hud() {
   if (boss) {
     centered(world.stage.boss, 34, 9, gold);
     bar(97, 45, 126, boss.hp / boss.maxHP, ['#ffe49b','#f87559','#c3384d']);
+    if (boss.phase) {
+      rect(129, 55, 62, 11, ink);
+      centered('PHASE ' + boss.phase + '/3', 57, 8, boss.phase === 3 ? '#ff987e' : gold);
+    }
   }
 }
 function drawParticle(obj, x, y) {
@@ -283,7 +296,8 @@ function drawParticle(obj, x, y) {
     text(obj.label, clamp(x, pad, VIEW_W - pad), clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 13), { color, size: 9, align: 'center' });
   } else if (obj.sprite === 'shock') {
     const [rx, ry] = shockSize(age);
-    groundRing(x, y, rx, ry, age % 4 < 2 ? '#ffc27590' : '#f98d7890', cream);
+    groundRing(x, y, rx, ry, obj.harmless ? '#ffe59ac0' : age % 4 < 2 ? '#ffc27590' : '#f98d7890', cream);
+    if (obj.harmless) groundRing(x, y, rx + 10, ry + 4, '#e6749a90', gold);
   } else if (obj.ttl < 4 && obj.ttl % 2) return;
   else {
     const art = items[obj.sprite];
@@ -308,7 +322,7 @@ function groundRing(x, y, rx, ry, band, rim) {
 function actorGround(obj, x, y) {
   const w = obj.boss ? 21 : obj.kind === 'heavy' ? 18 : obj.kind === 'jumper' ? 11 : 14;
   shadow(ctx, x, y, obj.z, w, ['jumper', 'dasher'].includes(obj.kind) ? .19 : 0);
-  if (obj.kind === 'dasher' && obj.mode === 'rush') {
+  if ((obj.kind === 'dasher' && obj.mode === 'rush') || obj.mode === 'dash') {
     for (const [distance, opacity] of [[16,.18],[8,.32]]) {
       ctx.globalAlpha=opacity;
       drawActor(ctx,obj,x-obj.facing*distance,y,world.tick);
@@ -327,7 +341,7 @@ function actorGround(obj, x, y) {
 function directionalTells() {
   for (const enemy of world.enemies) {
     const x = Math.round(enemy.x - world.camera), y = Math.round(enemy.y);
-    if (enemy.mode === 'wind' && ['rush', 'throw', 'lunge', 'spin'].includes(enemy.pattern)) {
+    if (enemy.mode === 'wind' && ['rush', 'dash', 'throw', 'lunge', 'spin', 'slam', 'blink'].includes(enemy.pattern)) {
       const color = world.tick % 8 < 4 ? cream : '#fc7b75';
       if (enemy.pattern === 'spin') {
         groundRing(x, y + 2, 23, 8, '#5de7e737', '#8cebf1');
@@ -361,7 +375,7 @@ function scene() {
     const x = Math.round(boss.landingX - world.camera), y = Math.round(boss.landingY);
     const color = world.tick % 12 < 6 ? '#f98d78' : '#fbb273';
     const [rx, ry] = shockSize(SHOCK_TICKS - 1);
-    groundRing(x, y, rx, ry, '#ed6c5328', '#f98d7870');
+    if (boss.stage !== 2) groundRing(x, y, rx, ry, '#ed6c5328', '#f98d7870');
     groundRing(x, y, 14, 7, '#ef775c70', color);
     rect(x - 5, y, 11, 1, color);
     rect(x, y - 3, 1, 7, color);
@@ -458,11 +472,12 @@ function title() {
     rect(x-12,97,24,1,'#63406f');
   }
   for (const [sprite, x, y, facing, pose] of [
-    ['brawler', 80, 171, 1, 'wind'], ['blocker', 241, 171, -1, 'breath'], ['rivet', 155, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
+    ['brawler', 68, 175, 1, 'wind'], ['rivet', 136, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
   ]) {
     shadow(ctx, x, y, 0, 13);
     drawActor(ctx, { sprite, z: 0, facing, pose }, x, y, clock);
   }
+  scorePanel(181, 124, 129, 3);
   rect(74,192,172,21,'#130e29');
   rect(74,192,172,1,'#c17660');
   rect(74,212,172,1,'#503452');
@@ -503,19 +518,70 @@ function overlay(heading, message, detail) {
   centered(message, 113, 9, cream);
   centered(detail, 130, 8, mint);
 }
+function scorePanel(x, y, width, count) {
+  const height = 20 + count * 11;
+  rect(x, y, width, height, '#171326');
+  rect(x, y, width, 1, '#b46781');
+  rect(x, y + height - 1, width, 1, '#725675');
+  text('HIGH SCORES', x + width / 2, y + 5, { align: 'center', color: gold });
+  if (!scores.length) text('NO SCORES YET', x + width / 2, y + 22, { align: 'center', color: gray });
+  scores.slice(0, count).forEach(({ hero, score, stage, victory }, index) => {
+    const row = y + 17 + index * 11;
+    text(String(index + 1) + '.', x + 5, row, { color: gray });
+    text((heroes[hero]?.name ?? hero).slice(0, 7), x + 21, row);
+    if (count > 3) text(victory ? 'WIN' : 'ST ' + stage, x + width - 51, row, { align: 'right', color: victory ? mint : gray });
+    text(String(score), x + width - 6, row, { align: 'right', color: index ? cream : gold });
+  });
+}
+
+function ending(victory) {
+  if (victory) drawDawn(ctx, clock);
+  else {
+    scene();
+    rect(0, 0, VIEW_W, VIEW_H, '#120e25ca');
+  }
+  rect(0, 10, VIEW_W, 37, '#140d29da');
+  rect(0, 46, VIEW_W, 1, '#d5917b');
+  centered(victory ? 'VICTORY' : 'GAME OVER', 16, 18, gold);
+  centered(victory ? 'LOWTOWN SAVED' : world.stage.name, 35, 8, cream);
+  if (world.newHigh) centered('NEW HIGH SCORE!', 57, 8, mint);
+  if (victory) {
+    const hero = world.hero.sprite;
+    rect(17, 71, 70, 68, ink);
+    rect(18, 72, 68, 66, '#8c5168');
+    rect(18, 72, 68, 1, '#ffcc91');
+    drawPortrait(ctx, hero, 22, 73);
+    const beat = clock % 96;
+    shadow(ctx, 108, 192, 0, 17);
+    drawActor(ctx, { sprite: hero, pose: beat < 61 ? 'idle' : 'special', facing: 1,
+      z: Math.round(Math.max(0, Math.sin((beat - 61) * Math.PI / 35)) * (beat < 61 ? 0 : 8)) }, 108, 192, clock);
+    const grade = world.lives === 3 ? (world.hero.hp >= 65 ? 'S' : 'A') : world.lives === 2 ? 'B' : 'C';
+    rect(155, 70, 151, 49, '#171326ed');
+    text(heroes[hero].name + '  /  GRADE ' + grade, 162, 75, { color: gold });
+    text('FINAL SCORE ' + world.score, 162, 86);
+    text('STAGES CLEARED ' + stages.length + '/' + stages.length, 162, 97);
+    text('ENEMIES DEFEATED ' + world.totalDefeated, 162, 108);
+    scorePanel(155, 123, 151, 5);
+  } else {
+    centered('SCORE ' + world.score + '  /  BEST ' + world.best, 74, 9, cream);
+    scorePanel(74, 91, 172, 5);
+  }
+  rect(0, 204, VIEW_W, 20, '#140d29ed');
+  centered(victory ? 'PRESS START TO PLAY AGAIN' : 'PRESS START TO RETRY', 210, 9, clock % 72 < 52 ? gold : gray);
+}
 function render() {
   if (mode === 'title') return title();
   if (mode === 'select') return select();
+  if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
   scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'P / ESC / START TO RESUME');
   else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 CLEAR BONUS');
-  else if (mode === 'over') overlay('GAME OVER', 'SCORE ' + world.score + '  /  BEST ' + best, 'ENTER / START TO RETRY');
-  else if (mode === 'victory') overlay('VICTORY', 'LOWTOWN IS YOURS  /  SCORE ' + world.score, 'ENTER / START TO PLAY AGAIN');
 }
 
 let before = 0;
 let accumulator = 0;
 function frame(now) {
+  pollGamepad();
   if (!before) before = now;
   accumulator += Math.min(100, now - before);
   before = now;

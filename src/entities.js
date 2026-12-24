@@ -18,11 +18,32 @@ const strikes = {
   jump: { damage: 13, range: 23, depth: 12, height: 17, launch: 2.7 },
   slam: { damage: 16, range: 35, depth: 15, height: 15, launch: 3.4 },
   bossRush: { damage: 17, range: 28, depth: 13, height: 17, launch: 3.7 },
+  bossDash: { damage: 17, range: 28, depth: 13, height: 17, launch: 3.7, bothSides: true },
   shock: { damage: 21, range: 58, depth: 22, height: 11, launch: 4.2, bothSides: true },
   knife: { damage: 9, range: 8, depth: 5, height: 12, bothSides: true },
   grapple: { damage: 18, range: 18, depth: 10, height: 10, launch: 4.5 },
   cyclone: { damage: 12, range: 23, depth: 13, height: 14, launch: 2.9, bothSides: true },
+  bossSpin: { damage: 18, range: 31, depth: 16, height: 16, launch: 3.5, bothSides: true },
+  molten: { damage: 17, range: 12, depth: 9, height: 14, bothSides: true },
+  shuriken: { damage: 11, range: 8, depth: 5, height: 12, bothSides: true },
+  volt: { damage: 13, range: 10, depth: 7, height: 13, bothSides: true },
+  energy: { damage: 15, range: 10, depth: 8, height: 14, bothSides: true },
 };
+const bossProfiles = [
+  { moves: ['rush', 'leap'], tell: 39, fastTell: 23, rush: 4.4, fastRush: 5.6, speed: 1.18 },
+  { moves: ['rush', 'slam', 'guard'], tell: 36, rush: 3.7, speed: 1.02 },
+  { moves: ['dash', 'leap'], tell: 26, speed: 1.55, dash: 6.4, weave: 2.6, leap: 4.8 },
+  { moves: ['leap', 'throw', 'rush'], tell: 40, rush: 4.9, speed: 1.05, shot: 'molten' },
+  { moves: ['throw', 'dash'], tell: 27, speed: 1.72, dash: 7.7, weave: .55, shot: 'shuriken' },
+  { moves: ['rush', 'spin'], tell: 32, rush: 7.3, speed: 1.25 },
+  { moves: ['throw', 'blink', 'leap'], tell: 29, speed: 1.35, shot: 'volt' },
+  [
+    { moves: ['rush', 'throw'], tell: 34, rush: 5.7, speed: 1.32, shot: 'energy' },
+    { moves: ['leap', 'throw', 'dash'], tell: 26, speed: 1.62, leap: 5.8, dash: 7.1, weave: 1.3, shot: 'energy' },
+    { moves: ['rush', 'blink', 'spin', 'leap'], tell: 19, rush: 8.2, speed: 1.92, leap: 6.2 },
+  ],
+];
+const bossProfile = enemy => enemy.stage === 7 ? bossProfiles[7][enemy.phase - 1] : bossProfiles[enemy.stage];
 export const heroes = {
   rivet: {
     name: 'RIVET',
@@ -77,6 +98,7 @@ export function makeEnemy(kind, x, y, stage, facing) {
   return {
     ...base(x, y), kind, boss, sprite: boss ? 'boss' + (stage + 1) : kind, hp, maxHP: hp, facing,
     mode: 'entry', timer: 0, cooldown: 18, turn: 0, telegraph: false,
+    ...(boss ? { stage, ...(stage === 7 ? { phase: 1 } : {}) } : {}),
   };
 }
 
@@ -142,7 +164,8 @@ function intersects(attacker, target, move) {
 
 function damage(world, attacker, target, move) {
   if (target.hp <= 0 || target.invuln || target.down || target.attack?.move.immune || !intersects(attacker, target, move)) return false;
-  const guarding = target.kind === 'blocker' && (attacker.x - target.x) * target.facing >= 0 && !target.stun;
+  const guarding = (target.kind === 'blocker' || target.mode === 'guard') &&
+    (attacker.x - target.x) * target.facing >= 0 && !target.stun;
   if (guarding && !move.launch) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
     world.impact(target.x, target.y, target.z + 23, 'block', 3, 'clang');
@@ -150,7 +173,7 @@ function damage(world, attacker, target, move) {
   }
   target.hp = Math.max(0, target.hp - move.damage);
   const armor = target.hp > 0 && ((target.kind === 'heavy' && target.mode === 'wind') ||
-    (target.boss && ['wind', 'rush', 'leap'].includes(target.mode)));
+    (target.boss && ['wind', 'rush', 'leap', 'dash', 'spin', 'slam'].includes(target.mode)));
   if (!armor) {
     target.attack = null;
     target.queued = 0;
@@ -189,7 +212,7 @@ export function shockSize(age) {
 }
 
 export function updateShockwave(world, wave) {
-  if (wave.connected) return;
+  if (wave.connected || wave.harmless) return;
   const [rx, ry] = shockSize(wave.life - wave.ttl);
   const x = world.hero.x - wave.x, y = world.hero.y - wave.y;
   const inside = (w, h) => (x / w) ** 2 + (y / h) ** 2 <= 1;
@@ -198,11 +221,12 @@ export function updateShockwave(world, wave) {
   }
 }
 
-export function updateProjectile(world, knife) {
-  knife.x += knife.vx;
-  if (--knife.ttl <= 0 || knife.x < 0 || knife.x > world.stage.length) return false;
-  if (world.lock && (knife.x < world.camera || knife.x > world.camera + VIEW_W)) return false;
-  return !damage(world, knife, world.hero, strikes.knife);
+export function updateProjectile(world, projectile) {
+  projectile.x += projectile.vx;
+  projectile.y += projectile.vy ?? 0;
+  if (--projectile.ttl <= 0 || projectile.x < 0 || projectile.x > world.stage.length) return false;
+  if (world.lock && (projectile.x < world.camera || projectile.x > world.camera + VIEW_W)) return false;
+  return !damage(world, projectile, world.hero, strikes[projectile.sprite] ?? strikes.knife);
 }
 
 function heroAttack(world, hero, move, hit) {
@@ -462,17 +486,18 @@ function pace(world, enemy, hero, speed, beat, closing) {
 function recover(enemy, duration) {
   enemy.mode = enemy.boss ? 'recover' : 'retreat';
   enemy.timer = duration;
-  if (enemy.boss) enemy.pose = 'hurt';
+  if (enemy.boss) enemy.pose = 'follow';
 }
 
 function windup(world, enemy, dx) {
   enemy.facing = dir(dx);
   enemy.mode = 'wind';
-  enemy.enraged = enemy.boss && enemy.hp <= enemy.maxHP / 2;
+  const profile = enemy.boss && bossProfile(enemy);
+  enemy.enraged = enemy.boss && (enemy.phase ? enemy.phase === 3 : enemy.hp <= enemy.maxHP / 2);
   enemy.pattern = enemy.boss
-    ? (enemy.turn++ % 2 ? 'leap' : 'rush')
+    ? profile.moves[enemy.turn++ % profile.moves.length]
     : (stats[enemy.kind].attack ?? { dasher: 'rush', jumper: 'leap' }[enemy.kind] ?? 'strike');
-  enemy.timer = enemy.boss ? (enemy.enraged ? 23 : 39) : stats[enemy.kind].tell;
+  enemy.timer = enemy.boss ? (enemy.enraged ? profile.fastTell ?? profile.tell : profile.tell) : stats[enemy.kind].tell;
   enemy.telegraph = true;
   enemy.pose = 'wind';
   if (enemy.boss && enemy.pattern === 'leap') {
@@ -487,16 +512,43 @@ function execute(enemy, hero) {
   enemy.connected = false;
   const info = stats[enemy.kind];
   if (enemy.mode === 'leap') {
-    enemy.vz = enemy.boss ? 6.6 : 5.1;
+    enemy.vz = enemy.stage === 7 ? 5.6 : enemy.boss ? 6.6 : 5.1;
     enemy.leapX = clamp((hero.x - enemy.x) / 24, -3.4, 3.4);
     enemy.leapY = clamp((hero.y - enemy.y) / 24, -1.1, 1.1);
   } else {
-    enemy.timer = info?.duration ?? (enemy.mode === 'rush' ? (enemy.enraged ? 31 : 27) : enemy.kind === 'brawler' ? 23 : 17);
+    const bossDuration = { slam: 24, dash: 22, guard: 34, throw: 28, spin: 32, blink: 19 };
+    enemy.timer = info?.duration ?? (enemy.mode === 'rush' ? (enemy.enraged ? 31 : 27) :
+      enemy.boss ? bossDuration[enemy.mode] : enemy.kind === 'brawler' ? 23 : 17);
     if (info?.attack) enemy.pose = enemy.mode;
     if (enemy.mode === 'spin') {
       enemy.spinWay = Math.abs(hero.y - enemy.y) > 3 ? dir(hero.y - enemy.y) : enemy.y < (TOP + BOTTOM) / 2 ? 1 : -1;
     }
   }
+}
+
+function phaseTransition(world, enemy) {
+  enemy.phase++;
+  enemy.turn = 0;
+  enemy.mode = 'roar';
+  enemy.pose = 'roar';
+  enemy.telegraph = true;
+  enemy.timer = enemy.invuln = 38;
+  enemy.stun = enemy.down = enemy.z = enemy.vz = enemy.vx = 0;
+  world.shockwave(enemy.x, enemy.y, true);
+  world.particle('label', enemy.x, enemy.y, 85, enemy.phase === 2 ? 'PHASE 2' : 'FINAL PHASE');
+  world.sound('alarm');
+}
+
+function bossVolley(world, enemy, sprite) {
+  const speed = { molten: 3.1, shuriken: 5.4, volt: 4.15, energy: 5.1 }[sprite];
+  const spread = sprite === 'shuriken' || sprite === 'volt' ? [-.48, 0, .48] : [0];
+  for (const vy of spread) {
+    (world.projectiles ??= []).push({
+      sprite, x: enemy.x + enemy.facing * 15, y: enemy.y + vy * 6, z: 11,
+      facing: enemy.facing, vx: enemy.facing * speed, vy, ttl: 80,
+    });
+  }
+  world.sound('heavy');
 }
 
 export function updateEnemy(world, enemy, index) {
@@ -509,6 +561,19 @@ export function updateEnemy(world, enemy, index) {
     bounds(world, enemy);
     return;
   }
+  if (enemy.mode === 'roar') {
+    if (!--enemy.timer) {
+      recover(enemy, 10);
+      enemy.telegraph = false;
+    }
+    enemy.invuln--;
+    bounds(world, enemy);
+    return;
+  }
+  if (enemy.phase && enemy.phase < 3 && enemy.hp * 100 <= enemy.maxHP * (enemy.phase === 1 ? 66 : 33)) {
+    phaseTransition(world, enemy);
+    return;
+  }
   if (enemy.down || enemy.stun) {
     enemy.pose = enemy.down ? 'down' : 'hurt';
     if (enemy.down && !enemy.z) enemy.down--;
@@ -519,9 +584,10 @@ export function updateEnemy(world, enemy, index) {
   const dx = hero.x - enemy.x;
   const dy = hero.y - enemy.y;
   const info = stats[enemy.kind];
-  const speed = enemy.boss ? (enemy.hp <= enemy.maxHP / 2 ? 1.57 : 1.18) : info.speed;
+  const profile = enemy.boss && bossProfile(enemy);
+  const speed = enemy.boss ? (enemy.stage === 0 && enemy.hp <= enemy.maxHP / 2 ? 1.57 : profile.speed) : info.speed;
   const beat = world.tick + index * 5;
-  const walk = info?.attack ? 'run' + (1 + (Math.floor(beat / 6) % 4)) : running(beat);
+  const walk = info?.attack || enemy.boss ? 'run' + (1 + (Math.floor(beat / 6) % 4)) : running(beat);
   if (enemy.mode === 'entry') {
     enemy.x += enemy.facing * 2;
     enemy.pose = walk;
@@ -555,20 +621,52 @@ export function updateEnemy(world, enemy, index) {
     if (!--enemy.timer) execute(enemy, hero);
   } else if (enemy.mode === 'rush') {
     enemy.pose = 'cross';
-    enemy.x += enemy.facing * (enemy.boss ? (enemy.enraged ? 5.6 : 4.4) : 4.7);
+    enemy.x += enemy.facing * (enemy.boss ? (enemy.enraged ? profile.fastRush ?? profile.rush : profile.rush) : 4.7);
     bounds(world, enemy);
     if (!enemy.connected) enemy.connected = damage(world, enemy, hero, enemy.boss ? strikes.bossRush : strikes.rush);
     if (!--enemy.timer) recover(enemy, enemy.enraged ? 17 : 30);
   } else if (enemy.mode === 'leap') {
     enemy.pose = enemy.vz < 0 ? 'dive' : 'air';
-    enemy.x += enemy.boss ? clamp(enemy.landingX - enemy.x, -3.4, 3.4) : enemy.leapX;
-    enemy.y += enemy.boss ? clamp(enemy.landingY - enemy.y, -1.1, 1.1) : enemy.leapY;
-    if (!enemy.boss && !enemy.connected && enemy.vz < 0) enemy.connected = damage(world, enemy, hero, strikes.jump);
+    const stride = profile.leap ?? 3.4;
+    enemy.x += enemy.boss ? clamp(enemy.landingX - enemy.x, -stride, stride) : enemy.leapX;
+    const laneSpeed = enemy.stage === 0 ? 1.1 : 1.65;
+    enemy.y += enemy.boss ? clamp(enemy.landingY - enemy.y, -laneSpeed, laneSpeed) : enemy.leapY;
+    if ((!enemy.boss || enemy.stage === 2) && !enemy.connected && enemy.vz < 0) {
+      enemy.connected = damage(world, enemy, hero, enemy.boss ? strikes.slam : strikes.jump);
+    }
     if (landed) {
-      if (enemy.boss) world.shockwave(enemy.x, enemy.y);
+      if (enemy.boss && enemy.stage !== 2) world.shockwave(enemy.x, enemy.y);
       else world.particle('dust', enemy.x, enemy.y, 1);
       recover(enemy, enemy.enraged ? 16 : 32);
     }
+  } else if (enemy.mode === 'dash') {
+    enemy.pose = 'dash';
+    enemy.x += enemy.facing * profile.dash;
+    enemy.y += profile.weave * Math.cos((22 - enemy.timer) * Math.PI / 9);
+    bounds(world, enemy);
+    if (!enemy.connected) enemy.connected = damage(world, enemy, hero, strikes.bossDash);
+    if (!--enemy.timer) recover(enemy, 17);
+  } else if (enemy.mode === 'guard') {
+    enemy.pose = 'guard';
+    enemy.facing = dir(dx);
+    if (!--enemy.timer) recover(enemy, 12);
+  } else if (enemy.mode === 'slam') {
+    enemy.pose = enemy.timer > 12 ? 'slam' : 'follow';
+    if (enemy.timer === 19) world.shockwave(enemy.x + enemy.facing * 17, enemy.y);
+    if (!--enemy.timer) recover(enemy, 24);
+  } else if (enemy.mode === 'blink') {
+    enemy.pose = enemy.timer > 8 ? 'blink' : 'follow';
+    if (enemy.timer === 12) {
+      world.particle('dust', enemy.x, enemy.y, 9);
+      const across = limitX(world, enemy, hero.x + dir(dx) * 31);
+      enemy.x = Math.abs(across - hero.x) >= 22 ? across : limitX(world, enemy, hero.x - dir(dx) * 31);
+      enemy.y = clamp(hero.y + (enemy.stage === 6 ? (hero.y > 181 ? -12 : 12) : 0), TOP, BOTTOM);
+      enemy.facing = dir(hero.x - enemy.x);
+      world.particle('dust', enemy.x, enemy.y, 9);
+      world.sound('select');
+    }
+    if (enemy.timer === 9 && enemy.stage === 7) damage(world, enemy, hero, strikes.slam);
+    if (!--enemy.timer) recover(enemy, 14);
   } else if (enemy.mode === 'strike') {
     enemy.pose = enemy.kind === 'heavy' ? 'heavy' : enemy.timer > 12 ? 'jab' : 'cross';
     if (enemy.kind === 'brawler') {
@@ -577,8 +675,14 @@ export function updateEnemy(world, enemy, index) {
     } else if (enemy.timer === 13) damage(world, enemy, hero, enemy.kind === 'heavy' ? strikes.slam : strikes.shield);
     if (!--enemy.timer) recover(enemy, 26);
   } else if (enemy.mode === 'throw') {
-    enemy.pose = enemy.timer > 9 ? 'throw' : 'follow';
-    if (enemy.timer === 16) {
+    enemy.pose = enemy.timer > (enemy.phase === 2 ? 8 : 9) ? 'throw' : 'follow';
+    if (enemy.boss) {
+      if (enemy.stage === 4 && enemy.timer > 20) enemy.x -= enemy.facing * 2.65;
+      if (enemy.timer === 20 || (enemy.phase === 2 && enemy.timer === 11)) {
+        if (enemy.phase === 2) enemy.y += clamp(dy, -8, 8);
+        bossVolley(world, enemy, profile.shot);
+      }
+    } else if (enemy.timer === 16) {
       (world.projectiles ??= []).push({
         sprite: 'knife', x: enemy.x + enemy.facing * 15, y: enemy.y, z: 11,
         facing: enemy.facing, vx: enemy.facing * 3.6, ttl: 74,
@@ -595,13 +699,13 @@ export function updateEnemy(world, enemy, index) {
   } else if (enemy.mode === 'spin') {
     enemy.pose = enemy.timer > 7 ? 'spin' : 'follow';
     const oldX = enemy.x, oldY = enemy.y;
-    const elapsed = info.duration - enemy.timer;
-    enemy.x += enemy.facing * (enemy.timer > 7 ? 3.05 : 1);
+    const elapsed = (info?.duration ?? 32) - enemy.timer;
+    enemy.x += enemy.facing * (enemy.timer > 7 ? (enemy.boss ? 3.8 : 3.05) : 1);
     enemy.y += enemy.spinWay * 1.14 * Math.cos(elapsed * Math.PI / 13);
     bounds(world, enemy);
     enemy.spinX = enemy.x - oldX;
     enemy.spinY = enemy.y - oldY;
-    if (!enemy.connected && enemy.timer > 7) enemy.connected = damage(world, enemy, hero, strikes.cyclone);
+    if (!enemy.connected && enemy.timer > 7) enemy.connected = damage(world, enemy, hero, enemy.boss ? strikes.bossSpin : strikes.cyclone);
     if (!--enemy.timer) recover(enemy, 22);
   } else if (enemy.mode === 'retreat') {
     enemy.facing = dir(dx);

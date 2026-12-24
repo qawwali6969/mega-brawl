@@ -5,6 +5,10 @@ const mappings = {
 };
 const commands = new Set(['start', 'pause', 'mute', 'crt']);
 const deadZone = .3;
+const gamepadButtons = {
+  left: [14], right: [15], up: [12], down: [13], attack: [0, 2], jump: [1, 3],
+  special: [4, 5, 6, 7], start: [9], pause: [8],
+};
 
 export function bindInput(touch, command, pauseOnBlur) {
   const document = touch.ownerDocument;
@@ -15,12 +19,37 @@ export function bindInput(touch, command, pauseOnBlur) {
   const pointers = new Map();
   const taps = new Map();
   let stick;
+  let padActions = new Set();
+  let focused = true;
 
   const tap = action => taps.get(action) ?? 0;
   const queueTap = action => taps.set(action, tap(action) + 1);
   const clearTaps = () => taps.clear();
   const held = action => stick?.directions.includes(action) ||
+    (focused && !document.hidden && padActions.has(action)) ||
     [...keyboard.values()].includes(action) || [...pointers.values()].some(input => input.action === action);
+
+  function pollGamepad() {
+    const next = new Set();
+    for (const pad of window.navigator?.getGamepads?.() ?? []) {
+      if (!pad || pad.connected === false) continue;
+      for (const [action, buttons] of Object.entries(gamepadButtons)) {
+        if (buttons.some(index => pad.buttons[index]?.pressed)) next.add(action);
+      }
+      const [x, y] = pad.axes;
+      if (x < -deadZone) next.add('left');
+      if (x > deadZone) next.add('right');
+      if (y < -deadZone) next.add('up');
+      if (y > deadZone) next.add('down');
+    }
+    const pressed = [...next].filter(action => !padActions.has(action));
+    padActions = next;
+    if (!focused || document.hidden) return;
+    for (const action of pressed) {
+      if (commands.has(action)) command(action);
+      else queueTap(action);
+    }
+  }
 
   function moveStick(event) {
     if (stick?.id !== event.pointerId) return;
@@ -74,7 +103,8 @@ export function bindInput(touch, command, pauseOnBlur) {
     }
   });
   window.addEventListener('keyup', event => keyboard.delete(event.code));
-  window.addEventListener('blur', () => { reset(); pauseOnBlur(); });
+  window.addEventListener('focus', () => { focused = true; });
+  window.addEventListener('blur', () => { focused = false; reset(); pauseOnBlur(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });
 
   for (const control of [joystick, ...touch.querySelectorAll('[data-action]')]) {
@@ -106,5 +136,5 @@ export function bindInput(touch, command, pauseOnBlur) {
   window.addEventListener('pointerup', event => release(event.pointerId));
   window.addEventListener('pointercancel', event => release(event.pointerId));
   touch.addEventListener('contextmenu', event => event.preventDefault());
-  return { held, tap, clearTaps };
+  return { held, tap, clearTaps, pollGamepad };
 }

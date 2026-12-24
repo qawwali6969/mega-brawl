@@ -69,18 +69,51 @@ button:active { transform: translateY(1px); }
 button i { font-style: normal; margin-right: 4px; }
 button b, button.start { color: #f6c475; }
 .touch { display: none; }
-@media (pointer: coarse) {
-  .arcade { --controls: 91px; }
+@media (any-pointer: coarse) {
+  .arcade { --controls: 132px; }
   .touch {
     display: flex;
     justify-content: space-between;
-    padding: 4px 2px;
-    gap: 6px;
+    align-items: center;
+    padding: 4px 8px;
+    gap: 8px;
     touch-action: none;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
-  .touch button { min-width: 40px; min-height: 44px; }
-  .directions, .actions { display: flex; gap: 3px; }
+  .joystick {
+    width: 88px;
+    height: 88px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #575273;
+    border-radius: 50%;
+    background:
+      linear-gradient(#302b46, #302b46) center / 1px 100% no-repeat,
+      linear-gradient(#302b46, #302b46) center / 100% 1px no-repeat,
+      #171428;
+  }
+  .joystick-thumb {
+    width: 32px;
+    height: 32px;
+    border: 2px solid #a9b9df;
+    border-radius: 50%;
+    background: #3a3452;
+    transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+    pointer-events: none;
+  }
+  .actions { display: flex; gap: 8px; }
+  .actions button {
+    width: 60px;
+    height: 60px;
+    border-color: #575273;
+    border-radius: 50%;
+    background: #211a32;
+    color: #fff4cf;
+  }
+  .actions button[data-action="attack"] { border-color: #9d6457; }
+  .actions button[data-active] { background: #3a3452; border-color: #f6c475; }
 }
 @media (max-width: 650px) {
   .guide { display: none; }

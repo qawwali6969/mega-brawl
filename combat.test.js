@@ -947,7 +947,7 @@ test('every regular enemy sheet exists and every frame lies inside its sheet', (
 });
 
 globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
-const { frameFor } = await import('./src/actors.js');
+const { enemyFaces, enemyNames, frameFor } = await import('./src/actors.js');
 
 test('each hero has dedicated rising, falling, dodge and landing cels', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
@@ -1599,5 +1599,11 @@ test('every fighter has hand-posed reaction frames inside its sheet', () => {
     const [, , w, h] = frames.down[0];
     assert.ok(w > h * 1.8, `${name} lies flat`);
     assert.ok(frames.rise[0][3] < frames.idle[0][3], `${name} rises from a knee`);
+  }
+});
+
+test('every enemy in the waves has a name and a face for the health panel', () => {
+  for (const kind of new Set(stages.flatMap(stage => stage.zones.flatMap(zone => zone.waves.flat())))) {
+    if (kind !== 'boss') assert.ok(enemyNames[kind] && enemyFaces[kind], kind);
   }
 });

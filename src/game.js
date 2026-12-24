@@ -1,7 +1,7 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
-import { comboSheet, drawActor, drawBossPortrait, drawEnemyFx, drawPortrait, drawSheetFrame, spritesReady, TELL_FLASH } from './actors.js';
+import { comboSheet, drawActor, drawBossPortrait, drawEnemyFx, drawPortrait, drawSheetFrame, enemyFaces, enemyNames, spritesReady, TELL_FLASH } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
@@ -1083,15 +1083,6 @@ function portraitBadge(hero, x, rim) {
   spr(ctx, 'badge', x, 4, { index: rim === mint ? 1 : 0 });
   drawPortrait(ctx, hero.sprite + '_hud', x + 2, 6);
 }
-const enemyNames = {
-  brawler: 'SPIKE', dasher: 'RAZOR', blocker: 'RIOT', jumper: 'SHADE',
-  heavy: 'BRUTUS', thrower: 'JINX', grappler: 'MAULER', spinner: 'ZEPHYR',
-};
-// Top-left of the 16px face crop in each idle frame.
-const enemyFaces = {
-  brawler: [10, 0], dasher: [10, 0], blocker: [10, 0], jumper: [22, 0],
-  heavy: [12, 0], thrower: [10, 0], grappler: [12, 0], spinner: [12, 0],
-};
 function focusPanel({ kind, hp, maxHP, ghost }) {
   plate(2, 39, 88, 21, '#fb866e');
   const [fx, fy] = enemyFaces[kind];

@@ -13,6 +13,17 @@ const stride = {
   thrower: 6, grappler: 8, spinner: 5, lasher: 5, bomber: 6, skater: 4, ronin: 6,
   boss1: 4, boss2: 6, boss3: 4, boss4: 7, boss5: 4, boss6: 6, boss7: 5, boss8: 5,
 };
+export const enemyNames = {
+  brawler: 'SPIKE', dasher: 'RAZOR', blocker: 'RIOT', jumper: 'SHADE',
+  heavy: 'BRUTUS', thrower: 'JINX', grappler: 'MAULER', spinner: 'ZEPHYR',
+  lasher: 'LASHER', bomber: 'BOMBER', skater: 'SKATER', ronin: 'RONIN',
+};
+// Top-left of the 16px face crop in each idle frame.
+export const enemyFaces = {
+  brawler: [10, 0], dasher: [10, 0], blocker: [10, 0], jumper: [22, 0],
+  heavy: [12, 0], thrower: [10, 0], grappler: [12, 0], spinner: [12, 0],
+  lasher: [12, 0], bomber: [15, 0], skater: [18, 0], ronin: [29, 1],
+};
 const swings = ['jab', 'cross', 'finish', 'special'];
 
 // Swing sheets hold windup, mid-swing, impact and follow-through.

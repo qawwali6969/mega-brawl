@@ -116,13 +116,19 @@ export function makeHero(x, y, kind = 'rivet') {
   };
 }
 
-export function makeEnemy(kind, x, y, stage, facing) {
+export function makeEnemy(kind, x, y, stage, facing, spawn) {
   const boss = kind === 'boss';
   const hp = boss ? 144 + stage * 26 : stats[kind].hp;
+  const spawnType = !boss && spawn?.animKind;
+  const spawnY = spawnType && spawnType !== 'manhole' ? TOP : y;
   return {
-    ...base(x, y), kind, boss, sprite: boss ? 'boss' + (stage + 1) : kind, hp, maxHP: hp, facing,
+    ...base(x, spawnY), kind, boss, sprite: boss ? 'boss' + (stage + 1) : kind, hp, maxHP: hp, facing,
     mode: 'entry', timer: 0, cooldown: 18, turn: 0, telegraph: false, wallBounced: false, juggleCount: 0,
     ...(boss ? { stage, ...(stage === 7 ? { phase: 1 } : {}) } : {}),
+    ...(spawnType ? {
+      mode: 'spawn', pose: 'spawn', spawnType, spawnTick: 0, spawnDuration: 28, invuln: 28,
+      spawnStartX: x, spawnStartY: spawnY, spawnTargetY: spawnType === 'manhole' ? y : clamp(spawn.targetY ?? y, TOP, BOTTOM),
+    } : {}),
   };
 }
 
@@ -373,7 +379,7 @@ function inGrabRange(hero, enemy, facing) {
 
 function tryGrab(world, hero, facing) {
   const target = world.enemies.find(enemy => enemy.hp && !enemy.boss && !enemy.down && !enemy.z && !enemy.held
-    && !['entry', 'rush', 'leap', 'lunge', 'spin'].includes(enemy.mode)
+    && !['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin'].includes(enemy.mode)
     && !hero.expiredGrabs.has(enemy) && inGrabRange(hero, enemy, facing));
   if (!target) return;
   Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt' });
@@ -557,7 +563,7 @@ export function coordinateEnemies(world) {
   const group = world.enemies.filter(enemy => {
     if (enemy.boss) return false;
     enemy.slot = false;
-    return enemy.hp && !enemy.held && !enemy.down && !enemy.stun && enemy.mode !== 'entry';
+    return enemy.hp && !enemy.held && !enemy.down && !enemy.stun && enemy.mode !== 'entry' && enemy.mode !== 'spawn';
   });
   const [solo] = group;
   if (group.length === 1 && solo.kind === 'thrower' && solo.mode === 'approach') {
@@ -692,7 +698,30 @@ function wallBounce(world, enemy, vx) {
   world.particle('label', enemy.x, enemy.y, enemy.z + 40, 'WALL BOUNCE');
 }
 
+function updateEnemySpawn(enemy) {
+  const t = Math.min(1, ++enemy.spawnTick / enemy.spawnDuration);
+  enemy.pose = 'spawn';
+  enemy.telegraph = false;
+  enemy.invuln = enemy.spawnDuration - enemy.spawnTick;
+  enemy.x = enemy.spawnStartX;
+  if (enemy.spawnType === 'manhole') {
+    enemy.y = enemy.spawnStartY;
+    const vault = Math.max(0, t * 3 - 2);
+    enemy.z = 24 * vault * (1 - vault);
+  } else {
+    const step = t * t * (3 - 2 * t);
+    enemy.y = enemy.spawnStartY + (enemy.spawnTargetY - enemy.spawnStartY) * step;
+    enemy.z = enemy.spawnType === 'window' ? 104 * t * (1 - t) : 0;
+    if (enemy.spawnType === 'window') enemy.x += enemy.facing * 12 * step;
+  }
+  if (t === 1) Object.assign(enemy, { mode: 'approach', pose: 'idle', z: 0, invuln: 0, spawnType: null });
+}
+
 export function updateEnemy(world, enemy, index) {
+  if (enemy.mode === 'spawn') {
+    updateEnemySpawn(enemy);
+    return;
+  }
   const hero = world.hero;
   if (enemy.hitFlash) enemy.hitFlash--;
   if (enemy.held && enemy.hp) return;

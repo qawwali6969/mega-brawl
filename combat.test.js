@@ -948,6 +948,88 @@ test('all eight regular enemy sheets exist and every frame lies inside its sheet
 globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
 const { frameFor } = await import('./src/actors.js');
 
+test('each regular enemy has three bounded entry cels per spawn type and selects them in order', () => {
+  const root = new URL('./assets/sprites/', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
+  for (const kind of ['brawler', 'dasher', 'blocker', 'jumper', 'heavy', 'thrower', 'grappler', 'spinner']) {
+    const png = readFileSync(new URL(kind + '.png', root));
+    const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+    for (const animKind of ['manhole', 'window', 'door']) {
+      const animation = 'spawn_' + animKind;
+      assert.equal(manifest[kind][animation].length, 3);
+      for (const [x, y, w, h, anchor] of manifest[kind][animation]) {
+        assert.ok(x > 0 && y > 0 && w > 0 && h > 0 && x + w < width && y + h < height);
+        assert.ok(anchor >= 0 && anchor < w);
+      }
+      const enemy = makeEnemy(kind, 120, 184, 0, -1, { animKind });
+      for (const [spawnTick, frame] of [[0, 0], [9, 0], [10, 1], [18, 1], [19, 2], [27, 2], [28, 2]]) {
+        enemy.spawnTick = spawnTick;
+        assert.deepEqual(frameFor(enemy, spawnTick), [animation, frame]);
+      }
+    }
+  }
+});
+
+test('hatch, window, and door entries follow distinct paths and return to combat after 28 ticks', () => {
+  for (const animKind of ['manhole', 'window', 'door']) {
+    const startY = animKind === 'manhole' ? 186 : TOP;
+    const endY = animKind === 'manhole' ? startY : 198;
+    const facing = animKind === 'window' ? -1 : 1;
+    const enemy = makeEnemy('brawler', 172, animKind === 'manhole' ? startY : 148, 0, facing, { animKind, targetY: endY });
+    const world = arena([enemy]);
+    assert.deepEqual([enemy.x, enemy.y, enemy.spawnTick, enemy.spawnDuration, enemy.invuln], [172, startY, 0, 28, 28]);
+    let peakZ = 0;
+    for (let tick = 1; tick <= 28; tick++) {
+      const { x, y } = enemy;
+      world.tick++;
+      coordinateEnemies(world);
+      updateEnemy(world, enemy, 0);
+      assert.equal(enemy.spawnTick, tick);
+      assert.ok(enemy.y >= y && enemy.y - y < 3);
+      assert.ok(enemy.x <= x && x - enemy.x < 1);
+      assert.ok(enemy.z >= 0);
+      assert.equal(enemy.telegraph, false);
+      assert.equal(enemy.slot, false);
+      assert.equal(enemy.flank, undefined);
+      assert.equal(enemy.invuln, 28 - tick);
+      if (tick < 28) assert.deepEqual([enemy.mode, enemy.pose, enemy.spawnType], ['spawn', 'spawn', animKind]);
+      if (animKind === 'manhole' && tick <= 18) assert.equal(enemy.z, 0);
+      peakZ = Math.max(peakZ, enemy.z);
+    }
+    assert.deepEqual([enemy.mode, enemy.pose, enemy.spawnType, enemy.z], ['approach', 'idle', null, 0]);
+    assert.equal(enemy.y, endY);
+    assert.equal(enemy.x, animKind === 'window' ? 160 : 172);
+    if (animKind === 'manhole') assert.ok(peakZ > 5 && peakZ <= 6);
+    else assert.equal(peakZ, animKind === 'window' ? 26 : 0);
+    assert.equal(world.hero.hp, world.hero.maxHP);
+    assert.equal(world.projectiles.length, 0);
+    world.hero.x = enemy.x + 16;
+    world.hero.y = enemy.y;
+    for (let tick = 0; tick < 90 && enemy.mode === 'approach'; tick++) {
+      world.tick++;
+      coordinateEnemies(world);
+      updateEnemy(world, enemy, 0);
+    }
+    assert.equal(enemy.mode, 'wind', animKind);
+  }
+  assert.equal(makeEnemy('boss', 172, 184, 0, 1, { animKind: 'door' }).mode, 'entry');
+  assert.equal(makeEnemy('heavy', 172, 184, 0, 1).mode, 'entry');
+});
+
+test('a spawning enemy cannot be grabbed or hit, but can be hit after landing', () => {
+  const enemy = makeEnemy('brawler', 116, 184, 0, -1, { animKind: 'manhole' });
+  const world = arena([enemy]);
+  heroFrames(world, 1, new Map(), key => key === 'right');
+  assert.equal(world.hero.grab, null);
+  assert.equal(enemy.mode, 'spawn');
+  heroFrames(world, 20, new Map([[0, 'attack']]));
+  assert.equal(enemy.hp, enemy.maxHP);
+  assert.equal(world.combo, 0);
+  for (let i = 0; i < 28; i++) updateEnemy(world, enemy, 0);
+  heroFrames(world, 20, new Map([[0, 'attack']]));
+  assert.ok(enemy.hp < enemy.maxHP);
+});
+
 test('every frame the game can ask for exists in its sheet', () => {
   const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
   const check = (name, entity, tick = 0) => {

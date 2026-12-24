@@ -411,6 +411,91 @@ function penthouse(p){
 }
 const districts=[docks,metro,heliport,foundry,bazaar,freight,lab,penthouse];
 const scenes=palettes.map((p,i)=>[vista(p,i),distance(p,i),districts[i](p),floor(p,i)]);
+const stageRoot=new URL('../assets/stages/',import.meta.url);
+const stageArt=[];
+let spawnAtlas;
+async function loadArt(path){
+  const image=new Image();
+  image.src=new URL(path,stageRoot).href;
+  await image.decode();
+  return image;
+}
+async function loadSpawnAtlas(){
+  const response=await fetch(new URL('spawns.json',stageRoot));
+  if(!response.ok)throw new Error(`Spawn manifest: HTTP ${response.status}`);
+  const [image,frames]=await Promise.all([loadArt('spawns.png'),response.json()]);
+  spawnAtlas={image,frames};
+}
+export const stagesReady=typeof fetch==='function' && typeof Image!=='undefined'
+  ? Promise.allSettled([
+    ...stages.map(async (_,i)=>{
+      stageArt[i]=await Promise.all(['sky','far','near','street'].map(layer=>loadArt(`stage${i}/${layer}.png`)));
+    }),
+    loadSpawnAtlas(),
+  ])
+  : Promise.resolve();
+
+const spawnThemes=[
+  [['manhole',-43,193],['door_industrial',36,148],['window',118,136]],
+  [['manhole',-37,192],['door_industrial',38,148],['grate',120,180]],
+  [['door_industrial',-37,148],['window',108,136]],
+  [['grate',-36,186],['door_industrial',92,148]],
+  [['manhole',-39,195],['door_shop',44,148],['window',124,136]],
+  [['door_train',-36,148],['grate',112,191]],
+  [['door_lab',-43,148],['grate',110,184]],
+  [['door_elevator',-37,148],['window',115,136]],
+];
+const windowCrackTicks=5, windowShatterTicks=8;
+export function stageSpawnLayout(stage){
+  const {zones,length}=stages[stage];
+  return zones.flatMap((zone,i)=>zone.waves.some(wave=>wave.some(kind=>kind!=='boss'))
+    ? spawnThemes[stage].map(([kind,dx,y],j)=>({
+      id:`${stage}:${i}:${j}`, kind, animKind:kind.startsWith('door_')?'door':kind==='window'?'window':'manhole',
+      x:Math.max(60,Math.min(length-80,zone.at+dx)), y, state:'closed', timer:0,
+    }))
+    : []);
+}
+export function triggerSpawnPoint(sp){
+  if(sp.state!=='closed')return false;
+  sp.state='opening';
+  sp.timer=sp.kind==='window'?windowCrackTicks+windowShatterTicks:10;
+  return true;
+}
+export function updateSpawnPoints(spawnPoints,onShatter){
+  for(const sp of spawnPoints){
+    if(!sp.timer)continue;
+    sp.timer--;
+    if(sp.kind==='window'){
+      if(sp.timer===windowShatterTicks)onShatter?.(sp);
+      if(!sp.timer)sp.state='broken';
+    }else if(!sp.timer){
+      if(sp.state==='opening'){
+        sp.state='open';
+        sp.timer=26;
+      }else if(sp.state==='open'){
+        sp.state='closing';
+        sp.timer=10;
+      }else sp.state='closed';
+    }
+  }
+}
+export function availableSpawnPoints(spawnPoints,camera){
+  return spawnPoints.filter(sp=>spawnAtlas?.frames?.[sp.kind]?.length===4
+    && (sp.state==='closed' || sp.state==='broken')
+    && sp.x>=camera+24 && sp.x<=camera+VIEW_W-24);
+}
+function drawSpawnPoints(ctx,spawnPoints,camera,floor){
+  for(const sp of spawnPoints){
+    if((sp.animKind==='manhole')!==floor)continue;
+    const frame=sp.state==='closed'?0:sp.state==='open'?2:sp.state==='opening'
+      ? (sp.kind==='window' && sp.timer<=windowShatterTicks?2:1) : 3;
+    const rect=spawnAtlas?.frames?.[sp.kind]?.[frame];
+    if(!rect)continue;
+    const [sx,sy,w,h,ax,ay]=rect, x=Math.round(sp.x-camera)-ax;
+    if(x>=VIEW_W || x+w<=0)continue;
+    ctx.drawImage(spawnAtlas.image,sx,sy,w,h,x,Math.round(sp.y)-ay,w,h);
+  }
+}
 const dawn={
   sky:['#33234f','#5d3d68','#955980','#c47991','#e39491','#f4b193','#ffd29a'],
   far:'#775778',city:'#473555',edge:'#915f78',windows:['#a07387','#fba181','#ffd291'],
@@ -494,15 +579,17 @@ function ambience(ctx,stage,camera,tick){
     }
   }
 }
-export function drawStage(ctx,stage,camera,tick){
-  const [sky,far,near,street]=scenes[stage];
+export function drawStage(ctx,stage,camera,tick,spawnPoints=[]){
+  const [sky,far,near,street]=stageArt[stage]??scenes[stage];
   ctx.drawImage(sky,0,0);
   if(stage===2)tile(ctx,cloud,Math.floor(camera*.12+tick*.11),0);
   tile(ctx,far,Math.floor(camera*.28),0);
   tile(ctx,near,Math.floor(camera*PARALLAX),0);
   drawLandmarks(ctx,stage,camera,tick);
-  ambience(ctx,stage,camera,tick);
+  drawSpawnPoints(ctx,spawnPoints,camera,false);
   tile(ctx,street,Math.floor(camera),148);
+  drawSpawnPoints(ctx,spawnPoints,camera,true);
+  ambience(ctx,stage,camera,tick);
   if(stage===2){
     const R=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
     for(let i=0;i<25;i++){

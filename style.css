@@ -194,6 +194,7 @@ button b { color: #f6c475; }
 .panel .lobby-link { font-size: 11px; }
 .lobby-players { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .slot {
+  --player-color: #ffd272;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -206,9 +207,9 @@ button b { color: #f6c475; }
   font-size: clamp(9px, 2.6dvh, 12px);
   color: #a9b9df;
 }
-.slot b { color: #ffd272; }
-.slot:nth-child(2) b { color: #8cf1bb; }
-.slot:nth-child(3) b { color: #ff9aad; }
+.slot:nth-child(2) { --player-color: #8cf1bb; }
+.slot:nth-child(3) { --player-color: #ff9aad; }
+.slot b, .slot .choice strong { color: var(--player-color); }
 .slot.empty { border-style: dashed; }
 .slot canvas { width: clamp(36px, 16dvh, 96px); height: clamp(36px, 16dvh, 96px); image-rendering: pixelated; }
 .choice { display: flex; align-items: center; gap: 6px; color: #fff4cf; }

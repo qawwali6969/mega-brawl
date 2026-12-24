@@ -176,6 +176,27 @@ test('empty teams and missing sprite assets do not break the bonus interlude', (
   drawBonus(ctx, start('car'));
 });
 
+test('each hero is drawn seated on the riderless hoverbike, through jumps and hit flashes', () => {
+  for (const sprite of ['rivet', 'nika', 'goran']) {
+    const bonus = start('hoverbike', [{ id: 'one', sprite }]);
+    Object.assign(bonus.players[0], { z: 20, iframes: 50 });
+    bonus.tick = 108;
+    const drawn = [];
+    const ctx = new Proxy({ drawImage: (...args) => drawn.push({ args, filter: ctx.filter }) },
+      { get: (target, key) => target[key] ?? (() => {}) });
+    drawBonus(ctx, bonus);
+    const find = name => drawn.findIndex(({ args }) => args.slice(1, 5).join() === frame(name).slice(0, 4).join());
+    const bike = drawn.findIndex(({ args }) => Array.from({ length: 4 }, (_, i) => frame('bike', i).slice(0, 4).join())
+      .includes(args.slice(1, 5).join()));
+    const rider = find('rider_' + sprite);
+    assert.ok(bike >= 0 && rider === bike + 1, sprite);
+    const origin = ({ args }, [, , , , ax, ay]) => [args[5] + ax, args[6] + ay];
+    assert.deepEqual(origin(drawn[rider], frame('rider_' + sprite)), origin(drawn[bike], frame('bike', bonus.tick >> 2 & 3)));
+    assert.equal(drawn[rider].filter, drawn[bike].filter);
+    assert.match(drawn[rider].filter, /brightness/);
+  }
+});
+
 test('bonus vehicles animate across multiple sprite frames', () => {
   assert.equal(frameCount('car'), 20);
   assert.equal(frameCount('bike'), 13);

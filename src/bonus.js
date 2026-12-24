@@ -312,6 +312,7 @@ function drawBike(ctx, bonus) {
     const step = (bonus.tick >> 2) % 4;
     const changing = p.y !== LANES[p.lane];
     spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: p.boost ? 4 + step : changing ? 12 : step });
+    spr(ctx, 'rider_' + p.sprite, p.x, p.y + 2 - altitude);
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
     spr(ctx, 'arrow', p.x - 30, Math.max(47, p.y - 72 - altitude), { tint: colors[p.slot] });

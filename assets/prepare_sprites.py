@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from statistics import median
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 
 ROOT = Path(__file__).resolve().parent
@@ -69,7 +69,9 @@ GRID_SHEETS = {
     },
 }
 PORTRAIT = 168
-CAR_WIDTH, BIKE_SCALE = 216, .31
+CAR_WIDTH, BIKE_SCALE = 216, .11
+# Seated heights: a little shorter than each hero stands.
+RIDERS = {"rivet": 44, "nika": 43, "goran": 49}
 
 
 # Left, top and width of each HUD face crop, as fractions of the bust.
@@ -365,37 +367,66 @@ def build_car():
                ROOT / "sprites" / "bonus_car.png", lambda art, width: (width - art.width) // 2)
 
 
-def flame_length(art):
-    """Columns of pure exhaust behind the bike's darkest, leftmost hardware."""
-    alpha, gray = art.getchannel("A"), art.convert("L")
-    for x in range(art.width):
-        if sum(alpha.getpixel((x, y)) > 0 and gray.getpixel((x, y)) < 55 for y in range(art.height)) > 2:
-            return x
-    return 0
-
-
-def flicker(art, stretch):
-    length = flame_length(art)
-    if not length:
-        return art
-    size = max(1, round(length * stretch))
-    out = Image.new("RGBA", (art.width - length + size, art.height))
-    out.paste(art.crop((0, 0, length, art.height)).resize((size, art.height), Image.Resampling.NEAREST), (0, 0))
-    out.paste(art.crop((length, 0, art.width, art.height)), (size, 0))
-    return out
+def key_screen(path):
+    """Cut art off a flat chroma screen, shaving the blended rim so no screen color survives."""
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+    screen = image.getpixel((0, 0))
+    difference = ImageChops.difference(image, Image.new("RGB", image.size, screen)).split()
+    far = ImageChops.lighter(ImageChops.lighter(*difference[:2]), difference[2])
+    out = image.convert("RGBA")
+    out.putalpha(far.point(lambda v: 255 if v > 90 else 0).filter(ImageFilter.MinFilter(5)))
+    return Image.composite(out, Image.new("RGBA", out.size), out.getchannel("A"))
 
 
 def build_bike():
-    """Frames: 4 cruise, 4 boost, 4 rival cruise, 1 lane change."""
-    image = open_raw("bonus_hoverbike_sheet.png")
-    half = image.height // 2
-    hero, rival = ([outline(cut(art, BIKE_SCALE)) for art, _ in figures(image.crop((0, top, image.width, top+half)), 4)]
-                   for top in (0, half))
-    cruise = lambda rows: [rows[0], rows[1], flicker(rows[0], .7), flicker(rows[1], 1.15)]
-    boost = [flicker(hero[3], stretch) for stretch in (1, .85, 1.1, .92)]
-    # Noses line up, so only the exhaust moves between frames.
-    save_strip(cruise(hero) + boost + cruise(rival) + [hero[2]],
-               ROOT / "sprites" / "bonus_hoverbike.png", lambda art, width: width - 2 - art.width)
+    """Riderless frames: 4 cruise, 4 boost, 4 rival cruise (kept from the packed strip), 1 lane change."""
+    art = key_screen(ROOT / "raw" / "bonus_hoverbike.png")
+    art = art.crop(art.getbbox())
+    # The exhaust is the only blue-white paint behind the nozzles.
+    nozzle = round(art.width * .225)
+    flame = Image.new("L", art.size)
+    flame.putdata([255 if i % art.width < nozzle and a and b > 170 and (b - r > 60 or min(g, b) > 235) else 0
+                   for i, (r, g, b, a) in enumerate(zip(*[iter(art.tobytes())] * 4))])
+    fire = Image.composite(art, Image.new("RGBA", art.size), flame)
+    body = Image.composite(Image.new("RGBA", art.size), art, flame)
+    left = fire.getbbox()[0]
+    fire = fire.crop((left, 0, nozzle, art.height))
+
+    def bike(stretch):
+        length = round(fire.width * stretch)
+        start = min(0, nozzle - length)
+        frame = Image.new("RGBA", (art.width - start, art.height))
+        frame.alpha_composite(fire.resize((length, art.height), Image.Resampling.NEAREST), (nozzle - length - start, 0))
+        frame.alpha_composite(body, (-start, 0))
+        return outline(shrink(frame, BIKE_SCALE))
+
+    cruise = [bike(stretch) for stretch in (1, .7, .85, 1.15)]
+    boost = [bike(stretch) for stretch in (1.7, 1.45, 1.85, 1.55)]
+    path = ROOT / "sprites" / "bonus_hoverbike.png"
+    with Image.open(path) as source:
+        strip = source.convert("RGBA")
+    width, height = strip.width // 13, strip.height
+    colors = palette(cruise + boost)
+    frames = [quantize(frame, colors) for frame in cruise + boost]
+    # The lane change lifts the nose, pivoting on the saddle so the rider stays seated.
+    level = frames[0]
+    saddle = level.width - round(body.width * .75 * BIKE_SCALE)
+    tilted = level.transform((level.width, level.height + 4), Image.Transform.AFFINE,
+                             (1, 0, 0, .08, 1, -.08 * saddle - 4), Image.Resampling.NEAREST)
+    for i, frame in zip((*range(8), 12), frames + [tilted.crop(tilted.getbbox())]):
+        cell = Image.new("RGBA", (width, height))
+        cell.paste(frame, (width - 2 - frame.width, height - frame.height))
+        strip.paste(cell, (i * width, 0))
+    strip.save(path, optimize=True)
+
+
+def build_riders():
+    for name, height in RIDERS.items():
+        art = key_screen(ROOT / "raw" / f"bonus_rider_{name}.png")
+        art = art.crop(art.getbbox())
+        art = outline(shrink(art, height / art.height))
+        quantize(art, palette([art])).save(ROOT / "sprites" / f"bonus_rider_{name}.png", optimize=True)
 
 
 def palette(arts):
@@ -486,8 +517,10 @@ def main():
         manifest["boss_portraits"] = build_boss_portraits()
     if (ROOT / "raw" / "bonus_car_sheet.png").exists():
         build_car()
-    if (ROOT / "raw" / "bonus_hoverbike_sheet.png").exists():
+    if (ROOT / "raw" / "bonus_hoverbike.png").exists():
         build_bike()
+    if all((ROOT / "raw" / f"bonus_rider_{name}.png").exists() for name in RIDERS):
+        build_riders()
     (ROOT / "sprites" / "manifest.json").write_text(
         re.sub(r"\[[\d\s,]+\]", lambda m: "[" + ", ".join(re.findall(r"\d+", m[0])) + "]",
                json.dumps(manifest, indent=2)) + "\n", encoding="utf-8")

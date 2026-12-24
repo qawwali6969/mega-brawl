@@ -107,6 +107,11 @@ def main():
     print(len(meta), 'sprites', sheet.size, second.size)
 
 
+def rider(name, ax, ay):
+    """A seated hero, anchored so that it shares the hoverbike's draw point."""
+    return [(Image.open(ROOT / 'sprites' / f'bonus_rider_{name}.png').convert('RGBA'), ax, ay)]
+
+
 def bonus_art():
     centre = lambda im: (im, im.width // 2, im.height // 2)
     stand = lambda im, ax, ay: (im, ax, ay)
@@ -114,8 +119,12 @@ def bonus_art():
     return {
         'car': vehicle('bonus_car', 20, lambda width: width // 2),
         'car_debris': [centre(bonus.debris(i)) for i in range(5)],
-        # Noses sit at the right edge, about 46px ahead of the rider's seat.
+        # Noses sit at the right edge, about 46px ahead of the saddle.
         'bike': vehicle('bonus_hoverbike', 13, lambda width: width - 48),
+        # Hands rest on the handlebars, hips on the saddle.
+        'rider_rivet': rider('rivet', 19, 50),
+        'rider_nika': rider('nika', 20, 47),
+        'rider_goran': rider('goran', 24, 51),
         'barrier_low': [stand(bonus.obstacle('low'), 24, 27)],
         'barrier_tall': [stand(bonus.obstacle('tall'), 26, 56)],
         'boost_ring': [stand(bonus.obstacle('ring'), 22, 44)],

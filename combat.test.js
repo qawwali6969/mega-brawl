@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
 const { SHOCK_TICKS, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } = await import('./src/entities.js');
+const { stages, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
 
 const nobody = () => false;
 function arena(enemies = []) {
@@ -648,4 +649,150 @@ test('all eight regular enemy sheets exist and new sheets contain four walk and 
     });
     assert.equal(new Set(rects).size, rects.length);
   }
+});
+
+test('eight distinct stages have valid props, regular waves, and a final boss zone', () => {
+  assert.equal(stages.length, 8);
+  for (const key of ['name', 'district', 'boss']) assert.equal(new Set(stages.map(stage => stage[key])).size, 8);
+  const kinds = new Set();
+  for (const [i, stage] of stages.entries()) {
+    assert.ok(stage.length > (stages[i - 1]?.length ?? VIEW_W));
+    for (const [x, y, prop, food] of stage.props) {
+      assert.ok(x > 0 && x < stage.length && y >= TOP && y <= BOTTOM);
+      assert.ok(['crate', 'barrel'].includes(prop) && ['pizza', 'chicken'].includes(food));
+    }
+    for (const [j, zone] of stage.zones.entries()) {
+      assert.ok(zone.at > (stage.zones[j - 1]?.at ?? 0) && zone.at < stage.length);
+      if (j === stage.zones.length - 1) assert.deepEqual(zone.waves, [['boss']]);
+      else for (const wave of zone.waves) {
+        assert.ok(wave.length > 0 && wave.length <= 3 && !wave.includes('boss'));
+        wave.forEach(kind => kinds.add(kind));
+      }
+    }
+    assert.equal(makeEnemy('boss', 100, 184, i, -1).sprite, 'boss' + (i + 1));
+  }
+  assert.equal(kinds.size, 8);
+});
+
+test('all eight boss PNG sheets are registered and contain nine in-bounds poses', () => {
+  const root = new URL('./assets/sprites/', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
+  const bosses = ['dock_king', 'iron_warden', 'queen_vex', 'slag_titan', 'kage_viper',
+    'rail_crusher', 'dr_volt', 'lord_kronos'];
+  for (const name of bosses) {
+    const file = 'boss_' + name;
+    const png = readFileSync(new URL(file + '.png', root));
+    assert.equal(png.toString('ascii', 1, 4), 'PNG');
+    const frames = manifest[file];
+    for (const frame of ['walk1', 'walk2', 'walk3', 'walk4', 'windup', 'attack', 'follow', 'hurt', 'down']) {
+      assert.ok(frames[frame], file + '/' + frame);
+    }
+    let edge = 0;
+    for (const [x, y, w, h, anchor] of Object.values(frames)) {
+      assert.ok(x >= edge && y >= 0 && w > 0 && h > 0 && anchor >= 0 && anchor < w);
+      assert.ok(x + w <= png.readUInt32BE(16) && y + h <= png.readUInt32BE(20));
+      edge = x + w;
+    }
+  }
+});
+
+function bossArena(stage, turn = 0) {
+  const boss = makeEnemy('boss', 164, 184, stage, -1);
+  Object.assign(boss, { mode: 'approach', cooldown: 0, turn });
+  const world = arena([boss]);
+  const signals = [];
+  world.shockwave = (...args) => signals.push(['shock', ...args]);
+  world.particle = (...args) => signals.push(args);
+  const tick = () => { world.tick++; updateEnemy(world, boss, 0); };
+  const wind = () => {
+    tick();
+    assert.equal(boss.mode, 'wind');
+    for (let frame = 0; frame < 50 && boss.mode === 'wind'; frame++) tick();
+  };
+  return { boss, world, signals, tick, wind };
+}
+
+test('each boss selects its own attack sequence through the approach and windup', () => {
+  const moves = [
+    ['rush', 'leap'], ['rush', 'slam', 'guard'], ['dash', 'leap'], ['leap', 'throw', 'rush'],
+    ['throw', 'dash'], ['rush', 'spin'], ['throw', 'blink', 'leap'], ['rush', 'throw'],
+  ];
+  moves.forEach((sequence, stage) => {
+    [...sequence, sequence[0]].forEach((move, turn) => {
+      const { boss, wind } = bossArena(stage, turn);
+      wind();
+      assert.equal(boss.mode, move);
+    });
+  });
+});
+
+test('bosses guard, weave, fire distinct shots, spin and blink', () => {
+  const guard = bossArena(1, 2);
+  guard.wind();
+  guard.boss.x = 122;
+  const hp = guard.boss.hp;
+  heroFrames(guard.world, 6, new Map([[0, 'attack']]));
+  assert.equal(guard.boss.hp, hp);
+  assert.ok(guard.signals.some(([kind, , , , value]) => kind === 'label' && value === 'GUARD'));
+
+  const dash = bossArena(2);
+  dash.wind();
+  const y = dash.boss.y;
+  dash.tick();
+  assert.ok(dash.boss.y > y);
+  for (let i = 0; i < 12; i++) dash.tick();
+  assert.ok(dash.boss.y < y);
+
+  for (const [stage, turn, sprite, count] of [[3, 1, 'molten', 1], [4, 0, 'shuriken', 3], [6, 0, 'volt', 3], [7, 1, 'energy', 1]]) {
+    const shot = bossArena(stage, turn);
+    shot.wind();
+    for (let i = 0; i < 10; i++) shot.tick();
+    assert.deepEqual(shot.world.projectiles.map(p => p.sprite), Array(count).fill(sprite));
+  }
+
+  const spin = bossArena(5, 1);
+  spin.wind();
+  spin.world.hero.x = 169;
+  spin.tick();
+  assert.equal(spin.world.hero.hp, 82);
+  assert.notEqual(spin.boss.spinY, 0);
+
+  const blink = bossArena(6, 1);
+  blink.wind();
+  for (let i = 0; i < 8; i++) blink.tick();
+  assert.ok(blink.boss.x < blink.world.hero.x);
+  assert.notEqual(blink.boss.y, blink.world.hero.y);
+});
+
+test('the final boss roars once per threshold, changes attacks and cannot be hit mid-transition', () => {
+  const { boss, world, signals, tick, wind } = bossArena(7, 1);
+  assert.equal(boss.phase, 1);
+  boss.hp = Math.floor(boss.maxHP * .66) + 1;
+  wind();
+  assert.equal(boss.mode, 'throw');
+  boss.hp--;
+  tick();
+  assert.equal(boss.phase, 2);
+  assert.equal(boss.mode, 'roar');
+  assert.ok(boss.invuln);
+  boss.x = 121;
+  const hp = boss.hp;
+  heroFrames(world, 6, new Map([[0, 'attack']]));
+  assert.equal(boss.hp, hp);
+  for (let i = 0; i < 38; i++) tick();
+  assert.equal(boss.invuln, 0);
+  Object.assign(boss, { mode: 'approach', cooldown: 0, turn: 1 });
+  wind();
+  for (let i = 0; i < 20; i++) tick();
+  assert.equal(world.projectiles.length, 2);
+  boss.hp = Math.floor(boss.maxHP * .33);
+  tick();
+  assert.equal(boss.phase, 3);
+  for (let i = 0; i < 38; i++) tick();
+  assert.deepEqual(signals.filter(signal => signal[0] === 'label').map(signal => signal[4]), ['PHASE 2', 'FINAL PHASE']);
+  assert.deepEqual(signals.filter(signal => signal[0] === 'shock').map(signal => signal[3]), [true, true]);
+  assert.equal(boss.invuln, 0);
+  Object.assign(boss, { mode: 'approach', cooldown: 0, turn: 1 });
+  wind();
+  assert.equal(boss.mode, 'blink');
 });

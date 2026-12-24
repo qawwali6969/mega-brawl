@@ -244,3 +244,39 @@ test('Shift and U queue dodge alongside the dodge and special touch buttons', ()
   }
   assert.equal(dodge.captured.size + special.captured.size, 0);
 });
+
+test('each gamepad and the keyboard can be read as separate players', () => {
+  const { window, pollGamepad, device, gamepads, held, tap, clearTaps, commands } = controls();
+  const make = () => ({ axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) });
+  const pads = [make(), make()];
+  window.navigator = { getGamepads: () => pads };
+  pads[0].buttons[15].pressed = true;
+  pads[1].buttons[0].pressed = true;
+  fire(window, 'keydown', { code: 'KeyA' });
+  pollGamepad();
+  assert.deepEqual(gamepads(), ['pad:0', 'pad:1']);
+  const [keys, first, second] = ['keys', 'pad:0', 'pad:1'].map(device);
+  assert.deepEqual([keys, first, second].map(input => [input.held('left'), input.held('right'), input.tap('attack')]),
+    [[true, false, 0], [false, true, 0], [false, false, 1]]);
+  assert.ok(held('left') && held('right'));
+  assert.equal(tap('attack'), 1);
+  clearTaps();
+  pads[0].buttons[0].pressed = true;
+  pollGamepad();
+  assert.equal(first.tap('attack'), 1);
+  assert.equal(second.tap('attack'), 0);
+  pads[1].buttons[9].pressed = true;
+  pollGamepad();
+  assert.deepEqual(commands, ['start']);
+});
+
+test('typing a room code is not captured as game input', () => {
+  const { window, held } = controls();
+  const field = new Control();
+  field.tagName = 'INPUT';
+  const event = Object.assign(new Event('keydown', { cancelable: true }), { code: 'KeyA' });
+  Object.defineProperty(event, 'target', { value: field });
+  window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(held('left'), false);
+});

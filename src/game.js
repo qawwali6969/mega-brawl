@@ -3,9 +3,12 @@ import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './
 import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { drawCombo } from './combo.js';
-import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
+import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
+import { COMBO_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } from './entities.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
+import { bindLobby } from './lobby.js';
+import { guestSession, hostSession, loadPeer } from './net.js';
 import { pixelText, pixelWidth } from './pixels.js';
 import { availableSpawnPoints, drawDawn, drawStage, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { isHighScore, loadBest, loadScores, recordScore } from './scores.js';
@@ -18,6 +21,7 @@ ctx.imageSmoothingEnabled = false;
 const screen = document.querySelector('#screen');
 const rotateOverlay = document.querySelector('#rotate-overlay');
 const pauseButton = document.querySelector('[data-key="pause"]');
+const leaveButton = document.querySelector('[data-key="leave"]');
 const waveGap = 42;
 const stageIntroTicks = 105;
 const bossIntroTicks = 90;
@@ -45,6 +49,33 @@ const storage = {
 let scores = loadScores(storage);
 let clock = 0;
 let world;
+// null when playing alone, otherwise a local, host or guest session.
+let coop = null;
+let notice = '';
+let nudge = false;
+let attempt = 0;
+let track = null;
+const outbox = [];
+const playerColors = ['#ffd272', '#8cf1bb', '#ff9aad'];
+const nobody = () => false;
+const noTaps = () => 0;
+
+const team = () => party(world);
+
+function cue(name) {
+  sound(name);
+  if (coop?.type === 'host') outbox.push(name);
+}
+
+function music(stage, boss = false) {
+  track = { stage, boss };
+  startMusic(stage, boss);
+}
+
+function hush() {
+  track = null;
+  stopMusic();
+}
 
 function score(amount) {
   world.score += amount;
@@ -57,22 +88,26 @@ function finish(victory) {
   });
   world.best = loadBest(storage, scores);
   mode = victory ? 'victory' : 'over';
-  stopMusic();
+  hush();
 }
 
-function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0, maxCombo = 0, weapon = null, superMeter = 0) {
+const spawns = [[47, 184], [70, 166], [70, 202]];
+const freshHero = player => ({ ...player, hp: 100, lives: 3, weapon: null, superMeter: 0 });
+
+function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0) {
   const stage = stages[stageIndex];
-  const hero = makeHero(47, 184, roster[pick]);
-  hero.hp = heroHP;
-  hero.weapon = weapon;
-  hero.superMeter = superMeter;
+  const fighters = lineup.map(({ id, pick, hp, lives, weapon, superMeter }, slot) => {
+    const hero = makeHero(...spawns[slot], roster[pick]);
+    return Object.assign(hero, { id, slot, hp, lives, weapon, superMeter, out: !lives });
+  });
   world = {
-    hero, stage, stageIndex, lives, score: points, totalDefeated, sound, tick: 0, camera: 0, nextZone: 0,
+    hero: fighters[0], ...(fighters.length > 1 ? { heroes: fighters } : {}),
+    stage, stageIndex, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
     intro: stageIntroTicks, bossIntro: 0, lock: null, goFrom: null, enemies: [],
     props: stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
     spawnPoints: stageSpawnLayout(stageIndex),
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
-    combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: heroHP, ghostBoss: 0,
+    combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: fighters[0].hp, ghostBoss: 0,
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
     impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
       world.freeze = Math.max(world.freeze, freeze);
@@ -84,7 +119,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
       const colors = sprite === 'block' ? ['#fffbe8', '#89eaff', '#6799fa'] : sprite === 'dust'
         ? ['#fff0c8', '#cc9368', '#c56843'] : ['#fffbe8', '#ffd272', '#ff7947'];
       burst(x, y, z, way, freeze > 3 ? 12 : 7, colors);
-      sound(effect);
+      cue(effect);
     },
     particle(sprite, x, y, z, label = '') {
       const ttl = sprite === 'label' ? 52 : sprite === 'dust' ? 15 : sprite === 'shock' ? SHOCK_TICKS : 12;
@@ -95,7 +130,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
       kick(0, 5, 11);
       if (!harmless) world.callout('BOOM!', x, y, 40);
       burst(x, y, 3, 0, 14, ['#fffbe8', '#ffc275', '#f87559']);
-      sound('heavy');
+      cue('heavy');
     },
     resetCombo() { world.combo = world.comboTimer = 0; },
     registerHit() {
@@ -117,7 +152,7 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
         world.flash = finisherFlashTicks;
         kick(way * 6, 4, 13);
       }
-      sound('ko');
+      cue('ko');
     },
     breakProp(prop, way) {
       drop(prop.x, prop.y, prop.loot);
@@ -126,19 +161,23 @@ function load(stageIndex, heroHP = 100, lives = 3, points = 0, totalDefeated = 0
       world.callout('BAM!', prop.x, prop.y, 24);
       score(50);
     },
-    loseLife() {
-      if (!--world.lives) {
-        finish(false);
-        sound('ko');
+    loseLife(hero = world.hero) {
+      if (!--hero.lives) {
+        hero.out = true;
+        if (team().every(other => !other.lives)) {
+          finish(false);
+          cue('ko');
+        }
         return;
       }
-      const { x, y } = world.hero;
-      world.hero = makeHero(x, y, roster[pick]);
-      world.hero.invuln = 150;
+      const { x, y, sprite, id, slot, lives } = hero;
+      const next = Object.assign(makeHero(x, y, sprite), { id, slot, lives, invuln: 150 });
+      if (world.heroes) world.heroes[world.heroes.indexOf(hero)] = next;
+      world.hero = world.heroes?.[0] ?? next;
       world.resetCombo();
     },
   };
-  startMusic(stageIndex);
+  music(stageIndex);
 }
 
 function kick(x, y, duration) {
@@ -163,7 +202,7 @@ function drop(x, y, sprite) {
   world.drops.push({ x, y, sprite, age: 0 });
 }
 
-function command(action) {
+function command(action, from) {
   if (portrait && (action === 'start' || action === 'pause')) return;
   unlockAudio();
   if (action === 'mute') {
@@ -176,20 +215,37 @@ function command(action) {
     screen.classList.toggle('clean', !crt);
     document.querySelector('#crt-status').textContent = crt ? 'ON' : 'OFF';
     document.querySelector('[data-key="crt"]').setAttribute('aria-pressed', String(crt));
+  } else if (action === 'leave') {
+    leave();
   } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
-    if (mode === 'play') mode = 'pause';
-    else if (mode === 'pause') mode = 'play';
-    reset();
-  } else if (action === 'start' && mode === 'boot') {
-    finishBoot();
-  } else if (action === 'start' && ['title', 'over', 'victory'].includes(mode)) {
-    clearTaps();
-    mode = 'select';
-    sound('select');
-  } else if (action === 'start' && mode === 'select') {
-    play();
+    if (mode === 'lobby') leave();
+    else if (mode === 'title') {
+      if (from?.startsWith('pad:')) openCoop();
+    }
+    else if (coop?.type === 'guest') coop.session.send({ t: 'pause' });
+    else togglePause();
+  } else if (action === 'start' && coop?.type !== 'guest') {
+    if (mode === 'boot') {
+      finishBoot();
+    } else if (mode === 'lobby') {
+      if (!coop) {
+        if (from?.startsWith('pad:')) startLocal(from);
+      } else if (coop.type === 'local' && from && !coop.players.some(player => player.id === from)
+          && coop.players.length < MAX_PLAYERS) addPlayer(coop.players, from);
+      else startCoop();
+    } else if (coop && ['over', 'victory'].includes(mode)) {
+      backToLobby();
+    } else if (['title', 'over', 'victory'].includes(mode)) {
+      clearTaps();
+      mode = 'select';
+      sound('select');
+    } else if (mode === 'select') {
+      play();
+    } else if (mode === 'play' && world.dialogue) {
+      advanceDialogue(true);
+    }
   } else if (action === 'start' && mode === 'play' && world.dialogue) {
-    advanceDialogue(true);
+    nudge = true;
   }
 }
 
@@ -202,15 +258,198 @@ function advanceDialogue(pressed) {
   if (!updateDialogue(world.dialogue, pressed)) return;
   world.dialogue = null;
   clearTaps();
-  sound('alarm');
+  coop?.session?.clearTaps();
+  cue('alarm');
+}
+
+function togglePause() {
+  if (mode === 'play') mode = 'pause';
+  else if (mode === 'pause') mode = 'play';
+  reset();
+  coop?.session?.clearTaps();
 }
 
 function play() {
   if (portrait) return;
-  load(0);
+  load(0, [freshHero({ id: 'solo', pick })]);
   reset();
   mode = 'play';
+  cue('select');
+}
+
+function openCoop() {
+  if (portrait) return;
+  notice = '';
+  mode = 'lobby';
+  reset();
   sound('select');
+}
+
+function leave() {
+  attempt++;
+  notice = '';
+  hush();
+  reset();
+  if (coop) {
+    // A guest has been showing the host's score table.
+    scores = loadScores(storage);
+    coop.session?.close();
+    coop = null;
+    mode = 'lobby';
+  } else mode = 'title';
+  if (location.search) history.replaceState(null, '', location.pathname);
+}
+
+function startLocal(joining) {
+  coop = { type: 'local', players: [] };
+  if (joining) addPlayer(coop.players, joining);
+  notice = '';
+  reset();
+  sound('select');
+}
+
+function startCoop() {
+  if (portrait || coop.players.length < MIN_PLAYERS) return;
+  if (coop.type === 'host' && !coop.session.start()) return;
+  load(0, coop.players.map(freshHero));
+  reset();
+  outbox.length = 0;
+  mode = 'play';
+  cue('select');
+}
+
+function backToLobby() {
+  mode = 'lobby';
+  hush();
+  reset();
+  if (coop.type === 'host') coop.session.lobby();
+}
+
+// Heroes of players who disconnected leave the fight.
+function prune(players) {
+  if (!world?.heroes || !['play', 'pause', 'clear'].includes(mode)) return;
+  const stays = hero => players.some(player => player.id === hero.id);
+  for (const hero of world.heroes) {
+    if (!stays(hero) && hero.grab) hero.grab.target.held = false;
+  }
+  world.heroes = world.heroes.filter(stays);
+  world.hero = world.heroes[0];
+  if (world.heroes.every(hero => !hero.lives)) finish(false);
+}
+
+async function connect(open) {
+  const current = ++attempt;
+  notice = 'CONNECTING…';
+  unlockAudio();
+  try {
+    const Peer = await loadPeer();
+    // Events from an abandoned session must not touch the current screen.
+    if (current === attempt) coop = open(Peer, () => current === attempt);
+  } catch (error) {
+    console.error(error);
+    if (current === attempt) notice = 'ONLINE PLAY IS UNAVAILABLE';
+  }
+}
+
+function abandon(why) {
+  leave();
+  notice = why;
+}
+
+function createRoom() {
+  return connect((Peer, live) => {
+    const room = { type: 'host', you: 'host' };
+    room.session = hostSession(Peer, {
+      open(code) { if (live()) Object.assign(room, { code }); },
+      error(why) { if (live()) abandon(why); },
+      roster(players) { if (live()) prune(players); },
+      pause() { if (live() && !portrait) togglePause(); },
+    });
+    room.players = room.session.players;
+    return room;
+  });
+}
+
+function joinRoom(value) {
+  const code = normalizeCode(value);
+  if (!code) {
+    notice = 'ENTER THE 5-CHARACTER ROOM CODE';
+    return;
+  }
+  return connect((Peer, live) => {
+    const room = { type: 'guest', code, players: [], sender: inputSender() };
+    room.session = guestSession(Peer, code, {
+      roster(players, you, playing) {
+        if (!live()) return;
+        Object.assign(room, { players, you });
+        if (!playing && mode !== 'lobby') {
+          mode = 'lobby';
+          hush();
+        }
+      },
+      state(state) {
+        if (!live()) return;
+        mode = state.mode;
+        world = unpackWorld(state.world);
+        scores = state.scores;
+        state.sfx.forEach(sound);
+        if (state.music) startMusic(state.music.stage, state.music.boss);
+        else stopMusic();
+      },
+      closed(why) { if (live()) abandon(why); },
+    });
+    return room;
+  });
+}
+
+function broadcast() {
+  coop.session.sendState({ mode, world: packWorld(world), scores, sfx: outbox.splice(0), music: track });
+}
+
+function releaseGuest() {
+  if (coop?.type !== 'guest') return;
+  const message = coop.sender(nobody, noTaps);
+  if (message) coop.session.send(message);
+}
+
+function guestStep() {
+  if (mode === 'lobby') {
+    const move = (tap('right') > 0) - (tap('left') > 0);
+    if (move) coop.session.send({ t: 'pick', step: move });
+  } else {
+    const playing = mode === 'play' && !world.bossIntro;
+    const taps = action => tap(action) + (nudge && action === 'attack');
+    const message = coop.sender(playing ? held : nobody, playing ? taps : noTaps);
+    nudge = false;
+    if (message) coop.session.send(message);
+  }
+  clearTaps();
+}
+
+function lobbyStep() {
+  if (!coop) {
+    const joining = gamepads().find(id => device(id).tap('attack'));
+    if (joining) startLocal(joining);
+  } else if (coop.type === 'host') {
+    const move = (tap('right') > 0) - (tap('left') > 0);
+    if (move) coop.session.cycle(move);
+  } else if (coop.type === 'local') {
+    for (const id of ['keys', ...gamepads()]) {
+      const input = device(id);
+      if (input.tap('attack') || input.tap('jump')) {
+        if (addPlayer(coop.players, id)) sound('select');
+      }
+      const move = (input.tap('right') > 0) - (input.tap('left') > 0);
+      if (move && cycleHero(coop.players, id, move)) sound('select');
+      if (input.tap('dodge')) removePlayer(coop.players, id);
+    }
+  }
+  clearTaps();
+}
+
+function controls(hero) {
+  if (!coop || hero.id === 'host') return { held, tap };
+  return coop.type === 'local' ? device(hero.id) : coop.session.input(hero.id);
 }
 
 function choose() {
@@ -223,8 +462,44 @@ function choose() {
   clearTaps();
 }
 
-const { held, tap, clearTaps, reset, pollGamepad } = bindInput(document.querySelector('.touch'), command, () => {
-  if (mode === 'play') mode = 'pause';
+const { held, tap, clearTaps, reset, pollGamepad, device, gamepads } = bindInput(document.querySelector('.touch'), command, () => {
+  // Online fights carry on while a window is merely unfocused.
+  if (coop?.type === 'guest') releaseGuest();
+  else if (coop?.type !== 'host' && mode === 'play') mode = 'pause';
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (coop?.type === 'guest') releaseGuest();
+  // A hidden tab stops animating, so tell guests the host has paused.
+  else if (coop?.type === 'host' && mode === 'play') {
+    mode = 'pause';
+    broadcast();
+  }
+});
+window.addEventListener('pagehide', () => { if (coop?.session) leave(); });
+window.addEventListener('pointerdown', () => { if (coop?.type === 'guest') unlockAudio(); });
+window.addEventListener('keydown', () => { if (coop?.type === 'guest') unlockAudio(); });
+const lobby = bindLobby(document.querySelector('#lobby'), {
+  local: () => startLocal(),
+  create: createRoom,
+  join: joinRoom,
+  joinKeys() { if (coop?.type === 'local') addPlayer(coop.players, 'keys'); },
+  cycle(id, step) {
+    if (coop?.type === 'local') cycleHero(coop.players, id, step);
+    else if (coop?.type === 'host') coop.session.cycle(step);
+    else coop?.session.send({ t: 'pick', step });
+  },
+  start() {
+    unlockAudio();
+    if (coop && coop.type !== 'guest') startCoop();
+  },
+  back: leave,
+  done: () => canvas.focus({ preventScroll: true }),
+});
+document.querySelector('.coop-open').addEventListener('click', () => {
+  unlockAudio();
+  openCoop();
+  canvas.focus({ preventScroll: true });
 });
 for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => { command(button.dataset.key); canvas.focus({ preventScroll: true }); });
@@ -237,6 +512,7 @@ function syncOrientation() {
   screen.inert = portrait;
   rotateOverlay.hidden = !portrait;
   reset();
+  if (coop?.type === 'guest') return releaseGuest();
   if (portrait && mode === 'play') {
     mode = 'pause';
     portraitPaused = true;
@@ -296,20 +572,24 @@ function spawnWave() {
       world.bossIntro = bossIntroTicks;
       world.intro = 0;
       world.ghostBoss = enemy.hp;
-      startMusic(stageIndex, true);
-      sound('alarm');
+      music(stageIndex, true);
+      cue('alarm');
     }
   });
 }
 
 function encounters() {
-  const { hero, stage, lock } = world;
+  const { stage, lock } = world;
+  const positions = team().filter(hero => !hero.out).map(hero => hero.x);
+  const lead = Math.max(...positions);
   if (!lock) {
     const zone = stage.zones[world.nextZone];
-    if (world.goFrom !== null && hero.x > world.goFrom + 116) world.goFrom = null;
-    const target = clamp(hero.x - 106, 0, stage.length - VIEW_W);
+    if (world.goFrom !== null && lead > world.goFrom + 116) world.goFrom = null;
+    // The camera follows the leader without leaving the last teammate behind.
+    const follow = world.heroes ? Math.min(lead - 106, Math.min(...positions) - spriteInset(world.hero)) : lead - 106;
+    const target = clamp(follow, 0, stage.length - VIEW_W);
     world.camera += (target - world.camera) * .13;
-    if (zone && hero.x >= zone.at) {
+    if (zone && lead >= zone.at) {
       world.goFrom = null;
       world.lock = { zone, wave: 0, delay: 0 };
       spawnWave();
@@ -329,12 +609,12 @@ function encounters() {
   if (world.nextZone === stage.zones.length) {
     world.clearTimer = 152;
     score(1000);
-    stopMusic();
-    sound('clear');
+    hush();
+    cue('clear');
     mode = 'clear';
   } else {
-    world.goFrom = hero.x;
-    sound('go');
+    world.goFrom = lead;
+    cue('go');
   }
 }
 
@@ -348,13 +628,24 @@ function step() {
     clearTaps();
     return;
   }
+  if (coop?.type === 'guest') return guestStep();
+  if (mode === 'lobby') return lobbyStep();
   if (mode === 'select') return choose();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) finish(true);
       else {
-        const { hero, stageIndex, lives, score, totalDefeated, maxCombo } = world;
-        load(stageIndex + 1, Math.min(100, hero.hp + 25), lives, score, totalDefeated, maxCombo, hero.weapon, hero.superMeter);
+        const { stageIndex, score, totalDefeated, maxCombo } = world;
+        const lineup = team().map(hero => {
+          let { id, hp, lives, weapon, superMeter } = hero;
+          // A teammate who fell as the stage ended still pays a life.
+          if (!hp && lives) [hp, lives] = [100, lives - 1];
+          return {
+            id, lives, weapon, superMeter, pick: roster.indexOf(hero.sprite),
+            hp: lives ? Math.min(100, hp + 25) : 0,
+          };
+        });
+        load(stageIndex + 1, lineup, score, totalDefeated, maxCombo);
         mode = 'play';
       }
     }
@@ -363,17 +654,20 @@ function step() {
   if (mode !== 'play') return;
   if (advanceBossIntro(world)) {
     clearTaps();
+    coop?.session?.clearTaps();
     return;
   }
   if (world.dialogue) {
-    const pressed = ['attack', 'jump', 'special'].some(action => tap(action));
+    const pressed = team().some(hero => ['attack', 'jump', 'special'].some(action => controls(hero)?.tap(action)));
     clearTaps();
+    coop?.session?.clearTaps();
     advanceDialogue(pressed);
     return;
   }
   const boss = world.enemies.find(enemy => enemy.boss);
   world.ghostHP = Math.max(world.hero.hp, world.ghostHP - .35);
   if (boss) world.ghostBoss = Math.max(boss.hp, world.ghostBoss - .6);
+  for (const hero of world.heroes ?? []) hero.ghost = Math.max(hero.hp, (hero.ghost ?? hero.hp) - .35);
   if (world.shake) {
     world.shake--;
     world.shakeX = world.shake ? world.shakeX * .76 : 0;
@@ -398,8 +692,14 @@ function step() {
   updateSpawnPoints(world.spawnPoints, shatterWindow);
   if (world.intro) world.intro--;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
-  updateHero(world, held, tap);
+  for (const hero of [...team()]) {
+    if (hero.out) continue;
+    const input = controls(hero);
+    updateHero(world, input?.held ?? nobody, input?.tap ?? noTaps, hero);
+    if (mode !== 'play') break;
+  }
   clearTaps();
+  coop?.session?.clearTaps();
   if (mode !== 'play') return;
   coordinateEnemies(world);
   world.enemies.forEach((enemy, index) => updateEnemy(world, enemy, index));
@@ -410,10 +710,10 @@ function step() {
     if (particle.sprite === 'shock') updateShockwave(world, particle);
   }
   world.drops = world.drops.filter(drop => {
-    const hero = world.hero;
     const { sprite, x, y } = drop;
     drop.age++;
-    if (!canCollectDrop(hero, drop)) return true;
+    const hero = team().find(member => canCollectDrop(member, drop));
+    if (!hero) return true;
     const weapon = Object.hasOwn(weapons, sprite);
     let label;
     if (weapon) {
@@ -430,10 +730,10 @@ function step() {
       label = hp + ' HP';
     }
     world.particle('label', x, y, weapon ? 58 : 21, '+' + label);
-    sound(weapon ? 'select' : 'food');
+    cue(weapon ? 'select' : 'food');
     return false;
   });
-  if (world.hero.hp) encounters();
+  if (team().some(hero => hero.hp)) encounters();
 }
 
 const ink = '#100b24';
@@ -510,34 +810,62 @@ function bossFace(stage, x, y, size, facing = -1) {
   drawSheetFrame(ctx, 'boss' + (stage + 1), 'idle', 0, -fx, -fy);
   ctx.restore();
 }
-function hud() {
+function weaponMeter(weapon, x, y) {
+  const art = items[weapon.kind];
+  rect(x, y, 53, 8, ink);
+  ctx.drawImage(art, x + 2, y + Math.floor((8 - art.height) / 2));
+  for (let i = 0; i < weapon.maxUses; i++) {
+    rect(x + 23 + i * 6, y + 2, 5, 4, i < weapon.uses ? gold : '#564364');
+  }
+}
+function portraitBadge(hero, x, rim) {
+  rect(x,4,24,25,ink);
+  rect(x+1,5,22,23,gold);
+  rect(x+2,6,20,21,'#24466f');
+  rect(x+2,6,20,1,rim);
+  drawPortrait(ctx, hero.sprite + '_hud', x + 2, 6);
+}
+function soloPanel(hero) {
   plate(2, 1, 152, 36);
-  rect(5,4,24,25,ink);
-  rect(6,5,22,23,gold);
-  rect(7,6,20,21,'#24466f');
-  rect(7,6,20,1,'#96d8eb');
-  drawPortrait(ctx, world.hero.sprite + '_hud', 7, 6);
+  portraitBadge(hero, 5, '#96d8eb');
   text('1P', 33, 5, { color: gold });
-  text(heroes[world.hero.sprite].name, 50, 5);
-  const { hero } = world;
+  text(heroes[hero.sprite].name, 50, 5);
   bar(32, 17, 89, hero.hp / hero.maxHP, ['#fff688','#ccea53','#639e4d'], world.ghostHP / hero.maxHP);
   superBar(32, 27, 56, hero.superMeter / hero.maxSuper);
-  const weapon = hero.weapon;
-  if (weapon) {
-    const art = items[weapon.kind];
-    rect(92, 26, 53, 8, ink);
-    ctx.drawImage(art, 94, 26 + Math.floor((8 - art.height) / 2));
-    for (let i = 0; i < weapon.maxUses; i++) {
-      rect(115 + i * 6, 28, 5, 4, i < weapon.uses ? gold : '#564364');
-    }
-  }
-  text('×' + world.lives, 125, 18, { color: gold });
+  if (hero.weapon) weaponMeter(hero.weapon, 92, 26);
+  text('×' + hero.lives, 125, 18, { color: gold });
   plate(158, 2, Math.max(108, pixelWidth(world.stage.name) + 12), 26, mint);
   text('STAGE 0' + (world.stageIndex + 1), 164, 6, { color: gold });
   text(world.stage.name, 164, 17, { color: gray });
-  plate(268, 28, 50, 20);
-  text('SCORE', 313, 30, { align: 'right', color: gold });
-  text(String(world.score).padStart(7, '0'), 314, 39, { align: 'right' });
+}
+function teamPanel(hero) {
+  const x = 3 + hero.slot * 106, color = playerColors[hero.slot];
+  plate(x - 1, 1, 104, 34, color);
+  portraitBadge(hero, x, color);
+  text(hero.slot + 1 + 'P', x + 27, 4, { color });
+  text(heroes[hero.sprite].name, x + 42, 4);
+  text('×' + hero.lives, x + 101, 4, { align: 'right', color: gold });
+  if (hero.out) {
+    text('OUT', x + 62, 18, { align: 'center', color: gray });
+    return;
+  }
+  bar(x + 28, 14, 72, hero.hp / hero.maxHP, ['#fff688','#ccea53','#639e4d'], (hero.ghost ?? hero.hp) / hero.maxHP);
+  if (hero.weapon) {
+    superBar(x + 27, 24, 34, hero.superMeter / hero.maxSuper);
+    const art = items[hero.weapon.kind];
+    ctx.drawImage(art, x + 63, 24 + Math.floor((7 - art.height) / 2));
+    text('×' + hero.weapon.uses, x + 101, 24, { align: 'right', color: gold });
+  } else superBar(x + 27, 24, 74, hero.superMeter / hero.maxSuper);
+}
+function hud() {
+  const squad = Boolean(world.heroes);
+  if (squad) world.heroes.forEach(teamPanel);
+  else soloPanel(world.hero);
+  const scoreY = squad ? 37 : 28;
+  plate(268, scoreY, 50, squad ? 30 : 20);
+  text('SCORE', 313, scoreY + 2, { align: 'right', color: gold });
+  text(String(world.score).padStart(7, '0'), 314, scoreY + 11, { align: 'right' });
+  if (squad) text('STAGE 0' + (world.stageIndex + 1), 313, scoreY + 20, { align: 'right', color: gray });
   drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, VIEW_W / 2, 77);
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
   if (boss && !world.bossIntro && !world.dialogue) {
@@ -557,7 +885,7 @@ function dialogueBox() {
   const { dialogue } = world;
   const [speaker, line] = dialogue.lines[dialogue.index];
   const bossTalking = speaker === 'boss';
-  const hero = world.hero.sprite;
+  const hero = (team().find(member => !member.out) ?? world.hero).sprite;
   const slide = Math.max(0, 8 - (dialogue.index ? 8 : dialogue.tick)) * 14;
   rect(0, 0, VIEW_W, VIEW_H, '#0b071aa0');
   for (const [x, active, accent] of [[8 - slide, !bossTalking, '#83e4fa'], [244 + slide, bossTalking, '#ff625b']]) {
@@ -759,8 +1087,9 @@ function scene() {
     rect(x - 5, y, 11, 1, color);
     rect(x, y - 3, 1, 7, color);
   }
+  const fighters = team().filter(hero => !hero.out);
   const drawables = [
-    ...[world.hero, ...world.enemies].map(obj => [obj, 'actor']),
+    ...[...fighters, ...world.enemies].map(obj => [obj, 'actor']),
     ...world.props.map(obj => [obj, 'prop']), ...world.drops.map(obj => [obj, 'drop']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
     ...world.particles.map(obj => [obj, 'fx']),
@@ -793,6 +1122,13 @@ function scene() {
   for (const particle of world.particles) {
     if (particle.sprite !== 'callout') continue;
     drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W);
+  }
+  if (world.heroes) {
+    for (const hero of fighters) {
+      const mine = coop?.type !== 'local' && hero.id === coop?.you;
+      text(mine ? 'YOU' : hero.slot + 1 + 'P', Math.round(hero.x - world.camera), Math.round(hero.y - hero.z) - 70,
+        { align: 'center', color: playerColors[hero.slot] });
+    }
   }
   ctx.restore();
   if (world.flash) {
@@ -1003,8 +1339,9 @@ function ending(victory) {
   chromeTitle(victory ? 'VICTORY' : 'GAME OVER', 10);
   centered(victory ? 'LOWTOWN SAVED' : world.stage.name, 35, 8, cream);
   if (world.newHigh) centered('NEW HIGH SCORE!', 57, 8, mint);
+  const mine = team().find(member => member.id === coop?.you) ?? world.hero;
   if (victory) {
-    const hero = world.hero.sprite;
+    const hero = mine.sprite;
     rect(17, 71, 70, 68, ink);
     rect(18, 72, 68, 66, '#8c5168');
     rect(18, 72, 68, 1, '#ffcc91');
@@ -1013,7 +1350,7 @@ function ending(victory) {
     shadow(ctx, 108, 192, 0, 17);
     drawActor(ctx, { sprite: hero, pose: beat < 61 ? 'idle' : 'special', facing: 1,
       z: Math.round(Math.max(0, Math.sin((beat - 61) * Math.PI / 35)) * (beat < 61 ? 0 : 8)) }, 108, 192, clock);
-    const grade = world.lives === 3 ? (world.hero.hp >= 65 ? 'S' : 'A') : world.lives === 2 ? 'B' : 'C';
+    const grade = mine.lives === 3 ? (mine.hp >= 65 ? 'S' : 'A') : mine.lives === 2 ? 'B' : 'C';
     rect(155, 70, 151, 49, '#171326ed');
     text(heroes[hero].name + '  /  GRADE ' + grade, 162, 75, { color: gold });
     text('FINAL SCORE ' + world.score, 162, 86);
@@ -1025,18 +1362,50 @@ function ending(victory) {
     scorePanel(74, 91, 172, 5);
   }
   rect(0, 204, VIEW_W, 20, '#140d29ed');
-  centered(victory ? 'PRESS START TO PLAY AGAIN' : 'PRESS START TO RETRY', 206, 9, clock % 72 < 52 ? gold : gray);
-  centered('TAP / ENTER / GAMEPAD', 215, 8, gray);
+  const prompt = !coop ? victory ? 'PRESS START TO PLAY AGAIN' : 'PRESS START TO RETRY'
+    : coop.type === 'guest' ? 'WAITING FOR THE HOST' : 'PRESS START FOR THE LOBBY';
+  centered(prompt, 206, 9, clock % 72 < 52 ? gold : gray);
+  if (coop?.type !== 'guest') centered('TAP / ENTER / GAMEPAD', 215, 8, gray);
+}
+function lobbyModel() {
+  const online = coop && coop.type !== 'local';
+  const players = coop?.players ?? [];
+  const help = !coop ? 'TEAM UP: 2–3 FIGHTERS, LOCAL OR ONLINE'
+    : coop.type === 'local' ? 'PRESS HIT ON THE KEYBOARD, TOUCHSCREEN OR EACH GAMEPAD'
+      : coop.type === 'host' ? coop.code ? 'SHARE THE CODE OR INVITE LINK' : 'CREATING ROOM…'
+        : players.length ? 'WAITING FOR THE HOST TO START' : 'CONNECTING…';
+  return {
+    open: mode === 'lobby',
+    view: coop ? 'room' : 'menu',
+    type: coop?.type,
+    status: coop ? help : notice || help,
+    code: online ? coop.code : undefined,
+    link: online && coop.code ? inviteLink(location.href, coop.code) : '',
+    players: players.map(({ id, pick }) => {
+      const you = online && id === coop.you;
+      const source = coop.type !== 'local' ? you ? 'YOU' : id === 'host' ? 'HOST' : 'FRIEND'
+        : id === 'keys' ? 'KEYBOARD / TOUCH' : 'GAMEPAD ' + (Number(id.slice(4)) + 1);
+      return { id, sprite: roster[pick], name: heroes[roster[pick]].name, source, you, editable: !online || you };
+    }),
+    canStart: players.length >= MIN_PLAYERS,
+    canJoinKeys: coop?.type === 'local' && players.length < MAX_PLAYERS && !players.some(player => player.id === 'keys'),
+  };
 }
 function render() {
-  if (screen.dataset.mode !== mode) {
+  const key = mode + (coop?.type ?? '');
+  if (screen.dataset.view !== key) {
+    screen.dataset.view = key;
     screen.dataset.mode = mode;
+    screen.dataset.coop = coop?.type ?? '';
     pauseButton.hidden = !['play', 'pause'].includes(mode);
     pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
+    leaveButton.hidden = !coop || mode === 'lobby';
   }
+  lobby.render(lobbyModel());
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootLogo);
   if (mode === 'title') return title();
   if (mode === 'select') return select();
+  if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
   scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'TAP / P / ESC / START TO RESUME');
@@ -1045,6 +1414,7 @@ function render() {
 
 let before = 0;
 let accumulator = 0;
+let sent = {};
 function frame(now) {
   pollGamepad();
   if (!before) before = now;
@@ -1054,10 +1424,22 @@ function frame(now) {
     step();
     accumulator -= 1000 / 60;
   }
+  if (coop?.type === 'host' && !['title', 'lobby'].includes(mode)
+      && (mode !== sent.mode || clock - sent.clock >= 2)) {
+    broadcast();
+    sent = { mode, clock };
+  }
   render();
   requestAnimationFrame(frame);
 }
-Promise.all([spritesReady, stagesReady]).then(() => requestAnimationFrame(frame), error => {
+const invite = new URLSearchParams(location.search).get('room');
+Promise.all([spritesReady, stagesReady]).then(() => {
+  if (invite !== null) {
+    mode = 'lobby';
+    joinRoom(invite);
+  }
+  requestAnimationFrame(frame);
+}, error => {
   console.error(error);
   rect(0, 0, VIEW_W, VIEW_H, ink);
   overlay('ART LOAD FAILED', 'SERVE THE FULL GAME OVER HTTP', 'CHECK ASSETS / SPRITES');

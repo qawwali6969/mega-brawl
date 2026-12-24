@@ -19,42 +19,78 @@ export function bindInput(touch, command, pauseOnBlur) {
   const keyboard = new Map();
   const pointers = new Map();
   const taps = new Map();
+  const deviceTaps = new Map();
   let stick;
   let padActions = new Set();
+  let pads = new Map();
   let focused = true;
 
   const tap = action => taps.get(action) ?? 0;
+  const active = () => focused && !document.hidden;
+  const queueDeviceTap = (device, action) => {
+    if (!deviceTaps.has(device)) deviceTaps.set(device, new Map());
+    const queue = deviceTaps.get(device);
+    queue.set(action, (queue.get(action) ?? 0) + 1);
+  };
   const queueTap = action => taps.set(action, tap(action) + 1);
-  const clearTaps = () => taps.clear();
-  const held = action => stick?.directions.includes(action) ||
-    (focused && !document.hidden && padActions.has(action)) ||
+  // Keyboard and touch act as one player, separate from each gamepad.
+  const queueLocalTap = action => {
+    queueTap(action);
+    queueDeviceTap('keys', action);
+  };
+  const clearTaps = () => {
+    taps.clear();
+    deviceTaps.clear();
+  };
+  const localHeld = action => stick?.directions.includes(action) ||
     [...keyboard.values()].includes(action) || [...pointers.values()].some(input => input.action === action);
+  const held = action => localHeld(action) || (active() && padActions.has(action));
+  const device = id => ({
+    held: action => Boolean(id === 'keys' ? localHeld(action) : active() && pads.get(id)?.has(action)),
+    tap: action => deviceTaps.get(id)?.get(action) ?? 0,
+  });
+  const gamepads = () => [...pads.keys()];
 
   function pollGamepad() {
-    let pads;
+    let connected;
     try {
-      pads = window.navigator?.getGamepads?.() ?? [];
+      connected = window.navigator?.getGamepads?.() ?? [];
     } catch {
       padActions.clear();
+      pads.clear();
       return;
     }
     const next = new Set();
-    for (const pad of pads) {
+    const nextPads = new Map();
+    for (const [index, pad] of [...connected].entries()) {
       if (!pad || pad.connected === false) continue;
+      const actions = new Set();
       for (const [action, buttons] of Object.entries(gamepadButtons)) {
-        if (buttons.some(index => pad.buttons[index]?.pressed)) next.add(action);
+        if (buttons.some(button => pad.buttons[button]?.pressed)) actions.add(action);
       }
       const [x, y] = pad.axes;
-      if (x < -deadZone) next.add('left');
-      if (x > deadZone) next.add('right');
-      if (y < -deadZone) next.add('up');
-      if (y > deadZone) next.add('down');
+      if (x < -deadZone) actions.add('left');
+      if (x > deadZone) actions.add('right');
+      if (y < -deadZone) actions.add('up');
+      if (y > deadZone) actions.add('down');
+      nextPads.set('pad:' + index, actions);
+      for (const action of actions) next.add(action);
     }
     const pressed = [...next].filter(action => !padActions.has(action));
+    const previous = pads;
     padActions = next;
-    if (!focused || document.hidden) return;
+    pads = nextPads;
+    if (!active()) return;
+    const pressedBy = new Map();
+    for (const [id, actions] of pads) {
+      for (const action of actions) {
+        if (previous.get(id)?.has(action)) continue;
+        if (!commands.has(action)) queueDeviceTap(id, action);
+        pressedBy.set(action, id);
+      }
+    }
     for (const action of pressed) {
-      if (commands.has(action)) command(action);
+      if (commands.has(action)) command(action, pressedBy.get(action));
       else queueTap(action);
     }
   }
@@ -71,7 +107,7 @@ export function bindInput(touch, command, pauseOnBlur) {
       if (Math.abs(y) > distance * .4) directions.push(y < 0 ? 'up' : 'down');
     }
     for (const direction of directions) {
-      if (!stick.directions.includes(direction)) queueTap(direction);
+      if (!stick.directions.includes(direction)) queueLocalTap(direction);
     }
     stick.directions = directions;
     const scale = Math.max(1, distance);
@@ -101,13 +137,14 @@ export function bindInput(touch, command, pauseOnBlur) {
 
   window.addEventListener('keydown', event => {
     const action = mappings[event.code];
-    if (!action || (event.target instanceof window.HTMLButtonElement && ['Enter', 'Space'].includes(event.code))) return;
+    if (!action || event.target?.tagName === 'INPUT' ||
+      (event.target instanceof window.HTMLButtonElement && ['Enter', 'Space'].includes(event.code))) return;
     event.preventDefault();
     if (event.repeat) return;
-    if (commands.has(action)) command(action);
+    if (commands.has(action)) command(action, 'keys');
     else {
       keyboard.set(event.code, action);
-      queueTap(action);
+      queueLocalTap(action);
     }
   });
   window.addEventListener('keyup', event => keyboard.delete(event.code));
@@ -132,17 +169,17 @@ export function bindInput(touch, command, pauseOnBlur) {
         moveStick(event);
       } else {
         control.setAttribute('data-active', '');
-        queueTap(action);
+        queueLocalTap(action);
       }
     });
     control.addEventListener('lostpointercapture', event => {
       if (pointers.get(event.pointerId)?.control === control) release(event.pointerId);
     });
-    if (action) control.addEventListener('click', event => { if (event.detail === 0) queueTap(action); });
+    if (action) control.addEventListener('click', event => { if (event.detail === 0) queueLocalTap(action); });
   }
   joystick.addEventListener('pointermove', moveStick);
   window.addEventListener('pointerup', event => release(event.pointerId));
   window.addEventListener('pointercancel', event => release(event.pointerId));
   touch.addEventListener('contextmenu', event => event.preventDefault());
-  return { held, tap, clearTaps, reset, pollGamepad };
+  return { held, tap, clearTaps, reset, pollGamepad, device, gamepads };
 }

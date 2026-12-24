@@ -11,6 +11,7 @@ const { INPUT_GUARD, LINE_WIDTH, advanceBossIntro, bossDialogues, startDialogue,
 const { CALLOUT_TICKS, actorVfx, addCallout, drawCallout, drawEffect } = await import('./src/vfx.js');
 const { availableSpawnPoints, drawStage, landmarkPositions, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } = await import('./src/scenery.js');
 const { COMBO_TICKS, heroes, makeEnemy, makeHero } = await import('./src/entities.js');
+const { ATLAS_WIDTH } = await import('./src/atlas.js');
 const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
@@ -21,30 +22,30 @@ test('boot plays the SEGA sweep then the animated QAWWALI strip and fades out', 
   assert.equal(png.readUInt32BE(16), 512);
   assert.equal(png.readUInt32BE(20), 88);
   const logo = {};
-  const sweeps = [], frames = [], textPixels = [];
+  const sprites = [], frames = [];
   const ctx = {
-    save: empty, restore: empty, beginPath: empty, moveTo: empty, lineTo: empty, stroke: empty,
-    fillRect(...args) { if (this.globalAlpha === 1) textPixels.push(args); },
-    createLinearGradient(x) { sweeps.push(x); return { addColorStop: empty }; },
+    save: empty, restore: empty,
     drawImage(source, ...args) {
-      assert.equal(source, logo);
+      if (source !== logo) return sprites.push(args);
       assert.equal(this.imageSmoothingEnabled, false);
       frames.push(args);
     },
   };
+  const sega = () => sprites.findLast(([, , w, h]) => w === 172 && h === 52);
   drawBoot(ctx, 0, logo);
   assert.equal(ctx.globalAlpha, 0);
+  const first = sega();
   drawBoot(ctx, 35, logo);
   assert.equal(ctx.globalAlpha, 1);
-  assert.ok(sweeps[1] > sweeps[0]);
+  assert.notDeepEqual(sega().slice(0, 2), first.slice(0, 2));
   assert.deepEqual(frames, []);
   drawBoot(ctx, SEGA_TICKS + 21, logo);
   drawBoot(ctx, SEGA_TICKS + 28, logo);
   assert.deepEqual(frames, [[192, 0, 64, 88, 96, 8, 128, 176], [256, 0, 64, 88, 96, 8, 128, 176]]);
-  const before = textPixels.length;
+  const before = sprites.length;
   drawBoot(ctx, SEGA_TICKS + 28, undefined);
   assert.equal(frames.length, 2);
-  assert.ok(textPixels.slice(before).some(([, y, w, h]) => y >= 96 && w === 3 && h === 3));
+  assert.ok(sprites.slice(before).some(([, , , , , y, w, h]) => y >= 96 && w === 16 && h === 22));
   drawBoot(ctx, BOOT_TICKS - 1, logo);
   assert.ok(ctx.globalAlpha > 0 && ctx.globalAlpha < .1);
 });
@@ -75,9 +76,8 @@ test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer
     const rects = [];
     const ctx = {
       save: empty, restore: empty,
-      fillRect(...args) { rects.push(args); },
       drawImage(source, ...args) {
-        assert.equal(source, image);
+        if (source !== image) return rects.push(args.slice(4));
         assert.equal(this.imageSmoothingEnabled, false);
         sprites.push(args);
       },
@@ -98,40 +98,39 @@ test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer
     assert.ok(x >= 10 && y >= 87 && x + w <= 87 && y + h <= 107);
   }
   assert.equal(hit.sprites[0][4] + hit.sprites[3][4] + hit.sprites[3][6], 97);
-  assert.deepEqual(hit.rects, [[15, 106, 66, 4], [16, 107, 64, 2]]);
-  assert.deepEqual(rest.rects.at(-1), [16, 107, 32, 2]);
+  assert.deepEqual(hit.rects.at(-1), [16, 107, 64, 3]);
+  assert.deepEqual(rest.rects.at(-1), [16, 107, 32, 3]);
 });
 
 test('combo HUD is hidden below two hits and falls back to text without a loaded atlas', () => {
   const rects = [];
   const ctx = {
     save: empty, restore: empty,
-    fillRect(...args) { rects.push(args); },
-    drawImage() { assert.fail('should not draw a sprite'); },
+    drawImage(source, ...args) {
+      assert.notEqual(source.width, 131, 'should not draw the combo sheet');
+      rects.push(args.slice(4));
+    },
   };
   drawCombo(ctx, undefined, 1, COMBO_TICKS);
   assert.deepEqual(rects, []);
   drawCombo(ctx, undefined, 2, COMBO_TICKS);
-  assert.ok(rects.some(([, , w, h]) => w === 1 && h === 1));
-  assert.deepEqual(rects.at(-1), [16, 107, 64, 2]);
+  assert.ok(rects.some(([, , w, h]) => w === 6 && h === 8));
+  assert.deepEqual(rects.at(-1), [16, 107, 64, 3]);
 });
 
 test('co-op combo tints the atlas once per player and matches the timer and text fallback', () => {
   const image = { width: 131, height: 29 };
   const sheet = { image, frames: comboFrames };
   const sprites = [];
-  const fills = [];
   const mixes = [];
   const ctx = {
     save: empty, restore: empty,
-    drawImage(source) { sprites.push(source); },
-    fillRect() { fills.push(this.fillStyle); },
+    drawImage(source) { if (source.width !== ATLAS_WIDTH) sprites.push(source); },
   };
   const createElement = document.createElement;
   document.createElement = () => ({
     getContext: () => ({
       drawImage(source) {
-        assert.equal(source, image);
         if (this.globalCompositeOperation) mixes.push([this.globalCompositeOperation]);
       },
       fillRect() { mixes.push([this.globalCompositeOperation, this.fillStyle]); },
@@ -145,15 +144,13 @@ test('co-op combo tints the atlas once per player and matches the timer and text
       const variant = sprites[0];
       assert.notEqual(variant, image);
       assert.deepEqual(mixes.slice(-2), [['multiply', color], ['destination-in']]);
-      assert.equal(fills.at(-1), color);
       drawCombo(ctx, sheet, 3, COMBO_TICKS, color);
       assert.ok(sprites.every(sprite => sprite === variant));
-      fills.length = 0;
+      sprites.length = 0;
       drawCombo(ctx, undefined, 2, COMBO_TICKS, color);
-      assert.ok(fills.slice(0, -2).includes(color));
-      assert.equal(fills.at(-1), color);
+      assert.ok(sprites.length && sprites.every(sprite => sprite !== image));
+      assert.ok(mixes.some(([mode, fill]) => mode === 'multiply' && fill === color));
     }
-    assert.equal(mixes.length, 6);
   } finally {
     document.createElement = createElement;
   }
@@ -396,10 +393,16 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     assert.deepEqual(calls.filter(([path]) => path === 'stages/spawns.png'), [cel(door, 0), cel(window, 3), cel(hatch, 2)]);
     calls.length = 0;
     loaded.drawStage(renderer, 1, 80, 0);
-    assert.ok(calls.length >= 4 && calls.every(([path]) => !path));
+    assert.ok(calls.length === 1 && calls.every(([path]) => !path), 'a failed stage is blanked, not drawn procedurally');
   } finally {
     globalThis.fetch = saved.fetch;
     if (saved.Image === undefined) delete globalThis.Image;
     else globalThis.Image = saved.Image;
   }
+});
+
+test('the widest callout burst holds TEAM SUPER lettering', async () => {
+  const { frame } = await import('./src/art.js');
+  const { pixelWidth } = await import('./src/pixels.js');
+  assert.ok(frame('burst_royal', 4)[2] >= pixelWidth('TEAM SUPER!', 3) + 22);
 });

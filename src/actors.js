@@ -114,6 +114,21 @@ export function drawPortrait(ctx, name, x, y) {
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
+export function drawBossPortrait(ctx, stage, x, y) {
+  const { image, frames } = sheets.get('boss_portraits');
+  const [sx, sy, w, h] = frames[stage];
+  ctx.drawImage(image, sx, sy, w, h, x - w / 2, y - h, w, h);
+}
+
+// A boss sheet may draw a move of its own, keyed by the enemy mode, in place of the shared attack.
+export function moveFrame(entity, frames, tick) {
+  const [anim, index] = frameFor(entity, tick);
+  const own = anim === 'attack' && frames[entity.mode];
+  if (!own) return [anim, index];
+  const step = entity.mode === 'roar' ? Math.floor(tick / 6) % own.length : Number(index >= 2);
+  return [entity.mode, step];
+}
+
 export function drawSheetFrame(ctx, sprite, anim, index, x, y) {
   const { image, frames } = sheets.get(sheetNames[sprite] ?? sprite);
   const [sx, sy, w, h] = frames[anim][index];
@@ -125,7 +140,7 @@ export function drawActor(ctx, entity, x, y, tick, tint) {
       && entity.pose !== 'dodge' && entity.mode !== 'spawn') return;
   const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
   const { pose } = entity;
-  const [anim, index] = frameFor(entity, tick);
+  const [anim, index] = moveFrame(entity, frames, tick);
   const [sx, sy, w, h, anchor] = frames[anim][index];
   const draw = (dx, dy) => ctx.drawImage(image, sx, sy, w, h, dx - anchor, dy - h + 1, w, h);
   ctx.save();

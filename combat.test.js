@@ -1291,3 +1291,21 @@ test('the final boss roars once per threshold, changes attacks and cannot be hit
   wind();
   assert.equal(boss.mode, 'blink');
 });
+
+test('redrawn bosses show their own frames for their signature moves', async () => {
+  const { moveFrame } = await import('./src/actors.js');
+  const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  const boss = (sprite, mode, timer, pose = mode) => ({ kind: 'boss', boss: true, sprite, mode, pose, timer });
+  for (const [sprite, name, mode] of [
+    ['boss4', 'slag_titan', 'throw'], ['boss5', 'kage_viper', 'dash'], ['boss7', 'dr_volt', 'throw'],
+    ['boss7', 'dr_volt', 'blink'], ['boss8', 'lord_kronos', 'throw'], ['boss8', 'lord_kronos', 'roar'],
+  ]) {
+    const frames = manifest['boss_' + name];
+    const [anim, index] = moveFrame(boss(sprite, mode, 3), frames, 0);
+    assert.equal(anim, mode, name);
+    assert.ok(frames[anim][index], `${name} ${mode}`);
+    assert.equal(moveFrame(boss(sprite, mode, 3, 'hurt'), frames, 0)[0], 'hurt');
+  }
+  assert.deepEqual(moveFrame(boss('boss1', 'dash', 3), manifest.boss_dock_king, 0), ['attack', 3]);
+  assert.equal(manifest.boss_portraits.length, 8);
+});

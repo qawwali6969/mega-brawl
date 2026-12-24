@@ -16,6 +16,8 @@ ENEMIES = {
     "boss_dr_volt": 72, "boss_lord_kronos": 72,
 }
 
+BOSSES = [name for name in ENEMIES if name.startswith("boss_")]
+
 # Raw files are raw/<name>_<sheet>.png, one row of figures each. Except for `misc`,
 # the first figure is a neutral stance that sets the sheet's scale and is not packed.
 MOVE = ("jab", "cross", "finish", "special")
@@ -43,6 +45,31 @@ AIRBORNE = ("dive", "air")
 # Characters whose two raw idle poses are different stances: keep one and breathe from it.
 STANCE = {"goran": 0, "boss_dock_king": 1, "boss_iron_warden": 1, "boss_queen_vex": 1}
 COLORS = 64
+
+# Bosses drawn as raw/<name>_sheet.png: a 4x6 grid, addressed here as (row, column).
+# Animations named after an enemy mode replace the shared attack frames for that move.
+GRID = (4, 6)
+WALK = [(1, column) for column in range(6)]
+GRID_SHEETS = {
+    "boss_dr_volt": {
+        "attack": [(2, 0), (2, 1), (2, 3), (2, 2)], "air": [(3, 0), (3, 1), (3, 4)],
+        "throw": [(2, 4), (2, 5)], "blink": [(0, 4), (3, 5)],
+    },
+    "boss_kage_viper": {
+        "attack": [(2, 0), (2, 1), (2, 2), (2, 3)], "air": [(3, 0), (3, 1), (3, 4)],
+        "dash": [(2, 4), (2, 5)],
+    },
+    "boss_lord_kronos": {
+        "attack": [(2, 0), (2, 1), (2, 2), (2, 3)], "air": [(3, 0), (3, 1), (3, 4)],
+        "throw": [(2, 4), (2, 5)], "roar": [(0, 4), (0, 5)],
+    },
+    "boss_slag_titan": {
+        "attack": [(2, 0), (2, 2), (2, 3), (2, 1)], "air": [(3, 0), (3, 1), (2, 5)],
+        "throw": [(0, 4), (0, 5)],
+    },
+}
+PORTRAIT = 168
+CAR_WIDTH, BIKE_SCALE = 216, .31
 
 
 # Left, top and width of each HUD face crop, as fractions of the bust.
@@ -109,8 +136,8 @@ def blobs(image):
         yield pixels, (min(xs), pixels[0] // width, max(xs)+1, max(pixels) // width + 1)
 
 
-def figures(image, count):
-    """Split a sheet into its `count` largest figures, in reading order.
+def figures(image, count, axis=0):
+    """Split a sheet into its `count` largest figures, ordered along `axis`.
 
     Loose details (hair tips, shields, flames) join the nearest figure.
     """
@@ -122,7 +149,7 @@ def figures(image, count):
         left, top, right, bottom = blob[1]
         return (left+right) / 2, (top+bottom) / 2
 
-    main = sorted(found[:count], key=lambda blob: center(blob)[0])
+    main = sorted(found[:count], key=lambda blob: center(blob)[axis])
     masks = [bytearray(image.width * image.height) for _ in main]
     for mask, (pixels, _) in zip(masks, main):
         for i in pixels:
@@ -188,7 +215,7 @@ def anchors(anim, parts):
         return [round(head - offset) for head in heads]
     if anim in AIRBORNE:
         return [round(center_x(art, 0, 1)) for art in parts]
-    if anim == "hurt":
+    if anim in ("hurt", "dash"):
         return [art.width // 2 for art in parts]
     return [sole_x(art) for art in parts]
 
@@ -231,6 +258,146 @@ def animations(name, height):
     return anims
 
 
+def grid_cells(image, rows, columns):
+    """Every figure of a grid sheet, with the loose effects that fall in its cell."""
+    masks = {}
+    for pixels, (left, top, right, bottom) in blobs(image):
+        if len(pixels) <= 12:
+            continue
+        cell = ((top+bottom) * rows // (2*image.height), (left+right) * columns // (2*image.width))
+        mask = masks.setdefault(cell, bytearray(image.width * image.height))
+        for i in pixels:
+            mask[i] = 255
+    cells = {}
+    for cell, mask in masks.items():
+        part = Image.composite(image, Image.new("RGBA", image.size), Image.frombytes("L", image.size, bytes(mask)))
+        cells[cell] = part.crop(part.getbbox())
+    return cells
+
+
+def outline(art):
+    """Darken the silhouette's rim, leaving bright effects glowing."""
+    alpha = art.getchannel("A")
+    inner = ImageOps.expand(alpha, border=1).filter(ImageFilter.MinFilter(3)).crop((1, 1, art.width+1, art.height+1))
+    out = art.copy()
+    pixels = out.load()
+    for y in range(art.height):
+        for x in range(art.width):
+            r, g, b, a = pixels[x, y]
+            if a and not inner.getpixel((x, y)) and r*.3 + g*.59 + b*.11 < 150:
+                pixels[x, y] = (r*2//5, g*2//5, b*2//5, a)
+    return out
+
+
+def cut(art, scale, cutoff=160):
+    """Nearest-neighbor reduction to the game's pixel grid."""
+    size = (max(1, round(art.width*scale)), max(1, round(art.height*scale)))
+    part = alpha_frame(art.resize(size, Image.Resampling.NEAREST), cutoff)
+    return part.crop(part.getbbox())
+
+
+def open_raw(filename):
+    with Image.open(ROOT / "raw" / filename) as source:
+        return alpha_frame(source.convert("RGBA"), 160)
+
+
+def grid_animations(name, height):
+    cells = grid_cells(open_raw(f"{name}_sheet.png"), *GRID)
+    layout = {"walk": WALK, "idle": [(0, 0), (0, 1)], "hurt": [(3, 2)], "down": [(3, 3)], **GRID_SHEETS[name]}
+    scale = height / cells[0, 0].height
+    return {anim: [(outline(cut(cells[cell], scale)), 0) for cell in picks] for anim, picks in layout.items()}
+
+
+def key_black(art):
+    """Clear the flat black backdrop connected to the border of an opaque portrait."""
+    if art.getchannel("A").getextrema()[0] < 255:
+        return art
+    dark = art.convert("RGB").point(lambda v: 0 if v <= 12 else 255).convert("L").point(lambda v: 0 if v else 255)
+    flood = ImageOps.expand(dark, border=1, fill=255)
+    ImageDraw.floodfill(flood, (0, 0), 128)
+    out = art.copy()
+    out.putalpha(flood.crop((1, 1, art.width+1, art.height+1)).point(lambda v: 0 if v == 128 else 255))
+    return Image.composite(out, Image.new("RGBA", out.size), out.getchannel("A"))
+
+
+def build_boss_portraits():
+    strip = Image.new("RGBA", (PORTRAIT * len(BOSSES), PORTRAIT))
+    for i, name in enumerate(BOSSES):
+        art = key_black(open_raw(f"{name}_portrait.png"))
+        art = alpha_frame(art.resize((PORTRAIT, PORTRAIT), Image.Resampling.NEAREST), 160)
+        strip.paste(quantize(art, palette([art])), (i*PORTRAIT, 0))
+    strip.save(ROOT / "sprites" / "boss_portraits.png", optimize=True)
+    return [[i*PORTRAIT, 0, PORTRAIT, PORTRAIT] for i in range(len(BOSSES))]
+
+
+def save_strip(frames, path, anchor):
+    """Equal cells, each frame resting on the floor with `anchor(art, cell width)` as its left edge."""
+    width = max(art.width for art in frames) + 4
+    height = max(art.height for art in frames) + 1
+    strip = Image.new("RGBA", (width * len(frames), height))
+    colors = palette(frames)
+    for i, art in enumerate(frames):
+        strip.paste(quantize(art, colors), (i*width + anchor(art, width), height - art.height))
+    strip.save(path, optimize=True)
+
+
+def rock(art, lift):
+    """Sink (positive) or raise the car body on its suspension while the wheels stay put."""
+    split = art.height // 2
+    out = art.copy()
+    if lift > 0:
+        out.paste((0, 0, 0, 0), (0, 0, art.width, split))
+        out.paste(art.crop((0, 0, art.width, split)), (0, lift))
+    elif lift < 0:
+        out = Image.new("RGBA", (art.width, art.height - lift))
+        out.paste(art.crop((0, 0, art.width, split)), (0, 0))
+        out.paste(art.crop((0, split - 1, art.width, split)).resize((art.width, -lift)), (0, split))
+        out.paste(art.crop((0, split, art.width, art.height)), (0, split - lift))
+    return out
+
+
+def build_car():
+    """Five damage states, each with four suspension frames; the raw art faces left."""
+    parts = [art for art, _ in figures(open_raw("bonus_car_sheet.png"), 5, axis=1)]
+    scale = CAR_WIDTH / parts[0].width
+    states = [outline(cut(art, scale).transpose(Image.Transpose.FLIP_LEFT_RIGHT)) for art in parts]
+    save_strip([rock(art, lift) for art in states for lift in (0, 1, -1, 2)],
+               ROOT / "sprites" / "bonus_car.png", lambda art, width: (width - art.width) // 2)
+
+
+def flame_length(art):
+    """Columns of pure exhaust behind the bike's darkest, leftmost hardware."""
+    alpha, gray = art.getchannel("A"), art.convert("L")
+    for x in range(art.width):
+        if sum(alpha.getpixel((x, y)) > 0 and gray.getpixel((x, y)) < 55 for y in range(art.height)) > 2:
+            return x
+    return 0
+
+
+def flicker(art, stretch):
+    length = flame_length(art)
+    if not length:
+        return art
+    size = max(1, round(length * stretch))
+    out = Image.new("RGBA", (art.width - length + size, art.height))
+    out.paste(art.crop((0, 0, length, art.height)).resize((size, art.height), Image.Resampling.NEAREST), (0, 0))
+    out.paste(art.crop((length, 0, art.width, art.height)), (size, 0))
+    return out
+
+
+def build_bike():
+    """Frames: 4 cruise, 4 boost, 4 rival cruise, 1 lane change."""
+    image = open_raw("bonus_hoverbike_sheet.png")
+    half = image.height // 2
+    hero, rival = ([outline(cut(art, BIKE_SCALE)) for art, _ in figures(image.crop((0, top, image.width, top+half)), 4)]
+                   for top in (0, half))
+    cruise = lambda rows: [rows[0], rows[1], flicker(rows[0], .7), flicker(rows[1], 1.15)]
+    boost = [flicker(hero[3], stretch) for stretch in (1, .85, 1.1, .92)]
+    # Noses line up, so only the exhaust moves between frames.
+    save_strip(cruise(hero) + boost + cruise(rival) + [hero[2]],
+               ROOT / "sprites" / "bonus_hoverbike.png", lambda art, width: width - 2 - art.width)
+
+
 def palette(arts):
     """One shared palette per character, so colors do not shimmer between frames."""
     raw = b"".join(art.tobytes() for art in arts)
@@ -246,11 +413,11 @@ def quantize(art, colors):
 
 
 def build_sheet(name, height):
-    anims = animations(name, height)
+    anims = (grid_animations if name in GRID_SHEETS else animations)(name, height)
     colors = palette([art for frames in anims.values() for art, _ in frames])
     anims = {anim: [(quantize(art, colors), lift) for art, lift in frames] for anim, frames in anims.items()}
     # The supplied sheets have hit reactions but no lying frames. Bake that pose from the reaction.
-    anims["down"] = [(anims["hurt"][0][0].transpose(Image.Transpose.ROTATE_90), 0)]
+    anims.setdefault("down", [(anims["hurt"][0][0].transpose(Image.Transpose.ROTATE_90), 0)])
 
     packed = []
     for anim, frames in anims.items():
@@ -307,7 +474,7 @@ def main():
     path = ROOT / "sprites" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     for name, height in (HEROES | ENEMIES).items():
-        if any((ROOT / "raw").glob(f"{name}_*.png")):
+        if any((ROOT / "raw" / f"{name}_{sheet}.png").exists() for sheet in ("walk", "sheet")):
             manifest[name] = build_sheet(name, height)
         elif name in manifest:
             print(f"Keeping existing {name}: no raw art")
@@ -315,6 +482,12 @@ def main():
             raise FileNotFoundError(f"No raw art for {name}")
     if (ROOT / "raw" / "portraits.png").exists():
         manifest["portraits"] = build_portraits()
+    if all((ROOT / "raw" / f"{name}_portrait.png").exists() for name in BOSSES):
+        manifest["boss_portraits"] = build_boss_portraits()
+    if (ROOT / "raw" / "bonus_car_sheet.png").exists():
+        build_car()
+    if (ROOT / "raw" / "bonus_hoverbike_sheet.png").exists():
+        build_bike()
     (ROOT / "sprites" / "manifest.json").write_text(
         re.sub(r"\[[\d\s,]+\]", lambda m: "[" + ", ".join(re.findall(r"\d+", m[0])) + "]",
                json.dumps(manifest, indent=2)) + "\n", encoding="utf-8")

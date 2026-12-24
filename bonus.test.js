@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './src/bonus.js';
+import { frame, frameCount } from './src/art.js';
 
 const fighters = [
   { id: 'one', sprite: 'rivet', hp: 70, lives: 2 },
@@ -173,4 +174,11 @@ test('empty teams and missing sprite assets do not break the bonus interlude', (
   const ctx = new Proxy({}, { get: () => () => {} });
   drawBonus(ctx, bonus);
   drawBonus(ctx, start('car'));
+});
+
+test('bonus vehicles animate across multiple sprite frames', () => {
+  assert.equal(frameCount('car'), 20);
+  assert.equal(frameCount('bike'), 13);
+  const bikes = new Set(Array.from({ length: 13 }, (_, i) => frame('bike', i).slice(0, 4).join()));
+  assert.equal(bikes.size, 13);
 });

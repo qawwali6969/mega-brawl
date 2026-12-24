@@ -441,8 +441,10 @@ function joinRoom(value) {
       },
       state(state) {
         if (!live()) return;
+        const cleared = mode !== 'clear' && state.mode === 'clear';
         mode = state.mode;
         world = unpackWorld(state.world);
+        if (cleared) unlockedStages = Math.max(unlockedStages, unlockNextStage(storage, world.stageIndex));
         scores = state.scores;
         state.sfx.forEach(sound);
         if (state.music) startMusic(state.music.stage, state.music.boss);

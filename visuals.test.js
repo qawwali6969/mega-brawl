@@ -343,10 +343,13 @@ test('windows crack, shatter once, and remain permanently broken', () => {
 test('loaded textures scroll at separate rates and draw animated wall and floor entrances in order', async () => {
   const saved = { fetch: globalThis.fetch, Image: globalThis.Image };
   const decoded = new Set();
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
   class FakeImage {
     async decode() {
       this.path = new URL(this.src).pathname.split('/').slice(-2).join('/');
       this.width = this.path === 'stages/spawns.png' ? 168 : layerSizes[this.path.split('/')[1].split('.')[0]][0];
+      if (this.path.startsWith('stage7/')) await delayed;
       decoded.add(this.path);
       if (this.path === 'stage1/far.png') throw new Error('Fixture decode failure');
     }
@@ -358,6 +361,11 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
   };
   try {
     const loaded = await import('./src/scenery.js?mock-stage-assets');
+    await loaded.initialStageReady;
+    assert.equal([...decoded].filter(path => path.startsWith('stage0/')).length, 4);
+    assert.ok(decoded.has('stages/spawns.png'));
+    assert.ok(!decoded.has('stage7/sky.png'));
+    release();
     await loaded.stagesReady;
     assert.equal(decoded.size, 33);
     await stagesReady;
@@ -395,9 +403,56 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     loaded.drawStage(renderer, 1, 80, 0);
     assert.ok(calls.length === 1 && calls.every(([path]) => !path), 'a failed stage is blanked, not drawn procedurally');
   } finally {
+    release();
     globalThis.fetch = saved.fetch;
     if (saved.Image === undefined) delete globalThis.Image;
     else globalThis.Image = saved.Image;
+  }
+});
+
+test('nine-slice panels reuse the same raster at different positions after the atlas decodes', async () => {
+  const saved = { Image: globalThis.Image, document: globalThis.document };
+  const rasters = [];
+  globalThis.Image = class {
+    complete = false;
+    naturalWidth = 0;
+    async decode() {}
+  };
+  globalThis.document = {
+    createElement() {
+      const tiles = [];
+      const canvas = { tiles, getContext: () => ({ drawImage: (...args) => tiles.push(args) }) };
+      rasters.push(canvas);
+      return canvas;
+    },
+  };
+  try {
+    const { artReady, image, panel } = await import('./src/art.js?mock-panel-assets');
+    await artReady;
+    const draws = [];
+    const ctx = { globalAlpha: 1, drawImage: (...args) => draws.push(args) };
+    panel(ctx, 'panel', 5, 8, 24, 16);
+    assert.equal(rasters.length, 0);
+    assert.ok(draws.length > 1 && draws.every(([source]) => source === image));
+    const direct = draws.splice(0);
+    image.complete = true;
+    image.naturalWidth = ATLAS_WIDTH;
+    panel(ctx, 'panel', 5, 8, 24, 16);
+    panel(ctx, 'panel', 21, 3, 24, 16);
+    panel(ctx, 'panel', 21, 3, 0, 16);
+    assert.equal(rasters.length, 1);
+    assert.equal(rasters[0].width, 24);
+    assert.equal(rasters[0].height, 16);
+    assert.deepEqual(draws.splice(0), [[rasters[0], 5, 8], [rasters[0], 21, 3]]);
+    assert.deepEqual(rasters[0].tiles.map(([source, sx, sy, sw, sh, x, y, w, h]) =>
+      [source, sx, sy, sw, sh, x + 5, y + 8, w, h]), direct);
+    ctx.globalAlpha = .5;
+    panel(ctx, 'panel', 5, 8, 24, 16);
+    assert.deepEqual(draws, direct);
+  } finally {
+    if (saved.Image === undefined) delete globalThis.Image;
+    else globalThis.Image = saved.Image;
+    globalThis.document = saved.document;
   }
 });
 

@@ -8,8 +8,9 @@ const noise=(x,y=0)=>((Math.imul(x+9137,1103515245)^Math.imul(y+193,2246822519))
 const stageRoot=new URL('../assets/stages/',import.meta.url);
 const stageArt=[];
 let spawnAtlas;
-async function loadArt(path){
+async function loadArt(path,priority){
   const image=new Image();
+  if(priority)image.fetchPriority=priority;
   image.src=new URL(path,stageRoot).href;
   await image.decode();
   return image;
@@ -20,14 +21,16 @@ async function loadSpawnAtlas(){
   const [image,frames]=await Promise.all([loadArt('spawns.png'),response.json()]);
   spawnAtlas={image,frames};
 }
-export const stagesReady=typeof fetch==='function' && typeof Image!=='undefined'
-  ? Promise.allSettled([
-    ...stages.map(async (_,i)=>{
-      stageArt[i]=await Promise.all(['sky','far','near','street'].map(layer=>loadArt(`stage${i}/${layer}.png`)));
-    }),
-    loadSpawnAtlas(),
-  ])
+async function loadStage(stage,priority){
+  stageArt[stage]=await Promise.all(['sky','far','near','street'].map(layer=>loadArt(`stage${stage}/${layer}.png`,priority)));
+}
+const browser=typeof fetch==='function' && typeof Image!=='undefined';
+export const initialStageReady=browser
+  ? Promise.allSettled([loadStage(0),loadSpawnAtlas()])
   : Promise.resolve();
+export const stagesReady=initialStageReady.then(()=>browser
+  ? Promise.allSettled(stages.slice(1).map((_,i)=>loadStage(i+1,'low')))
+  : undefined);
 
 const spawnThemes=[
   [['manhole',-43,193],['door_industrial',36,148],['window',118,136]],

@@ -134,6 +134,7 @@ export function packWorld(world) {
     ...pluck(world, worldFields),
     heroes: (world.heroes ?? [world.hero]).map(hero => packActor(hero, heroFields)),
     enemies: world.enemies.map(enemy => packActor(enemy, enemyFields)),
+    ...(world.bonus && { bonus: world.bonus }),
     props: world.props.map(prop => pluck(prop, itemFields)),
     hazards: (world.hazards ?? []).map(hazard => ({ ...hazard })),
     drops: world.drops.map(drop => pluck(drop, itemFields)),

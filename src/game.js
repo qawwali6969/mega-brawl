@@ -2,6 +2,7 @@ import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { comboSheet, drawActor, drawPortrait, drawSheetFrame, spritesReady } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
+import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
 import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons } from './entities.js';
@@ -55,6 +56,7 @@ const storage = {
 let scores = loadScores(storage);
 let clock = 0;
 let world;
+let bonusPractice = false;
 // null when playing alone, otherwise a local, host or guest session.
 let coop = null;
 let notice = '';
@@ -297,8 +299,8 @@ function advanceDialogue(pressed) {
 }
 
 function togglePause() {
-  if (mode === 'play') mode = 'pause';
-  else if (mode === 'pause') mode = 'play';
+  if (mode === 'play' || mode === 'bonus') mode = 'pause';
+  else if (mode === 'pause') mode = world.bonus ? 'bonus' : 'play';
   reset();
   coop?.session?.clearTaps();
 }
@@ -343,6 +345,7 @@ function leave() {
   notice = '';
   hush();
   initialsEntry = undefined;
+  bonusPractice = false;
   reset();
   if (coop) {
     // A guest has been showing the host's score table.
@@ -381,13 +384,14 @@ function backToLobby() {
 
 // Heroes of players who disconnected leave the fight.
 function prune(players) {
-  if (!world?.heroes || !['play', 'pause', 'clear'].includes(mode)) return;
+  if (!world?.heroes || !['play', 'pause', 'clear', 'bonus'].includes(mode)) return;
   const stays = hero => players.some(player => player.id === hero.id);
   for (const hero of world.heroes) {
     if (!stays(hero) && hero.grab) hero.grab.target.held = false;
   }
   world.heroes = world.heroes.filter(stays);
   world.hero = world.heroes[0];
+  if (world.bonus) world.bonus.players = world.bonus.players.filter(stays);
   if (world.heroes.every(hero => !hero.lives)) finish(false);
 }
 
@@ -473,7 +477,7 @@ function guestStep() {
     const move = (tap('right') > 0) - (tap('left') > 0);
     if (move) coop.session.send({ t: 'pick', step: move });
   } else {
-    const playing = mode === 'play' && !world.bossIntro;
+    const playing = mode === 'bonus' || (mode === 'play' && !world.bossIntro);
     const taps = action => tap(action) + (nudge && action === 'attack');
     const message = coop.sender(playing ? held : nobody, playing ? taps : noTaps);
     nudge = false;
@@ -552,20 +556,24 @@ function chooseInitials() {
 const { held, tap, clearTaps, reset, pollGamepad, device, gamepads } = bindInput(document.querySelector('.touch'), command, () => {
   // Online fights carry on while a window is merely unfocused.
   if (coop?.type === 'guest') releaseGuest();
-  else if (coop?.type !== 'host' && mode === 'play') mode = 'pause';
+  else if (coop?.type !== 'host' && (mode === 'play' || mode === 'bonus')) mode = 'pause';
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (coop?.type === 'guest') releaseGuest();
   // A hidden tab stops animating, so tell guests the host has paused.
-  else if (coop?.type === 'host' && mode === 'play') {
+  else if (coop?.type === 'host' && (mode === 'play' || mode === 'bonus')) {
     mode = 'pause';
     broadcast();
   }
 });
 window.addEventListener('pagehide', () => { if (coop?.session) leave(); });
-window.addEventListener('pointerdown', () => { if (coop?.type === 'guest') unlockAudio(); });
-window.addEventListener('keydown', () => { if (coop?.type === 'guest') unlockAudio(); });
+function unlockSessionAudio() {
+  if (coop?.type === 'guest' || bonusPractice) unlockAudio();
+  if (bonusPractice && track) startMusic(track.stage, track.boss);
+}
+window.addEventListener('pointerdown', unlockSessionAudio);
+window.addEventListener('keydown', unlockSessionAudio);
 const lobby = bindLobby(document.querySelector('#lobby'), {
   local: () => startLocal(),
   create: createRoom,
@@ -600,11 +608,11 @@ function syncOrientation() {
   rotateOverlay.hidden = !portrait;
   reset();
   if (coop?.type === 'guest') return releaseGuest();
-  if (portrait && mode === 'play') {
+  if (portrait && (mode === 'play' || mode === 'bonus')) {
     mode = 'pause';
     portraitPaused = true;
   } else if (!portrait && portraitPaused) {
-    mode = 'play';
+    mode = world.bonus ? 'bonus' : 'play';
     portraitPaused = false;
   }
 }
@@ -726,6 +734,29 @@ function encounters() {
   }
 }
 
+function startBonus(kind) {
+  world.bonus = createBonus(kind, team().filter(hero => hero.lives));
+  clearTaps();
+  coop?.session?.clearTaps();
+  mode = 'bonus';
+  music(world.stageIndex, kind === 'hoverbike');
+}
+
+function advanceStage() {
+  const { stageIndex, score, totalDefeated, maxCombo } = world;
+  const lineup = team().map(hero => {
+    let { id, hp, lives, weapon, superMeter } = hero;
+    // A teammate who fell as the stage ended still pays a life.
+    if (!hp && lives) [hp, lives] = [100, lives - 1];
+    return {
+      id, lives, weapon, superMeter, pick: roster.indexOf(hero.sprite),
+      hp: lives ? Math.min(100, hp + 25) : 0,
+    };
+  });
+  load(stageIndex + 1, lineup, score, totalDefeated, maxCombo);
+  mode = 'play';
+}
+
 function step() {
   if (portrait) return;
   clock++;
@@ -745,18 +776,22 @@ function step() {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) finish(true);
       else {
-        const { stageIndex, score, totalDefeated, maxCombo } = world;
-        const lineup = team().map(hero => {
-          let { id, hp, lives, weapon, superMeter } = hero;
-          // A teammate who fell as the stage ended still pays a life.
-          if (!hp && lives) [hp, lives] = [100, lives - 1];
-          return {
-            id, lives, weapon, superMeter, pick: roster.indexOf(hero.sprite),
-            hp: lives ? Math.min(100, hp + 25) : 0,
-          };
-        });
-        load(stageIndex + 1, lineup, score, totalDefeated, maxCombo);
-        mode = 'play';
+        const kind = nextBonusAfterStage(world.stageIndex);
+        if (kind) startBonus(kind);
+        else advanceStage();
+      }
+    }
+    return;
+  }
+  if (mode === 'bonus') {
+    updateBonus(world.bonus, controls, cue);
+    clearTaps();
+    coop?.session?.clearTaps();
+    if (world.bonus.phase === 'done') {
+      if (bonusPractice) leave();
+      else {
+        score(world.bonus.points);
+        advanceStage();
       }
     }
     return;
@@ -1638,9 +1673,10 @@ function render() {
     screen.dataset.view = key;
     screen.dataset.mode = mode;
     screen.dataset.coop = coop?.type ?? '';
-    pauseButton.hidden = !['play', 'pause'].includes(mode);
+    screen.toggleAttribute('data-bonus', Boolean(world?.bonus && (mode === 'bonus' || mode === 'pause')));
+    pauseButton.hidden = !['play', 'pause', 'bonus'].includes(mode);
     pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
-    leaveButton.hidden = !coop || mode === 'lobby';
+    leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';
   }
   lobby.render(lobbyModel());
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootLogo);
@@ -1650,7 +1686,8 @@ function render() {
   if (mode === 'initials') return initialsScreen();
   if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
-  scene();
+  if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor);
+  else scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'TAP / P / ESC / START TO RESUME');
   else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 BONUS / BEST COMBO ' + world.maxCombo);
 }
@@ -1675,11 +1712,21 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
-const invite = new URLSearchParams(location.search).get('room');
-Promise.all([spritesReady, stagesReady]).then(() => {
+const params = new URLSearchParams(location.search);
+const invite = params.get('room');
+const practice = params.get('bonus');
+Promise.all([spritesReady, stagesReady, bonusArtReady]).then(() => {
   if (invite !== null) {
     mode = 'lobby';
     joinRoom(invite);
+  } else if (practice === 'car' || practice === 'hoverbike') {
+    bonusPractice = true;
+    load(practice === 'car' ? 1 : 4, [freshHero({ id: 'solo', pick })]);
+    startBonus(practice);
+    if (portrait) {
+      mode = 'pause';
+      portraitPaused = true;
+    }
   }
   requestAnimationFrame(frame);
 }, error => {

@@ -7,6 +7,11 @@ Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump,
 
 After choosing a solo fighter, choose a stage with the direction controls and confirm with Hit, Jump, or Enter/Start. On a touchscreen, tap an unlocked stage twice. Clearing a stage unlocks the next one on this browser.
 
+- **After Stage 2 — Car Smash:** land hits, jump attacks, and specials before the 30-second timer expires.
+- **After Stage 5 — Hoverbike Run:** steer up/down between lanes, jump low barriers, and hit rival bikers. Dodge or Special boosts the bike. Shields are separate from campaign lives, and both bonus stages add their points to the campaign score.
+
+To practice either bonus stage without affecting campaign progress or high scores, open `?bonus=car` or `?bonus=hoverbike`.
+
 When your score makes the top five, use up/down to change each initial and left/right to switch letters. Hit or Jump advances to the next letter (or saves on the third), Dodge or Backspace moves back one letter, and Enter/Start or the on-screen SAVE button saves your score.
 
 ## Co-op (2–3 players)

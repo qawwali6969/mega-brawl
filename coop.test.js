@@ -4,6 +4,7 @@ import test from 'node:test';
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
 const { coordinateEnemies, heroes, makeEnemy, makeHero, targetFor, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons, SHOCK_TICKS } = await import('./src/entities.js');
+const { advanceBossIntro } = await import('./src/dialogue.js');
 const { TOP, VIEW_W, stages } = await import('./src/levels.js');
 const coop = await import('./src/coop.js');
 const { guestSession, hostSession } = await import('./src/net.js');
@@ -176,6 +177,21 @@ test('guests receive what the newest visuals draw from', () => {
   const { cost, superFree } = copy.heroes[1].attack.move;
   assert.deepEqual([cost, superFree], [heroes.nika.special.cost, true]);
   assert.deepEqual([copy.enemies[0].spawnType, copy.enemies[0].spawnDuration], ['manhole', 28]);
+});
+
+test('guest snapshots carry the floating combo and boss intro to dialogue handoff', () => {
+  const world = team([makeEnemy('boss', 300, TOP, 0, -1)]);
+  Object.assign(world, { bossIntro: 2, dialogue: null, combo: 8, comboTimer: 72 });
+  const snapshot = () => coop.unpackWorld(JSON.parse(JSON.stringify(coop.packWorld(world))));
+  assert.equal(advanceBossIntro(world), true);
+  const intro = snapshot();
+  assert.deepEqual([intro.bossIntro, intro.dialogue, intro.combo, intro.comboTimer], [1, null, 8, 72]);
+  assert.equal(intro.enemies[0].sprite, 'boss1');
+  assert.equal(advanceBossIntro(world), true);
+  const dialogue = snapshot();
+  assert.equal(dialogue.bossIntro, 0);
+  assert.deepEqual(dialogue.dialogue, world.dialogue);
+  assert.equal(advanceBossIntro(world), false);
 });
 
 // An in-memory stand-in for the PeerJS broker and data channels.

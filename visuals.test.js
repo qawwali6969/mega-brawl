@@ -1,18 +1,53 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { BOOT_TICKS, SEGA_TICKS, drawBoot } from './src/boot.js';
 import { drawCombo } from './src/combo.js';
 
 const empty = () => {};
 const context = () => new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 0 }) : empty, set: () => true });
 globalThis.document = { createElement: () => ({ getContext: context }) };
-const { INPUT_GUARD, LINE_WIDTH, bossDialogues, startDialogue, typedLength, updateDialogue, wrap } = await import('./src/dialogue.js');
+const { INPUT_GUARD, LINE_WIDTH, advanceBossIntro, bossDialogues, startDialogue, typedLength, updateDialogue, wrap } = await import('./src/dialogue.js');
 const { CALLOUT_TICKS, actorVfx, addCallout, drawCallout, drawEffect } = await import('./src/vfx.js');
 const { availableSpawnPoints, drawStage, landmarkPositions, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } = await import('./src/scenery.js');
 const { COMBO_TICKS, heroes, makeEnemy, makeHero } = await import('./src/entities.js');
 const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
+
+test('boot plays the SEGA sweep then the animated QAWWALI strip and fades out', () => {
+  const png = readFileSync(new URL('./assets/sprites/qawwali_logo.png', import.meta.url));
+  assert.equal(png.toString('ascii', 12, 16), 'IHDR');
+  assert.equal(png.readUInt32BE(16), 512);
+  assert.equal(png.readUInt32BE(20), 88);
+  const logo = {};
+  const sweeps = [], frames = [], textPixels = [];
+  const ctx = {
+    save: empty, restore: empty, beginPath: empty, moveTo: empty, lineTo: empty, stroke: empty,
+    fillRect(...args) { if (this.globalAlpha === 1) textPixels.push(args); },
+    createLinearGradient(x) { sweeps.push(x); return { addColorStop: empty }; },
+    drawImage(source, ...args) {
+      assert.equal(source, logo);
+      assert.equal(this.imageSmoothingEnabled, false);
+      frames.push(args);
+    },
+  };
+  drawBoot(ctx, 0, logo);
+  assert.equal(ctx.globalAlpha, 0);
+  drawBoot(ctx, 35, logo);
+  assert.equal(ctx.globalAlpha, 1);
+  assert.ok(sweeps[1] > sweeps[0]);
+  assert.deepEqual(frames, []);
+  drawBoot(ctx, SEGA_TICKS + 21, logo);
+  drawBoot(ctx, SEGA_TICKS + 28, logo);
+  assert.deepEqual(frames, [[192, 0, 64, 88, 96, 8, 128, 176], [256, 0, 64, 88, 96, 8, 128, 176]]);
+  const before = textPixels.length;
+  drawBoot(ctx, SEGA_TICKS + 28, undefined);
+  assert.equal(frames.length, 2);
+  assert.ok(textPixels.slice(before).some(([, y, w, h]) => y >= 96 && w === 3 && h === 3));
+  drawBoot(ctx, BOOT_TICKS - 1, logo);
+  assert.ok(ctx.globalAlpha > 0 && ctx.globalAlpha < .1);
+});
 
 test('combo atlas contains distinct PNG frames for all ranks, digits and HITS', () => {
   const png = readFileSync(new URL('./assets/sprites/combo.png', import.meta.url));
@@ -47,7 +82,7 @@ test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer
         sprites.push(args);
       },
     };
-    drawCombo(ctx, { image, frames: comboFrames }, 35, timer, 6, 39);
+    drawCombo(ctx, { image, frames: comboFrames }, 35, timer, 160, 77);
     return { sprites, rects };
   };
   const hit = render(COMBO_TICKS);
@@ -60,10 +95,11 @@ test('combo HUD draws crisp SSS, each digit, and HITS with a hit pulse and timer
   }
   assert.deepEqual(hit.sprites[3], rest.sprites[3]);
   for (const [, , , , x, y, w, h] of hit.sprites) {
-    assert.ok(x >= 6 && y >= 39 && x + w <= 90 && y + h <= 59);
+    assert.ok(x >= 122 && y >= 77 && x + w <= 199 && y + h <= 97);
   }
-  assert.deepEqual(hit.rects, [[6, 39, 84, 22], [6, 59, 84, 2]]);
-  assert.deepEqual(rest.rects.at(-1), [6, 59, 42, 2]);
+  assert.equal(hit.sprites[0][4] + hit.sprites[3][4] + hit.sprites[3][6], 321);
+  assert.deepEqual(hit.rects, [[127, 96, 66, 4], [128, 97, 64, 2]]);
+  assert.deepEqual(rest.rects.at(-1), [128, 97, 32, 2]);
 });
 
 test('combo HUD is hidden below two hits and falls back to text without a loaded atlas', () => {
@@ -73,11 +109,28 @@ test('combo HUD is hidden below two hits and falls back to text without a loaded
     fillRect(...args) { rects.push(args); },
     drawImage() { assert.fail('should not draw a sprite'); },
   };
-  drawCombo(ctx, undefined, 1, COMBO_TICKS, 6, 39);
+  drawCombo(ctx, undefined, 1, COMBO_TICKS, 160, 77);
   assert.deepEqual(rects, []);
-  drawCombo(ctx, undefined, 2, COMBO_TICKS, 6, 39);
+  drawCombo(ctx, undefined, 2, COMBO_TICKS, 160, 77);
   assert.ok(rects.some(([, , w, h]) => w === 1 && h === 1));
-  assert.deepEqual(rects.at(-1), [6, 59, 84, 2]);
+  assert.deepEqual(rects.at(-1), [128, 97, 64, 2]);
+});
+
+test('boss intro holds dialogue until the last tick and hands off exactly once', () => {
+  for (const [stageIndex, lines] of bossDialogues.entries()) {
+    const world = { stageIndex, bossIntro: 0, dialogue: null };
+    assert.equal(advanceBossIntro(world), false);
+    assert.equal(world.dialogue, null);
+    world.bossIntro = 2;
+    assert.equal(advanceBossIntro(world), true);
+    assert.equal(world.bossIntro, 1);
+    assert.equal(world.dialogue, null);
+    assert.equal(advanceBossIntro(world), true);
+    assert.equal(world.bossIntro, 0);
+    assert.deepEqual(world.dialogue, { lines, index: 0, tick: 0 });
+    assert.equal(advanceBossIntro(world), false);
+    assert.equal(world.dialogue.lines, lines);
+  }
 });
 
 test('every boss has a short exchange that fits the dialogue box in the pixel font', () => {

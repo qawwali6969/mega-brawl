@@ -61,6 +61,22 @@ async function audioHarness() {
 const melody = notes => notes.filter(note => note.start === note.end && note.start >= 220)
   .map(note => Math.round(69 + 12 * Math.log2(note.start / 440)));
 
+test('boot chime only plays when audio is unlocked and unmuted', async () => {
+  const { audio, context, notes, intervals } = await audioHarness();
+  assert.equal(audio.sound('boot'), false);
+  audio.unlockAudio();
+  context.state = 'suspended';
+  assert.equal(audio.sound('boot'), false);
+  context.state = 'running';
+  audio.toggleMute();
+  assert.equal(audio.sound('boot'), false);
+  assert.equal(notes.length, 0);
+  audio.toggleMute();
+  assert.equal(audio.sound('boot'), true);
+  assert.deepEqual(melody(notes), [67, 74, 79]);
+  assert.equal(intervals.size, 0);
+});
+
 test('all stages and bosses have distinctive looping FM melodies', async () => {
   const { audio, notes, advance, intervals, flushTails } = await audioHarness();
   audio.unlockAudio();

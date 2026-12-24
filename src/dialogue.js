@@ -43,6 +43,12 @@ export function wrap(text, width = LINE_WIDTH) {
 
 export const startDialogue = stage => ({ lines: bossDialogues[stage], index: 0, tick: 0 });
 
+export function advanceBossIntro(world) {
+  if (!world.bossIntro) return false;
+  if (!--world.bossIntro) world.dialogue = startDialogue(world.stageIndex);
+  return true;
+}
+
 export const typedLength = dialogue =>
   Math.min(dialogue.lines[dialogue.index][1].length, Math.floor(dialogue.tick * CHARS_PER_TICK));
 

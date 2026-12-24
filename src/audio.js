@@ -1,4 +1,5 @@
 const sounds = {
+  boot: [392, 392, .19, 2, 150],
   punch: [122, 45, .085, 2.5, 360], heavy: [87, 32, .16, 1.5, 520],
   clang: [720, 285, .13, 3.53, 720], jump: [165, 505, .17, 2, 116],
   ko: [190, 44, .32, 1.33, 330], food: [493, 784, .12, 2, 116],
@@ -219,11 +220,12 @@ export function stopMusic() {
 }
 
 export function sound(name) {
-  if (muted || !context || context.state !== 'running') return;
-  const phrase = { food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2] };
+  if (muted || !context || context.state !== 'running') return false;
+  const phrase = { boot: [1, 1.5, 2], food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2] };
   const [start, end, length, ratio, depth] = sounds[name];
   (phrase[name] ?? [1]).forEach((pitch, i) => {
     const t = context.currentTime + i * (length * .77);
     fm(t, start * pitch, end * pitch, length, ratio, depth, .16);
   });
+  return true;
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { SHOCK_TICKS, canCollectFood, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } = await import('./src/entities.js');
+const { SHOCK_TICKS, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave } = await import('./src/entities.js');
 
 const nobody = () => false;
 function arena(enemies = []) {
@@ -324,6 +324,67 @@ test('each hero sheet has every move frame and a portrait', () => {
   }
 });
 
+test('dodge bursts in the held direction with lane drift and protects through its last tick', () => {
+  const foe = makeEnemy('brawler', 90, 184, 0, 1);
+  const world = arena([foe]);
+  const { hero } = world;
+  heroFrames(world, 1, new Map([[0, 'dodge']]), key => key === 'left' || key === 'down');
+  assert.equal(hero.x, 96.2);
+  assert.ok(hero.y > 184);
+  assert.equal(hero.dodgeDir, -1);
+  assert.ok(hero.invuln >= 14);
+  assert.equal(hero.dodgeCooldown, 28);
+  const strike = () => {
+    Object.assign(foe, { x: hero.x - 10, y: hero.y, mode: 'strike', timer: 20 });
+    updateEnemy(world, foe, 0);
+  };
+  strike();
+  assert.equal(hero.hp, 100);
+  heroFrames(world, 15);
+  assert.equal(hero.dodge, 0);
+  strike();
+  assert.equal(hero.hp, 100);
+  heroFrames(world, 1, new Map([[0, 'dodge']]));
+  assert.equal(hero.dodge, 0);
+  strike();
+  assert.equal(hero.hp, 94);
+});
+
+test('dodge cannot start in the air and can be used again once its cooldown expires', () => {
+  const world = arena();
+  const { hero } = world;
+  heroFrames(world, 2, new Map([[0, 'jump'], [1, 'dodge']]));
+  assert.ok(hero.z > 0);
+  assert.equal(hero.dodgeCooldown, 0);
+  heroFrames(world, 40);
+  hero.facing = -1;
+  heroFrames(world, 1, new Map([[0, 'dodge']]));
+  assert.equal(hero.dodgeDir, -1);
+  heroFrames(world, 27);
+  assert.equal(hero.dodgeCooldown, 1);
+  heroFrames(world, 1, new Map([[0, 'dodge']]), key => key === 'right');
+  assert.equal(hero.dodgeCooldown, 28);
+  assert.equal(hero.dodgeDir, 1);
+});
+
+test('combo rank rises at each threshold and stays blank below two hits', () => {
+  for (const [from, to, rank] of [[0, 1, ''], [2, 3, 'D'], [4, 6, 'C'], [7, 10, 'B'], [11, 15, 'A'], [16, 24, 'S'], [25, 30, 'SS']]) {
+    for (let count = from; count <= to; count++) assert.equal(comboRank(count), rank, String(count));
+  }
+});
+
+test('hit flash lights a damaged actor, expires, and does not light a guarding foe', () => {
+  const foe = makeEnemy('heavy', 122, 184, 0, -1);
+  const shield = makeEnemy('blocker', 122, 184, 0, -1);
+  const world = arena([foe, shield]);
+  assert.equal(foe.hitFlash, 0);
+  heroFrames(world, 4, new Map([[0, 'attack']]));
+  assert.ok(foe.hitFlash > 0);
+  assert.equal(shield.hitFlash, 0);
+  for (let tick = 0; tick < 5; tick++) updateEnemy(world, foe, 0);
+  assert.equal(foe.hitFlash, 0);
+});
+
 function activeFoe(kind, x, y = 184) {
   return Object.assign(makeEnemy(kind, x, y, 0, -1), { mode: 'approach', cooldown: 0 });
 }
@@ -523,6 +584,25 @@ test('grappler lunges forward, launches on contact, and follows through into ret
   assert.equal(grappler.pose, 'follow');
   for (let tick = 0; tick < 5; tick++) enemyFrame(world);
   assert.equal(grappler.mode, 'retreat');
+});
+
+test('dodge i-frames let knives pass and grappler lunges miss at point-blank range', () => {
+  for (const rolling of [false, true]) {
+    const withKnife = arena();
+    if (rolling) heroFrames(withKnife, 1, new Map([[0, 'dodge']]));
+    const knife = { x: withKnife.hero.x - 5, y: withKnife.hero.y, z: 11, facing: 1, vx: 3.6, ttl: 74 };
+    assert.equal(updateProjectile(withKnife, knife), rolling);
+    assert.equal(withKnife.hero.hp, rolling ? 100 : 91);
+
+    const grappler = activeFoe('grappler', 116);
+    const withGrappler = arena([grappler]);
+    if (rolling) heroFrames(withGrappler, 1, new Map([[0, 'dodge']]));
+    Object.assign(grappler, { mode: 'lunge', timer: 16, facing: -1, connected: false });
+    updateEnemy(withGrappler, grappler, 0);
+    assert.equal(grappler.connected, !rolling);
+    assert.equal(withGrappler.hero.hp, rolling ? 100 : 82);
+    assert.equal(Boolean(withGrappler.hero.down), !rolling);
+  }
 });
 
 test('spinner sweeps diagonally and can hit behind its facing', () => {

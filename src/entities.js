@@ -286,7 +286,7 @@ function slipHit(world, attacker, target, move) {
 }
 
 // A knockdown shakes the weapon loose; it keeps its remaining uses.
-function dropWeapon(world, hero) {
+export function dropWeapon(world, hero) {
   if (!hero.weapon) return;
   const { kind, uses } = hero.weapon;
   hero.weapon = null;

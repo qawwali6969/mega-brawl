@@ -18,6 +18,7 @@ import { fontReady, pixelText, pixelWidth } from './pixels.js';
 import { canStartStage, loadUnlockedStages, moveStagePick, stageColumns, unlockNextStage } from './progress.js';
 import { availableSpawnPoints, drawDawn, drawStage, initialStageReady, stageSpawnLayout, triggerSpawnPoint, updateSpawnPoints } from './scenery.js';
 import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBest, loadScores, loadSurvivalBest, loadSurvivalScores, moveInitialSlot, normalizeInitials, recordScore, recordSurvivalScore } from './scores.js';
+import { fillShakeGap, impactShake, landingShake, makeShake, startShake, updateShake } from './shake.js';
 import { items, shadow } from './sprites.js';
 import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawHit, drawTeamSuper, labelSprite, palettes, vfxFrames } from './vfx.js';
 
@@ -102,7 +103,13 @@ const team = () => party(world);
 
 function cue(name) {
   sound(name);
+  feel(name);
   if (coop?.type === 'host') outbox.push(name);
+}
+
+// In a local team every player's pad shakes; otherwise only the pad in use.
+function feel(name) {
+  rumble(name, coop?.type === 'local' ? coop.players.map(player => player.id) : undefined);
 }
 
 function music(stage, boss = false) {
@@ -147,7 +154,7 @@ function continueRun() {
   }
   world.projectiles = world.projectiles.filter(projectile => projectile.owner === 'hero');
   world.particles = world.particles.filter(particle => particle.sprite !== 'shock');
-  Object.assign(world, { freeze: 0, slowMo: 0, shake: 0, shakeX: 0, shakeY: 0, flash: finisherFlashTicks });
+  Object.assign(world, { freeze: 0, slowMo: 0, shake: makeShake(), flash: finisherFlashTicks });
   world.resetCombo();
   reset();
   coop?.session?.clearTaps();
@@ -162,7 +169,8 @@ function continueStep() {
   const inputs = coop ? team().map(controls) : [{ tap }];
   const tapped = (...actions) => inputs.some(input => actions.some(action => input?.tap(action)));
   const pressed = tapped('attack', 'jump', 'special');
-  const hurried = tapped('dodge', 'back');
+  // B is both jump and back, and a press that feeds the slot must not also skip a number.
+  const hurried = tapped('dodge') || (!pressed && tapped('back'));
   clearTaps();
   coop?.session?.clearTaps();
   if (pressed) {
@@ -228,7 +236,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     props: arena ? [] : stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
     hazards: arena ? [] : makeStageHazards(stage),
     spawnPoints: arena ? [] : stageSpawnLayout(stageIndex),
-    drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0,
+    drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: makeShake(),
     combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: fighters[0].hp, ghostBoss: 0,
     focus: null, focusEnemy: null,
     focusOn(enemy) {
@@ -240,13 +248,13 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     thud(actor) {
       world.particle('dust', actor.x - 9, actor.y, 2);
       world.particle('dust', actor.x + 9, actor.y, 2);
-      kick(0, actor.boss || actor.kind === 'heavy' ? 4 : 2, 6);
+      startShake(world.shake, landingShake(actor));
       cue(actor.thrownBy ? 'crash' : 'thud');
     },
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
-    impact(x, y, z, sprite, freeze, effect, way, lift = 0, sound = effect) {
+    impact(x, y, z, sprite, freeze, effect, way, sound = effect) {
       world.freeze = Math.max(world.freeze, freeze);
-      kick(way * (freeze > 3 ? 4 : 2), lift, freeze + 3);
+      startShake(world.shake, impactShake(freeze, sound));
       world.particle(sprite, x, y, z, '', effect === 'heavy' || effect === 'break' || freeze >= 5 ? 2 : 1);
       if (effect === 'break' || (sprite === 'spark' && effect === 'heavy')) {
         world.callout(effect === 'break' || freeze >= 6 ? 'BAM!' : 'POW!', x, y, z + 14);
@@ -262,7 +270,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     },
     shockwave(x, y, harmless = false) {
       world.particles.push({ sprite: 'shock', x, y, z: 0, facing: 1, ttl: SHOCK_TICKS, life: SHOCK_TICKS, harmless });
-      kick(0, 5, 11);
+      startShake(world.shake, 'quake');
       if (!harmless) world.callout('BOOM!', x, y, 40);
       burst(x, y, 3, 0, 14, ['#fffbe8', '#ffc275', '#f87559']);
       cue('shock');
@@ -291,14 +299,14 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       if (finisher) {
         world.slowMo = 32;
         world.flash = finisherFlashTicks;
-        kick(way * 6, 4, 13);
+        startShake(world.shake, 'slam');
       }
       cue(finisher ? 'knockout' : 'ko');
     },
     breakProp(prop, way) {
       drop(prop.x, prop.y, prop.loot);
       const metal = prop.sprite === 'barrel';
-      world.impact(prop.x, prop.y, 9, metal ? 'block' : 'dust', 3, metal ? 'clang' : 'heavy', way, 0, metal ? 'barrel' : 'crate');
+      world.impact(prop.x, prop.y, 9, metal ? 'block' : 'dust', 3, metal ? 'clang' : 'heavy', way, metal ? 'barrel' : 'crate');
       world.callout('BAM!', prop.x, prop.y, 24);
       score(50);
     },
@@ -323,13 +331,6 @@ function respawn(hero, lives) {
   const next = dropIn(Object.assign(makeHero(x, y, sprite), { id, slot, lives }));
   if (world.heroes) world.heroes[world.heroes.indexOf(hero)] = next;
   world.hero = world.heroes?.[0] ?? next;
-}
-
-function kick(x, y, duration) {
-  if (Math.hypot(x, y) < Math.hypot(world.shakeX, world.shakeY)) return;
-  world.shakeX = x;
-  world.shakeY = y;
-  world.shake = duration;
 }
 
 function burst(x, y, z, way, count, colors) {
@@ -377,7 +378,9 @@ function command(action, from) {
     play();
   } else if (mode === 'initials') {
     if (action === 'start' && coop?.type !== 'guest') saveInitials();
-  } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
+  } else if (action === 'pause' || (action === 'start' && (mode === 'pause'
+      // A pad's Start pauses a fight; during dialogue it advances the line instead.
+      || (from?.startsWith('pad:') && (mode === 'bonus' || (mode === 'play' && !world.dialogue)))))) {
     if (mode === 'lobby') leave();
     else if (mode === 'title') {
       if (from?.startsWith('pad:')) openCoop();
@@ -391,7 +394,7 @@ function command(action, from) {
       finishBoot();
     } else if (mode === 'lobby') {
       if (!coop) {
-        if (from?.startsWith('pad:')) startLocal(from);
+        if (from?.startsWith('pad:')) chooseLobby(from);
       } else if (coop.type === 'local' && from && !coop.players.some(player => player.id === from)
           && coop.players.length < MAX_PLAYERS) addPlayer(coop.players, from);
       else startCoop();
@@ -617,7 +620,10 @@ function joinRoom(value) {
         world = unpackWorld(state.world);
         if (cleared) unlockedStages = Math.max(unlockedStages, unlockNextStage(storage, world.stageIndex));
         scores = state.scores;
-        state.sfx.forEach(sound);
+        for (const name of state.sfx) {
+          sound(name);
+          feel(name);
+        }
         if (state.music) startMusic(state.music.stage, state.music.boss);
         else stopMusic();
       },
@@ -653,8 +659,22 @@ function guestStep() {
 
 function lobbyStep() {
   if (!coop) {
-    const joining = gamepads().find(id => device(id).tap('attack'));
-    if (joining) startLocal(joining);
+    for (const id of gamepads()) {
+      const input = device(id);
+      if (input.tap('back')) {
+        leave();
+        break;
+      }
+      const move = (input.tap('down') > 0) - (input.tap('up') > 0);
+      if (move) {
+        lobby.move(move);
+        sound('move');
+      }
+      if (input.tap('attack')) {
+        chooseLobby(id);
+        break;
+      }
+    }
   } else if (coop.type === 'host') {
     const move = (tap('right') > 0) - (tap('left') > 0);
     if (move) {
@@ -678,12 +698,24 @@ function lobbyStep() {
   clearTaps();
 }
 
+function chooseLobby(id) {
+  const action = lobby.selected();
+  if (action === 'local') startLocal(id);
+  else if (action === 'create') createRoom();
+  else leave();
+}
+
 function controls(hero) {
   if (!coop || hero.id === 'host') return { held, tap };
   return coop.type === 'local' ? device(hero.id) : coop.session.input(hero.id);
 }
 
 function choose() {
+  if (tap('back')) {
+    openTitle();
+    reset();
+    return sound('back');
+  }
   const move = (tap('right') > 0) - (tap('left') > 0);
   if (move) {
     pick = (pick + move + roster.length) % roster.length;
@@ -736,10 +768,17 @@ function chooseInitials() {
   clearTaps();
 }
 
-const { held, tap, clearTaps, reset, pollGamepad, device, gamepads } = bindInput(document.querySelector('.touch'), command, () => {
+const { held, tap, clearTaps, reset, pollGamepad, device, gamepads, rumble } = bindInput(document.querySelector('.touch'), command, () => {
   // Online fights carry on while a window is merely unfocused.
   if (coop?.type === 'guest') releaseGuest();
   else if (coop?.type !== 'host' && (mode === 'play' || mode === 'bonus')) mode = 'pause';
+}, {
+  padInUse(active) { screen.toggleAttribute('data-gamepad', active); },
+  // A pad that drops out mid-fight should not leave its fighter standing there to be beaten.
+  padLost(id, inUse) {
+    const playing = coop?.type === 'local' ? coop.players.some(player => player.id === id) : inUse;
+    if (playing && coop?.type !== 'guest' && (mode === 'play' || mode === 'bonus')) togglePause();
+  },
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
@@ -1023,7 +1062,11 @@ function step() {
     if (tap('attack') || tap('jump')) command('start');
     return clearTaps();
   }
-  if (mode === 'title' && ++titleTick === titleSlam) sound('clang');
+  if (mode === 'title') {
+    if (++titleTick === titleSlam) sound('clang');
+    if (gamepads().some(id => device(id).tap('attack'))) command('start');
+    return clearTaps();
+  }
   if (mode === 'boot') {
     if (tap('attack') || tap('jump')) command('start');
     else if (bootTick === voiceTick && !muted && !(hushVoice ??= speak()) && voiceWait-- > 0) return;
@@ -1080,11 +1123,7 @@ function step() {
   world.ghostHP = Math.max(world.hero.hp, world.ghostHP - .35);
   if (boss) world.ghostBoss = Math.max(boss.hp, world.ghostBoss - .6);
   for (const hero of world.heroes ?? []) hero.ghost = Math.max(hero.hp, (hero.ghost ?? hero.hp) - .35);
-  if (world.shake) {
-    world.shake--;
-    world.shakeX = world.shake ? world.shakeX * .76 : 0;
-    world.shakeY = world.shake ? world.shakeY * .76 : 0;
-  }
+  updateShake(world.shake);
   if (world.flash) world.flash--;
   const slowFrame = world.slowMo && world.slowMo-- % 3 !== 0;
   if (world.freeze) { world.freeze--; return; }
@@ -1504,12 +1543,12 @@ function bossEntrance() {
 const depth = obj => obj.y + (obj.pose in weaponMoves ? 6 : 0);
 
 function scene() {
-  const offsetX = Math.round(world.shakeX), offsetY = Math.round(world.shakeY);
+  // Pauses, dialogue and overlays stop the shake, so they show the picture level.
+  const shakeY = mode === 'play' && !world.dialogue && !world.bossIntro ? world.shake.y : 0;
   const { lock } = world;
   const incoming = lock?.delay && lock.wave + 1 < lock.zone.waves.length;
-  if (offsetX || offsetY) veil(ctx, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
-  ctx.translate(offsetX, offsetY);
+  ctx.translate(0, shakeY);
   drawStage(ctx, world.stageIndex, world.camera, world.tick, world.spawnPoints);
   drawHazardFloors(ctx, world);
   for (const boss of world.enemies) {
@@ -1602,6 +1641,7 @@ function scene() {
     drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W, Boolean(comboRank(world.combo)));
   }
   ctx.restore();
+  fillShakeGap(ctx, shakeY, VIEW_W, VIEW_H);
   drawHazardWarnings(ctx, world);
   if (world.flash) {
     ctx.globalAlpha = world.flash / finisherFlashTicks * .32;
@@ -2011,6 +2051,8 @@ function render() {
     pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
     leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';
   }
+  // Someone playing by touch beside the pads keeps the on-screen controls.
+  screen.toggleAttribute('data-touch-player', coop?.type === 'local' && coop.players.some(player => player.id === 'keys'));
   lobby.render(lobbyModel());
   if (mode === 'power') return powerScreen();
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootArt);
@@ -2022,7 +2064,7 @@ function render() {
   if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
   if (mode === 'continue') return continueScreen();
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
-  if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor);
+  if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor, mode === 'pause');
   else scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'TAP / P / ESC / START TO RESUME');
   else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 BONUS / BEST COMBO ' + world.maxCombo);

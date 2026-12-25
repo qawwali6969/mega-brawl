@@ -133,14 +133,14 @@ button b { color: #f6c475; }
     box-shadow: none;
     image-rendering: pixelated;
     font-size: 0;
-    opacity: .9;
+    opacity: .6;
     pointer-events: auto;
   }
   .actions button[data-action="attack"] { --size: var(--big); --column: 0%; }
   .actions button[data-action="jump"] { --left: 1; --column: calc(100% / 3); }
   .actions button[data-action="special"] { --up: 1; --column: calc(200% / 3); }
   .actions button[data-action="dodge"] { --left: .7071; --up: .7071; --column: 100%; }
-  .actions button:is([data-active], :active) { background-position-y: 100%; transform: none; opacity: 1; }
+  .actions button:is([data-active], :active) { background-position-y: 100%; transform: none; opacity: .75; }
   /* Menus keep the controls small enough to leave their text readable. */
   .arcade:is([data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .joystick { width: clamp(48px, 17dvh, 86px); }
   .arcade:is([data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .actions {
@@ -159,35 +159,57 @@ button b { color: #f6c475; }
   position: fixed;
   inset: 0;
   display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: .9rem;
-  background: radial-gradient(ellipse at center, #292041, #090910 72%);
-  color: #a9b9df;
-  letter-spacing: .16em;
-  text-align: center;
+  place-items: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background:
+    repeating-linear-gradient(#05040b38 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 62%, #4c172d, transparent 68%),
+    linear-gradient(#100f2b, #090910 88%);
 }
-#rotate-overlay strong { font-size: clamp(1.25rem, 7vw, 2.5rem); color: #ffd272; }
+.rotate-panel {
+  position: relative;
+  width: min(320px, calc(100% - 24px), 76dvh);
+  aspect-ratio: 160 / 188;
+  background: url("assets/sprites/rotate_bezel.png") center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.rotate-logo, .rotate-phone, .rotate-banner {
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+}
+.rotate-logo {
+  top: 6%;
+  width: 42%;
+  aspect-ratio: 166 / 103;
+  background: url("assets/sprites/title/logo.png") left center / 1200% 100% no-repeat;
+}
 .rotate-phone {
-  width: 30px;
-  height: 48px;
-  border: 2px solid #8cf1e5;
-  border-radius: 5px;
-  margin: 0 0 .7rem;
-  box-shadow: 0 0 16px #8cf1e557;
-  transform: rotate(-90deg);
-  animation: rotate-phone 2.4s ease-in-out infinite;
+  top: 29%;
+  width: 54%;
+  aspect-ratio: 1;
+  background: url("assets/sprites/rotate_device.png") right center / 400% 100% no-repeat;
+  animation: rotate-phone 2.8s steps(1, end) infinite;
 }
-.rotate-phone::after {
-  content: "";
-  display: block;
-  width: 9px;
-  margin: 37px auto 0;
-  border-top: 2px solid #8cf1e5;
+.rotate-banner {
+  bottom: 8%;
+  width: 87%;
+  height: auto;
+}
+.rotate-instructions {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 @keyframes rotate-phone {
-  0%, 20% { transform: rotate(0); }
-  60%, 100% { transform: rotate(-90deg); }
+  0% { background-position-x: 0; }
+  24% { background-position-x: calc(100% / 3); }
+  32% { background-position-x: calc(200% / 3); }
+  40%, 100% { background-position-x: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rotate-phone { animation: none; }
@@ -261,4 +283,6 @@ button b { color: #f6c475; }
 .slot canvas { width: clamp(36px, 16dvh, 96px); height: clamp(36px, 16dvh, 96px); image-rendering: pixelated; }
 .choice { display: flex; align-items: center; gap: 6px; color: #fff4cf; }
 .panel .choice button { padding: .2em .5em; }
+.arcade[data-gamepad]:not([data-touch-player]) .touch.touch { display: none; }
+.arcade[data-gamepad] .lobby-menu [data-selected] { outline: 2px solid #ffd272; outline-offset: 2px; }
 .load-error{position:absolute;z-index:20;top:50%;left:10%;right:10%;transform:translateY(-50%);margin:0;padding:16px;background:#17122a;border:2px solid #ffd272;color:#fff6d4;font:bold 16px/1.5 monospace;text-align:center}

@@ -9,6 +9,12 @@ export function bindLobby(root, actions) {
   const copy = find('[data-coop="copy"]');
   const list = find('.lobby-players');
   let shown = '';
+  // The menu choices a gamepad can reach; a room code cannot be typed with one.
+  const choices = ['local', 'create', 'back'];
+  const buttons = choices.map(name => find(`.lobby-menu [data-coop="${name}"]`));
+  let chosen = 0;
+  const highlight = () => buttons.forEach((button, i) => button.toggleAttribute('data-selected', i === chosen));
+  highlight();
 
   function element(tag, properties) {
     return Object.assign(document.createElement(tag), properties);
@@ -57,11 +63,20 @@ export function bindLobby(root, actions) {
   });
 
   return {
+    move(step) {
+      chosen = (chosen + step + choices.length) % choices.length;
+      highlight();
+    },
+    selected: () => choices[chosen],
     render(model) {
       const next = JSON.stringify(model);
       if (next === shown) return;
       shown = next;
       root.hidden = !model.open;
+      if (!model.open) {
+        chosen = 0;
+        highlight();
+      }
       find('.lobby-status').textContent = model.status;
       find('.lobby-menu').hidden = model.view !== 'menu';
       find('.lobby-room').hidden = model.view !== 'room';

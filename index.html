@@ -81,9 +81,15 @@
     </div>
   </main>
   <aside id="rotate-overlay" role="status" hidden>
-    <span class="rotate-phone" aria-hidden="true"></span>
-    <strong>ROTATE DEVICE</strong>
-    <span>PLAY IN LANDSCAPE</span>
+    <div class="rotate-panel" aria-hidden="true">
+      <div class="rotate-logo"></div>
+      <div class="rotate-phone"></div>
+      <img class="rotate-banner" src="./assets/sprites/rotate_banner.png" width="312" height="78" alt="">
+    </div>
+    <div class="rotate-instructions">
+      <strong>ROTATE DEVICE</strong>
+      <span>PLAY IN LANDSCAPE</span>
+    </div>
   </aside>
   <script type="module" src="./src/game.js"></script>
 </body>

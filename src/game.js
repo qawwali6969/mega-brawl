@@ -411,6 +411,8 @@ function command(action, from) {
 
 function powerOn() {
   clearTaps();
+  // Some browsers do not unlock audio on a gamepad press, so the logo should not wait for the voice.
+  if (navigator.userActivation?.hasBeenActive === false) voiceWait = 0;
   mode = 'boot';
 }
 

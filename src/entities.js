@@ -64,7 +64,7 @@ export const heroes = {
     combo: [
       { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab' },
       { damage: 12, range: 27, depth: 11, height: 13, frame: 5, duration: 17, pose: 'cross' },
-      { damage: 13, range: 27, depth: 11, height: 20, frame: 5, duration: 17, pose: 'hook', push: 0 },
+      { damage: 13, range: 32, depth: 11, height: 20, frame: 5, duration: 17, pose: 'hook', push: 0 },
       { damage: 23, range: 32, depth: 13, height: 17, frame: 7, duration: 25, pose: 'finish', launch: 3.4 },
     ],
     air: { damage: 17, reach: 18, range: 33, depth: 13, height: 19, frame: 2, duration: 26, pose: 'dive', launch: 2.7, air: true, vz: -1.65, vx: 2.55 },
@@ -80,7 +80,7 @@ export const heroes = {
       { damage: 7, range: 29, depth: 9, height: 12, frame: 3, duration: 12, pose: 'jab' },
       { damage: 10, range: 31, depth: 14, height: 13, frame: 4, duration: 15, pose: 'cross' },
       { damage: 13, range: 34, depth: 15, height: 12, frame: 4, duration: 16, pose: 'hook', gut: true, push: 0 },
-      { damage: 20, range: 30, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', launch: 2.8 },
+      { damage: 20, range: 33, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', launch: 2.8 },
     ],
     air: { damage: 13, reach: 8, range: 36, depth: 12, height: 19, frame: 2, duration: 30, pose: 'dive', launch: 2.5, air: true, vz: -.9, vx: 3.7 },
     blitz: { damage: 16, range: 36, depth: 14, height: 24, frame: 8, active: 5, duration: 27, pose: 'blitz', launch: 3, dash: 6 },

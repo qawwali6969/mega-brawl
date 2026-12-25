@@ -1735,8 +1735,8 @@ function select() {
   const { moves, special } = heroes[name];
   plate(6, 179, 308, 36, '#b46781');
   ['COMBO', 'RUN/AIR', 'GRAB', 'SPECIAL'].forEach((label, i) => {
-    text(label, 12, 182 + i * 8, { color: gold });
-    text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 60, 182 + i * 8);
+    text(label, 12, 181 + i * 8, { color: gold });
+    text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 60, 181 + i * 8);
   });
   statRows.forEach(([label, measure], i) => {
     text(label, 246, 184 + i * 10, { color: mint });

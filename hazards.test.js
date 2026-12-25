@@ -254,6 +254,16 @@ test('a lethal pit fall in co-op opens a revive window on the safe ledge instead
   assert.deepEqual(world.lost, []);
 });
 
+test('an explosion that knocks a hero down shakes the weapon loose', () => {
+  const world = arena([barrel(110)]);
+  world.hero.weapon = { kind: 'bat', uses: 3, maxUses: 5 };
+  primeBarrel(world, world.hazards[0], 1);
+  updateAt(world, 1);
+  assert.ok(world.hero.down);
+  assert.equal(world.hero.weapon, null);
+  assert.deepEqual([world.drops[0].sprite, world.drops[0].uses], ['bat', 3]);
+});
+
 test('co-op snapshots preserve live hazard, pit fall, and explosion effect states', () => {
   const falling = Object.assign(makeEnemy('heavy', 151, 201, 0, -1), { pitFall: 8, hp: 0 });
   const world = arena([...stages[1].hazards, pit, barrel(50), barrel(63)], [falling]);

@@ -97,10 +97,22 @@ export const heroes = {
 };
 export const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 export const weapons = {
-  pipe: { name: 'Lead Pipe', kind: 'melee', damage: 20, range: 40, depth: 12, height: 15, frame: 5, duration: 19, pose: 'cross', uses: 5 },
-  bat: { name: 'Baseball Bat', kind: 'melee', damage: 26, range: 36, depth: 15, height: 16, launch: 3.8, frame: 7, duration: 23, pose: 'finish', uses: 4 },
-  knife: { name: 'Throwing Knife', kind: 'throw', damage: 18, range: 10, depth: 8, height: 14, speed: 5.8, ttl: 55, frame: 4, duration: 15, pose: 'jab', uses: 3 },
+  pipe: {
+    name: 'Lead Pipe', kind: 'melee', damage: 14, range: 42, depth: 13, height: 15, frame: 4, duration: 15, pose: 'pipe', steps: [4, 9], uses: 8,
+    next: { name: 'Pipe Smash', kind: 'melee', damage: 22, range: 40, depth: 12, height: 22, launch: 3, frame: 6, duration: 21, pose: 'pipe_smash', steps: [6] },
+  },
+  bat: {
+    name: 'Baseball Bat', kind: 'melee', damage: 28, range: 40, depth: 16, height: 18, launch: 6.2, frame: 9, duration: 29, pose: 'bat', steps: [6, 9, 15, 22],
+    reflect: 5, homeRun: true, uses: 5,
+  },
+  knife: {
+    name: 'Throwing Knife', kind: 'throw', damage: 18, range: 10, depth: 8, height: 14, speed: 5.8, ttl: 55, frame: 4, duration: 15, pose: 'knife', steps: [4, 9], uses: 3,
+    close: { name: 'Knife Stab', kind: 'melee', damage: 24, range: 32, depth: 9, height: 14, gut: true, pierce: true, frame: 4, duration: 17, pose: 'knife_stab', steps: [3] },
+  },
 };
+// Every weapon attack by name, so a co-op guest can look its host's swings up again.
+export const weaponMoves = Object.fromEntries(Object.values(weapons)
+  .flatMap(move => [move, move.next, move.close]).filter(Boolean).map(move => [move.pose, move]));
 export const scoreBonuses = { coin: 250, gold: 500 };
 export const COMBO_TICKS = 110;
 export const SUPER_MAX = 100;
@@ -273,6 +285,14 @@ function slipHit(world, attacker, target, move) {
   world.sound('perfect');
 }
 
+// A knockdown shakes the weapon loose; it keeps its remaining uses.
+export function dropWeapon(world, hero) {
+  if (!hero.weapon) return;
+  const { kind, uses } = hero.weapon;
+  hero.weapon = null;
+  (world.drops ??= []).push({ x: limitX(world, hero, hero.x - hero.facing * 16), y: hero.y, sprite: kind, age: 0, uses });
+}
+
 function damage(world, attacker, target, move) {
   if (target.hero && target.hp > 0) slipHit(world, attacker, target, move);
   const juggle = !move.team && !target.hero && target.down > 0 && target.z > 0 && target.juggleCount < 4;
@@ -281,7 +301,7 @@ function damage(world, attacker, target, move) {
   const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
   const guarding = !juggle && (target.kind === 'blocker' || target.mode === 'guard' || target.mode === 'parry') &&
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
-  if (guarding && !move.launch) {
+  if (guarding && !move.launch && !move.pierce) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
     world.impact(target.x, target.y, target.z + 23, 'block', 3, 'clang', way);
     if (target.mode === 'parry' && attacker.hero) counter(world, target);
@@ -315,12 +335,18 @@ function damage(world, attacker, target, move) {
       target.vz = move.launch ? 3.5 : 2.2;
       target.facing = -dir(target.vx);
       target.bounce = true;
+      if (move.homeRun && !target.boss) {
+        // The struck foe bowls over everyone in its path, like a thrown one.
+        Object.assign(target, { thrownBy: attacker, bowled: new Set() });
+        world.callout?.('HOME RUN!', target.x, target.y, 48);
+      }
     } else {
       target.stun = target.kind ? 12 : 16;
       target.vx = dir(target.x - attacker.x) * (move.push ?? .65);
     }
   }
   if (target.hero) {
+    if (target.down) dropWeapon(world, target);
     if (!target.hp) target.specialTick = undefined;
     target.chain = target.chainTimer = 0;
     target.jumpBuffer = target.landing = 0;
@@ -404,11 +430,19 @@ export function updateProjectile(world, projectile) {
   const speed = projectile.owner === 'hero' ? 1 : difficultyFor(world.difficulty).speed;
   projectile.x += projectile.vx * speed;
   projectile.y += (projectile.vy ?? 0) * speed;
-  if (--projectile.ttl <= 0 || projectile.x < 0 || projectile.x > world.stage.length) return false;
-  if (world.lock && (projectile.x < world.camera || projectile.x > world.camera + VIEW_W)) return false;
+  const { owner, sprite, x, y } = projectile;
+  // A knife that hits nobody drops to the floor, where it can be picked up again.
+  const miss = () => {
+    if (owner === 'hero' && sprite === 'knife' && projectile.move === weapons.knife) {
+      (world.drops ??= []).push({ x: clamp(x, ...(world.lock ? [world.camera + 34, world.camera + VIEW_W - 34] : [34, world.stage.length - 34])), y, sprite, age: 0, uses: 1 });
+    }
+    return false;
+  };
+  if (--projectile.ttl <= 0 || projectile.x < 0 || projectile.x > world.stage.length) return miss();
+  if (world.lock && (projectile.x < world.camera || projectile.x > world.camera + VIEW_W)) return miss();
   if (projectile.owner === 'hero') {
     // Actor and prop collision heights start at their feet, below the drawn knife.
-    const attacker = { ...projectile, z: projectile.z - 11 };
+    const attacker = { ...projectile, z: projectile.z - 23 };
     const { move } = projectile;
     return !world.enemies.some(enemy => damage(world, attacker, enemy, move))
       && !world.props.some(prop => hitProp(world, attacker, prop, move))
@@ -461,22 +495,55 @@ function heroAttack(world, hero, move, hit) {
 }
 
 function useWeapon(world, hero, move) {
-  if (--hero.weapon.uses <= 0) {
+  if (hero.weapon && --hero.weapon.uses <= 0) {
     hero.weapon = null;
+    hero.chain = hero.chainTimer = 0;
     if (move.kind === 'melee') world.particle('label', hero.x, hero.y, 42, 'BROKE!');
   }
 }
 
+// A swing costs one use however many foes, props and shots it connects with.
+function spendSwing(world, hero, attack) {
+  if (attack.spent) return;
+  attack.spent = true;
+  useWeapon(world, hero, attack.move);
+}
+
+// A bat sends anything thrown at it straight back.
+function reflectShots(world, hero, move) {
+  let returned = false;
+  for (const shot of world.projectiles ?? []) {
+    if (shot.owner === 'hero' || shot.sprite === 'fire' || shot.sprite === 'firebomb') continue;
+    const span = (shot.x - hero.x) * hero.facing;
+    if (span < -10 || span > move.range + 8 || Math.abs(shot.y - hero.y) > move.depth || shot.vx * hero.facing > 0) continue;
+    Object.assign(shot, {
+      owner: 'hero', by: hero, facing: hero.facing, vx: hero.facing * Math.abs(shot.vx) * 1.5, vy: 0, z: 34, ttl: 60,
+      move: { damage: 20, range: 14, depth: 11, height: 18, launch: 2.8 },
+    });
+    world.impact(shot.x, shot.y, shot.z ?? 22, 'spark', 4, 'heavy', hero.facing);
+    world.callout?.('HOME RUN!', hero.x, hero.y, 48);
+    returned = true;
+  }
+  return returned;
+}
+
+function weaponMove(world, hero) {
+  const move = weapons[hero.weapon.kind];
+  if (move.next && hero.chainTimer && hero.chain === 1) return move.next;
+  const near = enemy => enemy.hp && !enemy.down && enemy.mode !== 'spawn' && intersects(hero, enemy, move.close);
+  return move.close && world.enemies.some(near) ? move.close : move;
+}
+
 function throwKnife(world, hero, move) {
   world.projectiles.push({
-    owner: 'hero', sprite: 'knife', move, x: hero.x + hero.facing * 14, y: hero.y, z: 22,
+    owner: 'hero', sprite: 'knife', move, x: hero.x + hero.facing * 22, y: hero.y, z: 34,
     vx: hero.facing * move.speed, vy: 0, facing: hero.facing, ttl: move.ttl,
     ...(world.heroes ? { by: hero } : {}),
   });
   useWeapon(world, hero, move);
 }
 
-function startAttack(hero) {
+function startAttack(world, hero) {
   const { combo, air } = heroes[hero.sprite];
   if (hero.z > 0 || hero.vz > 0) {
     if (hero.airUsed) return;
@@ -486,8 +553,10 @@ function startAttack(hero) {
     hero.vx = hero.facing * air.vx;
     hero.chain = hero.chainTimer = 0;
   } else if (hero.weapon) {
-    hero.chain = hero.chainTimer = 0;
-    hero.attack = { move: weapons[hero.weapon.kind], tick: 0, hit: new Set() };
+    const move = weaponMove(world, hero);
+    hero.chain = Number(Boolean(move.next));
+    hero.chainTimer = hero.chain * 30;
+    hero.attack = { move, tick: 0, hit: new Set() };
   } else {
     hero.chain = hero.chainTimer ? hero.chain % 3 + 1 : 1;
     hero.chainTimer = 36;
@@ -770,7 +839,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
     }
     if (hero.queued && !hero.grab && !hero.attack && !hero.landing && !hero.airUsed) {
       hero.queued--;
-      startAttack(hero);
+      startAttack(world, hero);
     }
     if (hero.jumpBuffer) hero.jumpBuffer--;
     if (hero.attack) {
@@ -794,8 +863,9 @@ export function updateHero(world, held, tap, hero = world.hero) {
           heroAttack(world, hero, attack.tick === move.frames.at(-1) ? { ...move, launch: move.finalLaunch } : move, attack.hit);
         }
       } else if (attack.tick === move.frame || (move.air && attack.tick > move.frame && hero.z)) {
-        if (heroAttack(world, hero, move, attack.hit) && move.kind === 'melee') useWeapon(world, hero, move);
+        if (heroAttack(world, hero, move, attack.hit) && move.kind === 'melee') spendSwing(world, hero, attack);
       }
+      if (move.reflect && Math.abs(attack.tick - move.frame) <= move.reflect && reflectShots(world, hero, move)) spendSwing(world, hero, attack);
       if (move.drift) hero.x += hero.facing * move.drift;
       if (attack.tick >= move.duration) hero.attack = null;
       if (hero.z) hero.y += y * .5;

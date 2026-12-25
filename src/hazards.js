@@ -1,4 +1,4 @@
-import { actorXBounds, clamp, party, primeBarrel, releaseGrab } from './entities.js';
+import { actorXBounds, clamp, dropWeapon, party, primeBarrel, releaseGrab } from './entities.js';
 import { BOTTOM, TOP, VIEW_W } from './levels.js';
 import { frame, image, panel, spr, tile } from './art.js';
 import { pixelText } from './pixels.js';
@@ -38,6 +38,7 @@ function hurt(world, actor, damage, vx, vy, lift) {
   }
   if (actor.hero) {
     releaseGrab(actor);
+    if (actor.down) dropWeapon(world, actor);
     actor.chain = actor.chainTimer = actor.landing = actor.jumpBuffer = 0;
     actor.invuln = actor.hp ? 66 : 0;
     world.resetCombo();

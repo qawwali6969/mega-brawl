@@ -152,7 +152,7 @@ export function labelSprite(word) {
 }
 
 export const CALLOUT_TICKS = 34;
-const rank = { 'POW!': 1, 'BAM!': 2, 'BOOM!': 3, 'KO!': 4, 'K.O.!': 5, 'REVIVED!': 6, 'TEAM SUPER!': 7 };
+const rank = { 'POW!': 1, 'BAM!': 2, 'BOOM!': 3, 'HOME RUN!': 4, 'KO!': 5, 'K.O.!': 6, 'REVIVED!': 7, 'TEAM SUPER!': 8 };
 
 // Nearby fresh callouts never stack: the stronger word wins.
 export function addCallout(particles, word, x, y, z) {

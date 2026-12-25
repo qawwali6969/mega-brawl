@@ -98,6 +98,16 @@ test('the train rolls past once when it reaches the camera, not while offscreen'
   assert.deepEqual(world.sounds, ['alarm', 'train']);
 });
 
+test('backtracking across the train nose between ticks still sounds the pass once', () => {
+  const world = arena([{ type: 'train', x: 0, end: 580, y: 160, laneHalf: 8, startDelay: 1, warnTicks: 2 }]);
+  world.camera = 141;
+  for (let tick = 1; tick <= 12; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm']);
+  world.camera = 139;
+  for (let tick = 13; tick <= 18; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm', 'train']);
+});
+
 test('electric tiles cycle off, warn and pulse against grounded actors only', () => {
   const grounded = makeEnemy('heavy', 102, 183, 0, 1);
   const airborne = Object.assign(makeEnemy('jumper', 106, 184, 0, 1), { z: 3 });

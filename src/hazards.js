@@ -63,9 +63,13 @@ function updateTrain(world, hazard, actors) {
   if (hazard.state !== 'active') return;
   const prev = x + passTick * TRAIN_SPEED;
   hazard.trainX = prev + TRAIN_SPEED;
-  if (visible(world, prev, hazard.trainX) && (!passTick || prev < world.camera)) world.sound('train');
   const hit = trainHits.get(hazard) ?? new WeakSet();
   trainHits.set(hazard, hit);
+  // The listener, like each actor, gets one hit per pass even if the camera moves.
+  if (!hit.has(world) && visible(world, Math.max(x, hazard.trainX - TRAIN_LENGTH), Math.min(end, hazard.trainX))) {
+    hit.add(world);
+    world.sound('train');
+  }
   for (const actor of actors) {
     if (actor.z >= 24 || Math.abs(actor.y - y) > laneHalf || actor.x < Math.max(x, prev - TRAIN_LENGTH)
         || actor.x > Math.min(end, hazard.trainX) || hit.has(actor)) continue;

@@ -5,6 +5,8 @@ Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Dodge just before a hit lands for a PERFECT dodge: time slows and your super meter fills. Keep hitting for a four-hit combo. Tap left or right twice, then hit, for a dash attack. Walk into a foe to grab, then hit to throw them into the crowd; keep holding toward them to land two close strikes first. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
+Gamepad (standard layout): Start or A on PRESS START and the title, D-pad or left stick to move (tap a side twice, then hit, for a dash), A/X to hit, grab and throw, B/Y to jump, LB/LT to dodge, RB/RT for special and Super, Start to pause and Select to pause or leave a lobby. In menus A confirms and B goes back. Heavy hits and explosions rumble pads that support it. Using a pad hides the on-screen touch controls; touching the screen brings them back. Unplugging a pad mid-fight pauses. Typing a room code needs a keyboard or touchscreen.
+
 Break crates and barrels for weapons. HIT swings the one you hold; a knockdown makes you drop it.
 
 - **Lead pipe:** quick and long. Hit twice in rhythm and the second swing smashes foes to the floor.

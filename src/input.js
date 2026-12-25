@@ -8,12 +8,22 @@ const mappings = {
 };
 const commands = new Set(['start', 'pause', 'mute', 'crt', 'coin']);
 const deadZone = .3;
+// A held direction lets go a little later, so a wobbling stick cannot fake a double tap.
+const releaseZone = .22;
 const gamepadButtons = {
   left: [14], right: [15], up: [12], down: [13], attack: [0, 2], jump: [1, 3],
   dodge: [4, 6], special: [5, 7], start: [9], pause: [8],
+  // B also jumps in a fight; menus check for back first.
+  back: [1],
+};
+// Sound cues that are worth a rumble: [milliseconds, heavy motor, light motor].
+const rumbles = {
+  heavy: [80, .25, .4], finish: [110, .35, .5], bat: [90, .3, .4], pipeSmash: [110, .4, .4],
+  crash: [110, .4, .3], crunch: [90, .3, .4], break: [110, .4, .5], shock: [180, .6, .5],
+  knockout: [240, .7, .6], team: [350, .8, .8], explosion: [300, .9, .7],
 };
 
-export function bindInput(touch, command, pauseOnBlur) {
+export function bindInput(touch, command, pauseOnBlur, { padInUse = () => {}, padLost = () => {} } = {}) {
   const document = touch.ownerDocument;
   const window = document.defaultView;
   const joystick = touch.querySelector('.joystick');
@@ -27,6 +37,8 @@ export function bindInput(touch, command, pauseOnBlur) {
   let padActions = new Set();
   let pads = new Map();
   let focused = true;
+  // The pad that was used more recently than the keyboard or touchscreen, if any.
+  let lastPad = null;
 
   const tap = action => taps.get(action) ?? 0;
   const active = () => focused && !document.hidden;
@@ -54,28 +66,39 @@ export function bindInput(touch, command, pauseOnBlur) {
   });
   const gamepads = () => [...pads.keys()];
 
-  function pollGamepad() {
-    let connected;
+  const connectedPads = () => {
     try {
-      connected = window.navigator?.getGamepads?.() ?? [];
+      return [...window.navigator?.getGamepads?.() ?? []];
     } catch {
-      padActions.clear();
-      pads.clear();
-      return;
+      return [];
     }
+  };
+
+  function rumble(cue, ids = lastPad ? [lastPad] : []) {
+    if (!Object.hasOwn(rumbles, cue) || !active()) return;
+    const [duration, strongMagnitude, weakMagnitude] = rumbles[cue];
+    for (const [index, pad] of connectedPads().entries()) {
+      if (!ids.includes('pad:' + index)) continue;
+      pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration, strongMagnitude, weakMagnitude })?.catch(() => {});
+    }
+  }
+
+  function pollGamepad() {
+    const connected = connectedPads();
     const next = new Set();
     const nextPads = new Map();
-    for (const [index, pad] of [...connected].entries()) {
+    for (const [index, pad] of connected.entries()) {
       if (!pad || pad.connected === false) continue;
       const actions = new Set();
       for (const [action, buttons] of Object.entries(gamepadButtons)) {
         if (buttons.some(button => pad.buttons[button]?.pressed)) actions.add(action);
       }
       const [x, y] = pad.axes;
-      if (x < -deadZone) actions.add('left');
-      if (x > deadZone) actions.add('right');
-      if (y < -deadZone) actions.add('up');
-      if (y > deadZone) actions.add('down');
+      const tilted = (direction, amount) => amount > (pads.get('pad:' + index)?.has(direction) ? releaseZone : deadZone);
+      if (tilted('left', -x)) actions.add('left');
+      if (tilted('right', x)) actions.add('right');
+      if (tilted('up', -y)) actions.add('up');
+      if (tilted('down', y)) actions.add('down');
       nextPads.set('pad:' + index, actions);
       for (const action of actions) next.add(action);
     }
@@ -83,6 +106,13 @@ export function bindInput(touch, command, pauseOnBlur) {
     const previous = pads;
     padActions = next;
     pads = nextPads;
+    for (const id of previous.keys()) {
+      if (pads.has(id)) continue;
+      const inUse = id === lastPad;
+      if (inUse) lastPad = null;
+      padLost(id, inUse);
+    }
+    if (previous.size && !pads.size) padInUse(false);
     if (!active()) return;
     const pressedBy = new Map();
     for (const [id, actions] of pads) {
@@ -90,6 +120,8 @@ export function bindInput(touch, command, pauseOnBlur) {
         if (previous.get(id)?.has(action)) continue;
         if (!commands.has(action)) queueDeviceTap(id, action);
         pressedBy.set(action, id);
+        lastPad = id;
+        padInUse(true);
       }
     }
     for (const action of pressed) {
@@ -152,12 +184,19 @@ export function bindInput(touch, command, pauseOnBlur) {
       (event.target instanceof window.HTMLButtonElement && ['Enter', 'Space'].includes(event.code))) return;
     event.preventDefault();
     if (event.repeat) return;
+    lastPad = null;
     if (commands.has(action)) command(action, 'keys');
     else {
       keyboard.set(event.code, action);
       queueLocalTap(action);
     }
   });
+  // Touching the screen brings the on-screen controls back.
+  window.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') return;
+    lastPad = null;
+    padInUse(false);
+  }, true);
   window.addEventListener('keyup', event => keyboard.delete(event.code));
   window.addEventListener('focus', () => { focused = true; });
   window.addEventListener('blur', () => { focused = false; reset(); pauseOnBlur(); });
@@ -194,5 +233,5 @@ export function bindInput(touch, command, pauseOnBlur) {
   window.addEventListener('pointerup', event => release(event.pointerId));
   window.addEventListener('pointercancel', event => release(event.pointerId));
   touch.addEventListener('contextmenu', event => event.preventDefault());
-  return { held, tap, clearTaps, reset, pollGamepad, device, gamepads };
+  return { held, tap, clearTaps, reset, pollGamepad, device, gamepads, rumble };
 }

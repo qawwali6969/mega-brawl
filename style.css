@@ -89,17 +89,23 @@ button b { color: #f6c475; }
     display: grid;
     place-items: center;
     pointer-events: auto;
+    border: 1px solid #9ae8f7b0;
     border-radius: 50%;
-    background: url("assets/sprites/touch/base.png") center / 100% 100% no-repeat;
-    image-rendering: pixelated;
-    opacity: .9;
+    backdrop-filter: blur(2px);
+    background:
+      linear-gradient(transparent 6%, #a1daed4d 24% 76%, transparent 94%) center / 1px 100% no-repeat,
+      linear-gradient(to right, transparent 6%, #a1daed4d 24% 76%, transparent 94%) center / 100% 1px no-repeat,
+      radial-gradient(circle, rgba(12, 24, 47, .3) 40%, rgba(12, 24, 47, .52));
+    box-shadow: inset 0 0 14px #9ae8f740, 0 0 0 1px #07061959;
     translate: var(--anchor-x, 0px) var(--anchor-y, 0px);
   }
   .joystick-thumb {
-    width: 47%;
+    width: 40%;
     aspect-ratio: 1;
-    background: url("assets/sprites/touch/ball.png") center / 100% 100% no-repeat;
-    image-rendering: pixelated;
+    border: 2px solid #bcf2ffd9;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 30%, #c9f5ffa6, #6ccae780 55%, #4a9fc48c);
+    box-shadow: 0 2px 5px #07061966;
     transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
     pointer-events: none;
   }

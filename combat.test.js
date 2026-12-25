@@ -515,6 +515,21 @@ test('holding toward a grabbed foe strikes twice in the clinch, then throws', ()
   }
 });
 
+test('the third combo hit keeps a foe within reach of the finisher', () => {
+  for (const kind of roster) {
+    for (const gap of [14, 18, 22]) {
+      const foe = Object.assign(makeEnemy('heavy', 100 + gap, 184, 0, -1), { hp: 100 });
+      const world = duel(kind, [foe]);
+      for (let tick = 0; tick < 110; tick++) {
+        world.tick++;
+        updateHero(world, nobody, key => key === 'attack' && (tick < 3 || tick === 30));
+        if (!foe.down) updateEnemy(world, Object.assign(foe, { cooldown: 99, stun: 12 }), 0);
+      }
+      assert.equal(foe.hp, 100 - heroes[kind].combo.reduce((sum, hit) => sum + hit.damage, 0), `${kind} from ${gap}`);
+    }
+  }
+});
+
 test('a lethal clinch strike drops the foe and frees the hero', () => {
   const foe = Object.assign(makeEnemy('brawler', 116, 184, 0, -1), { mode: 'approach', hp: 3 });
   const world = duel('nika', [foe]);

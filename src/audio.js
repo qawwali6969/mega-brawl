@@ -11,6 +11,7 @@ const sounds = {
   boost: [142, 610, .24, 1.51, 390],
   thud: [88, 34, .15, 1.5, 110], tell: [880, 1245, .07, 2, 90], charge: [64, 148, .28, 1.5, 230],
   perfect: [659, 1318, .13, 2, 120],
+  coin: [988, 988, .13, 2, 60], count: [147, 98, .3, 1.5, 260], continue: [523, 523, .1, 2, 110],
 };
 // Filtered noise gives impacts their crack and swings their air: length, volume, filter, sweep.
 const textures = {
@@ -539,7 +540,7 @@ export function stopMusic() {
 
 export function sound(name) {
   if (muted || !context || context.state !== 'running') return false;
-  const phrase = { boot: [1, 1.5, 2], food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2], perfect: [1, 1.5] };
+  const phrase = { boot: [1, 1.5, 2], food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2], perfect: [1, 1.5], coin: [1, 1.335], continue: [1, 1.25, 1.5, 2] };
   if (textures[name]) hiss(context.currentTime, textures[name]);
   if (musicOutput && ducking[name]) {
     musicOutput.gain.setTargetAtTime(ducking[name], context.currentTime, .01);

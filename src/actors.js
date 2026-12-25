@@ -149,6 +149,14 @@ export function drawPortrait(ctx, name, x, y) {
   ctx.drawImage(image, sx, sy, w, h, x, y, w, h);
 }
 
+// Centred on x and resting on y; `below` hides everything under that line.
+export function drawContinueArt(ctx, name, x, y, { below = Infinity } = {}) {
+  const { image, frames } = sheets.get('continue');
+  const [sx, sy, w, h] = frames[name];
+  const shown = Math.min(h, below - (y - h));
+  if (shown > 0) ctx.drawImage(image, sx, sy, w, shown, Math.round(x - w / 2), y - h, w, shown);
+}
+
 export function drawBossPortrait(ctx, stage, x, y) {
   const { image, frames } = sheets.get('boss_portraits');
   const [sx, sy, w, h] = frames[stage];
@@ -182,7 +190,7 @@ export function drawEnemyFx(ctx, anim, index, x, y, facing = 1) {
 }
 
 export function drawActor(ctx, entity, x, y, tick, tint) {
-  if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash
+  if (entity.invuln > 0 && !entity.dropping && tick % 6 >= 3 && !entity.boss && !entity.hitFlash
       && entity.pose !== 'dodge' && entity.mode !== 'spawn') return;
   if (entity.kind && entity.hp === 0 && !entity.z && entity.down < DEFEAT_BLINK && tick % 4 >= 2) return;
   const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);

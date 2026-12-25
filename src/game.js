@@ -6,7 +6,7 @@ import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
-import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weapons } from './entities.js';
+import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weaponMoves, weapons } from './entities.js';
 import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, drawHazardWarnings, isHazardEffect, makeStageHazards, pitFallClip, updateHazards } from './hazards.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
@@ -1005,7 +1005,8 @@ function step() {
     let label;
     if (weapon) {
       const { uses } = weapons[sprite];
-      hero.weapon = { kind: sprite, uses, maxUses: uses };
+      const held = hero.weapon?.uses ?? 0;
+      hero.weapon = { kind: sprite, uses: Math.min(uses, held + (drop.uses ?? uses)), maxUses: uses };
       label = sprite.toUpperCase();
     } else if (Object.hasOwn(scoreBonuses, sprite)) {
       const points = scoreBonuses[sprite];
@@ -1299,16 +1300,6 @@ function actorGround(obj, x, y) {
   drawActor(ctx, obj, x, y, world.tick);
   for (const effect of effects.front) drawEffect(ctx, effect, x, y - obj.z);
   chain(obj, x, y);
-  if (obj.weapon && !['down', 'hurt', 'dodge', 'grab', 'throw'].includes(obj.pose)
-      && (!obj.invuln || obj.hitFlash || world.tick % 6 < 3)) {
-    const art = items[obj.weapon.kind];
-    const swing = obj.attack?.move === weapons[obj.weapon.kind] && obj.attack.tick >= obj.attack.move.frame;
-    ctx.save();
-    ctx.translate(x, Math.round(y - obj.z));
-    ctx.scale(obj.facing, 1);
-    ctx.drawImage(art, swing ? 20 : 10, swing ? -37 : -34);
-    ctx.restore();
-  }
 }
 const projectilePalettes = {
   molten: palettes.piston, firebomb: palettes.piston, shuriken: palettes.violet, volt: palettes.toxic, energy: palettes.gold,
@@ -1374,6 +1365,9 @@ function bossEntrance() {
   ctx.restore();
 }
 
+// A swung weapon stays in front of the foe it hits.
+const depth = obj => obj.y + (obj.pose in weaponMoves ? 6 : 0);
+
 function scene() {
   const offsetX = Math.round(world.shakeX), offsetY = Math.round(world.shakeY);
   const { lock } = world;
@@ -1402,7 +1396,7 @@ function scene() {
     ...(world.hazards ?? []).filter(hazard => hazard.type === 'train' || hazard.type === 'explosiveBarrel').map(obj => [obj, 'hazard']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
     ...world.particles.filter(obj => !isHazardEffect(obj.sprite)).map(obj => [obj, 'fx']),
-  ].sort(([a], [b]) => a.y - b.y);
+  ].sort(([a], [b]) => depth(a) - depth(b));
   for (const [obj, kind] of drawables) {
     const x = Math.round(obj.x - world.camera), y = Math.round(obj.y);
     if (x < -36 || x > VIEW_W + 36) continue;

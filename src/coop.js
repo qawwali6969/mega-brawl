@@ -1,4 +1,4 @@
-import { heroes, weapons } from './entities.js';
+import { heroes, weaponMoves } from './entities.js';
 import { stages } from './levels.js';
 
 export const MAX_PLAYERS = 3;
@@ -116,15 +116,15 @@ function packActor(actor, fields) {
   if (actor.attack) {
     const { move, tick } = actor.attack;
     const { pose, frame, frames, duration, drift, cost, superFree } = move;
-    const weapon = Object.keys(weapons).find(kind => weapons[kind] === move);
+    const weapon = Object.keys(weaponMoves).find(pose => weaponMoves[pose] === move);
     copy.attack = { tick, weapon, move: { pose, frame, frames, duration, drift, cost, superFree } };
   }
   return copy;
 }
 
 function unpackActor(actor) {
-  // Weapon swings are recognized by identity with the weapon table.
-  if (actor.attack?.weapon) actor.attack.move = weapons[actor.attack.weapon];
+  // Weapon swings are recognized by identity with the weapon move table.
+  if (actor.attack?.weapon) actor.attack.move = weaponMoves[actor.attack.weapon];
   return actor;
 }
 

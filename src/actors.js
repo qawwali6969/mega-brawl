@@ -1,4 +1,4 @@
-import { heroes } from './entities.js';
+import { heroes, weaponMoves } from './entities.js';
 
 const spriteRoot = new URL('../assets/sprites/', import.meta.url);
 const sheets = new Map();
@@ -39,6 +39,9 @@ function swingFrame(move, tick) {
 function heroFrame(entity, tick) {
   const { pose } = entity;
   const move = entity.attack?.move.pose === pose ? entity.attack.move : null;
+  if (pose in weaponMoves) {
+    return [pose, weaponMoves[pose].steps.filter(step => (entity.attack?.tick ?? 0) >= step).length];
+  }
   if (swings.includes(pose)) {
     // Menu previews have no attack state, so they play the swing on the clock.
     if (move) return [pose, swingFrame(move, entity.attack.tick)];
@@ -164,6 +167,14 @@ export function moveFrame(entity, frames, tick) {
   return [entity.mode, step];
 }
 
+// While a hero holds a weapon, a second sheet draws it in their hands.
+function armedFrame(entity, anim, index) {
+  if (!entity.hero) return null;
+  const sheet = sheets.get(entity.sprite + '_armed');
+  const name = anim in weaponMoves ? anim : entity.weapon && `${entity.weapon.kind}_${anim}`;
+  return sheet?.frames[name] ? { image: sheet.image, rect: sheet.frames[name][index] } : null;
+}
+
 export function drawSheetFrame(ctx, sprite, anim, index, x, y) {
   const { image, frames } = sheets.get(sheetNames[sprite] ?? sprite);
   const [sx, sy, w, h] = frames[anim][index];
@@ -185,10 +196,11 @@ export function drawActor(ctx, entity, x, y, tick, tint) {
   if (entity.invuln > 0 && tick % 6 >= 3 && !entity.boss && !entity.hitFlash
       && entity.pose !== 'dodge' && entity.mode !== 'spawn') return;
   if (entity.kind && entity.hp === 0 && !entity.z && entity.down < DEFEAT_BLINK && tick % 4 >= 2) return;
-  const { image, frames } = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
+  const sheet = sheets.get(sheetNames[entity.sprite] ?? entity.sprite);
   const { pose } = entity;
-  const [anim, index] = moveFrame(entity, frames, tick);
-  const [sx, sy, w, h, anchor] = frames[anim][index];
+  const [anim, index] = moveFrame(entity, sheet.frames, tick);
+  const { image, rect } = armedFrame(entity, anim, index) ?? { image: sheet.image, rect: sheet.frames[anim][index] };
+  const [sx, sy, w, h, anchor] = rect;
   const draw = (dx, dy) => ctx.drawImage(image, sx, sy, w, h, dx - anchor, dy - h + 1, w, h);
   ctx.save();
   ctx.imageSmoothingEnabled = false;

@@ -64,7 +64,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 
 ## Touch controls
 
-`assets/sprites/touch` holds the on-screen buttons and joystick, laid out by `style.css`. To redo them, save transparent sheets as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row) and `assets/raw/touch_stick.png` (base, then ball; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.
+`assets/sprites/touch` holds the on-screen buttons, laid out by `style.css`, which also draws the joystick. To redo the buttons, save a transparent sheet as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.
 
 ## Browser and home-screen icons
 

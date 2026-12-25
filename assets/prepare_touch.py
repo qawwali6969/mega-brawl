@@ -63,10 +63,5 @@ def build():
             buttons.paste(art, (i * CELL, row * CELL))
     buttons.save(OUT / 'buttons.png', optimize=True)
 
-    stick = raw('stick')
-    half = int(stick.width * .57)
-    sprite(stick.crop((0, 0, half, stick.height)), 72, 24).save(OUT / 'base.png', optimize=True)
-    sprite(stick.crop((half, 0, stick.width, stick.height)), 34, 16).save(OUT / 'ball.png', optimize=True)
-
 
 build()

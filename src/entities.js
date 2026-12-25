@@ -336,6 +336,18 @@ export function dropWeapon(world, hero) {
 }
 
 const hitSounds = { cross: 'cross', hook: 'cross', finish: 'finish', pipe: 'pipe', pipe_smash: 'pipeSmash', bat: 'bat', knife: 'blade', knife_stab: 'blade' };
+const bossArmoredMoves = new Set(['rush', 'leap', 'dash', 'spin', 'slam']);
+const BOSS_STAGGER_LIMIT = 4, BOSS_BREAKOUT_TICKS = 48;
+
+function hitstop(move, target) {
+  if (target.hero) return move.launch ? 5 : 3;
+  if (move.damage >= 26) return 9;
+  if (move.pose === 'finish' || move.cost) return 8;
+  if (move.launch) return 7;
+  if (move.pose === 'hook' || move.damage >= 18) return 6;
+  return move.pose !== 'jab' && move.damage >= 10 ? 5 : 4;
+}
+
 function hitSound(move, target) {
   if (move === strikes.body) return 'crash';
   if (move === strikes.knife || move === strikes.shuriken) return 'blade';
@@ -366,13 +378,22 @@ function damage(world, attacker, target, move) {
   target.reaction = move.gut || move.pose === 'cross' ? 'gut' : 'hurt';
   if (!target.hero) world.focusOn?.(target);
   const armor = !move.team && target.hp > 0 && ((target.kind === 'heavy' && target.mode === 'wind') ||
-    (target.boss && ['wind', 'rush', 'leap', 'dash', 'spin', 'slam'].includes(target.mode)));
+    (target.boss && (target.breakout || bossArmoredMoves.has(target.mode))));
+  const freeze = hitstop(move, target);
   if (!armor) {
     target.attack = null;
     target.queued = 0;
     target.vy = 0;
     target.telegraph = false;
-    if (target.kind) { target.mode = 'approach'; target.cooldown = enemyTicks(25, difficultyFor(world.difficulty)); }
+    if (!target.hero) {
+      target.mode = 'approach';
+      target.timer = 0;
+      target.cooldown = enemyTicks(25, difficultyFor(world.difficulty));
+      if (target.boss && target.hp && !target.breakout) {
+        target.staggers = (target.staggers ?? 0) + 1;
+        if (target.staggers >= BOSS_STAGGER_LIMIT) target.breakout = BOSS_BREAKOUT_TICKS;
+      }
+    }
     if (juggle) {
       target.juggleCount++;
       target.down = target.hp ? 26 : 45;
@@ -394,9 +415,12 @@ function damage(world, attacker, target, move) {
         world.callout?.('HOME RUN!', target.x, target.y, 48);
       }
     } else {
-      target.stun = target.kind ? 12 : 16;
+      target.stun = target.hero ? 16
+        : target.boss ? freeze <= 4 ? 23 : freeze === 5 ? 24 : 26
+          : freeze <= 4 ? 24 : freeze === 5 ? 27 : 30;
       target.vx = dir(target.x - attacker.x) * (move.push ?? .65);
     }
+    if (!target.hero) target.pose = target.down ? 'down' : 'hurt';
   }
   if (target.hero) {
     if (target.down) dropWeapon(world, target);
@@ -411,13 +435,11 @@ function damage(world, attacker, target, move) {
     if (!move.superFree) chargeSuper(world, hero);
     if (!target.hp) world.defeat(target, way);
   }
-  const heavyArmor = armor && target.kind === 'heavy';
-  if (guarding || heavyArmor) world.particle('label', target.x, target.y, target.z + 42, guarding ? 'GUARD BREAK' : 'ARMOR');
+  if (guarding || armor) world.particle('label', target.x, target.y, target.z + 42, armor ? 'ARMOR' : 'GUARD BREAK');
   if (!move.team) {
-    const effect = heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch';
-    world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
-      move.launch ? move.damage >= 26 ? 7 : 5 : 3, effect, way,
-      heavyArmor || guarding ? effect : hitSound(move, target));
+    const effect = armor ? 'armor' : guarding ? 'break' : move.launch || move.cost ? 'heavy' : 'punch';
+    world.impact(target.x, target.y, target.z + 20, armor ? 'block' : 'spark',
+      freeze, effect, way, armor || guarding ? effect : hitSound(move, target));
   }
   return true;
 }
@@ -779,7 +801,7 @@ function strikeHeld(world, hero, move) {
   world.focusOn?.(target);
   world.registerHit(hero);
   chargeSuper(world, hero);
-  world.impact(target.x, target.y, 20, 'spark', 3, 'punch', hero.facing, 'cross');
+  world.impact(target.x, target.y, 20, 'spark', 5, 'punch', hero.facing, 'cross');
   if (target.hp) return;
   releaseGrab(hero);
   Object.assign(target, { down: 45, vx: hero.facing * 2.4, vz: 2.2, facing: -hero.facing, bounce: true, pose: 'down' });
@@ -805,7 +827,7 @@ function throwTarget(world, hero, move) {
   world.registerHit(hero);
   chargeSuper(world, hero);
   if (!target.hp) world.defeat(target, way);
-  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 'throw');
+  world.impact(target.x, target.y, 16, 'spark', 8, 'heavy', way, 'throw');
 }
 
 // A thrown body knocks over everyone it flies through.
@@ -1161,6 +1183,7 @@ function phaseTransition(world, enemy) {
   enemy.stun = enemy.down = enemy.z = enemy.vz = enemy.vx = 0;
   enemy.wallBounced = false;
   enemy.juggleCount = 0;
+  enemy.staggers = enemy.breakout = 0;
   world.shockwave(enemy.x, enemy.y, true);
   world.particle('label', enemy.x, enemy.y, 85, enemy.phase === 2 ? 'PHASE 2' : 'FINAL PHASE');
   world.sound('roar');
@@ -1305,6 +1328,14 @@ export function updateEnemy(world, enemy, index) {
     return;
   }
   if (!hero) return;
+  if (enemy.boss) {
+    enemy.staggers = 0;
+    if (enemy.breakout) {
+      // Give the boss a turn only after the fourth hit's reaction has played out.
+      if (enemy.breakout === BOSS_BREAKOUT_TICKS) enemy.cooldown = 0;
+      enemy.breakout--;
+    }
+  }
   const dx = hero.x - enemy.x;
   const dy = hero.y - enemy.y;
   const info = stats[enemy.kind];

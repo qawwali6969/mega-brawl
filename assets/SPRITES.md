@@ -30,6 +30,10 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 3. Save it as `assets/raw/<name>_react.png` (not committed) and run `python3 assets/generate_reactions.py`. It scales, outlines, matches the palette and packs the row without moving existing frames.
 4. Run `node --test` and look at the frame in the game at 320x224, not at the generator's size.
 
+## Grab poses
+
+A held foe is drawn in its `hurt` frame just behind the hero, so the `grab` fists must close on its collar. Give the generator the hero's `idle` frame and ask for two figures on flat magenta: the neutral stance, then the hold with straight arms and closed fists. Save it as `assets/raw/<hero>_grab.png` (not committed), run `python3 assets/generate_grabs.py` and set `hold` in `heroes` (`src/entities.js`) to the reach from the feet to the fists.
+
 ## Weapon poses
 
 `<hero>_armed.png` draws each hero with every weapon in hand: ready, walking, jumping, dodging and attacking. `drawActor` uses it while a weapon is held or swung; grabs and hits still use the unarmed sheet. `steps` in `weapons` (`src/entities.js`) lists the ticks at which an attack moves to its next frame.

@@ -36,6 +36,7 @@ function swingFrame(move, tick) {
   return tick < move.frame + tail ? 2 : 3;
 }
 
+const HEAVE_TICKS = 4;
 function heroFrame(entity, tick) {
   const { pose } = entity;
   const move = entity.attack?.move.pose === pose ? entity.attack.move : null;
@@ -47,7 +48,11 @@ function heroFrame(entity, tick) {
     if (move) return [pose, swingFrame(move, entity.attack.tick)];
     return [pose, entity.hero ? 3 : Math.floor(tick / 6) % 4];
   }
-  if (pose === 'throw') return [pose, move && entity.attack.tick < move.frame ? 0 : 1];
+  if (pose === 'throw') {
+    if (!move || entity.attack.tick >= move.frame) return [pose, 1];
+    // The fists stay on the foe until the heave.
+    return entity.attack.tick < move.frame - HEAVE_TICKS ? ['grab', 0] : [pose, 0];
+  }
   if (pose === 'air') return ['jump', entity.vz > 1 ? 0 : 1];
   if (pose === 'dodge') return ['dodge', Math.floor(tick / 4) % 2];
   if (pose === 'dive') return ['dive', 0];

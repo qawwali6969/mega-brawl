@@ -47,3 +47,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 - Draw recolored effects in the five flat tones listed there; `gen_fx.py` swaps them for each palette.
 - Never scale an effect at run time. Add a `_large` or `_small` strip instead, or its pixels stop matching the fighters.
 - Every combat word is its own sprite. A new callout needs a `call_<word>.png`; a status word without a `label_<word>.png` falls back to the pixel font.
+
+## Touch controls
+
+`assets/sprites/touch` holds the on-screen buttons and joystick, laid out by `style.css`. To redo them, save transparent sheets as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row) and `assets/raw/touch_stick.png` (base, then ball; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.

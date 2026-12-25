@@ -66,55 +66,66 @@ button b { color: #f6c475; }
     -webkit-touch-callout: none;
   }
   .joystick {
-    width: clamp(54px, 24dvh, 124px);
+    width: clamp(84px, 31dvh, 148px);
     aspect-ratio: 1;
     display: grid;
     place-items: center;
     pointer-events: auto;
-    border: 1px solid #9ae8f79c;
     border-radius: 50%;
-    backdrop-filter: blur(2px);
-    background:
-      linear-gradient(#a1daed35, #a1daed35) center / 1px 100% no-repeat,
-      linear-gradient(#a1daed35, #a1daed35) center / 100% 1px no-repeat,
-      rgba(12, 24, 47, .42);
-    box-shadow: inset 0 0 12px #9ae8f738;
+    background: url("assets/sprites/touch/base.png") center / 100% 100% no-repeat;
+    image-rendering: pixelated;
+    opacity: .9;
   }
   .joystick-thumb {
-    width: 40%;
+    width: 47%;
     aspect-ratio: 1;
-    border: 2px solid #bcf2ffcb;
-    border-radius: 50%;
-    background: #6ccae76b;
+    background: url("assets/sprites/touch/ball.png") center / 100% 100% no-repeat;
+    image-rendering: pixelated;
     transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
     pointer-events: none;
   }
+  /* Attack fills the corner; the other buttons sit on an arc around its centre. */
   .actions {
-    --size: clamp(35px, 12dvh, 64px);
-    display: grid;
-    grid-template-columns: repeat(2, var(--size));
-    gap: 4px 7px;
-    transform: translateX(-3px);
+    --big: clamp(96px, 32dvh, 156px);
+    --small: calc(var(--big) * .62);
+    --reach: calc((var(--big) + var(--small)) / 2 + 7px);
+    position: relative;
+    width: calc(var(--big) / 2 + var(--reach) + var(--small) / 2);
+    aspect-ratio: 1;
   }
   .actions button {
+    --size: var(--small);
+    position: absolute;
+    right: calc((var(--big) - var(--size)) / 2 + var(--reach) * var(--left, 0));
+    bottom: calc((var(--big) - var(--size)) / 2 + var(--reach) * var(--up, 0));
     width: var(--size);
     aspect-ratio: 1;
     padding: 0;
-    border-color: #bfb6fa9c;
+    border: 0;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 28%, rgba(150, 128, 210, .6), rgba(35, 23, 54, .55) 60%);
-    box-shadow: inset 0 -3px 0 #07061980, 0 2px 0 #07061980;
-    backdrop-filter: blur(2px);
-    color: #fff4cf;
+    background: url("assets/sprites/touch/buttons.png") var(--column) 0 / 400% 200% no-repeat;
+    box-shadow: none;
+    image-rendering: pixelated;
+    font-size: 0;
+    opacity: .9;
     pointer-events: auto;
-    text-shadow: 0 1px 3px #090910;
   }
-  .actions button[data-action="attack"] { border-color: #ffb68ccf; background: radial-gradient(circle at 35% 28%, rgba(240, 130, 100, .65), rgba(106, 37, 33, .55) 60%); }
-  .actions button[data-action="dodge"] { border-color: #94e7f7b8; }
-  .actions button[data-active] { background: #665493de; border-color: #f6c475; }
-  .arcade[data-mode="select"] .actions { grid-template-columns: var(--size); }
+  .actions button[data-action="attack"] { --size: var(--big); --column: 0%; }
+  .actions button[data-action="jump"] { --left: 1; --column: calc(100% / 3); }
+  .actions button[data-action="special"] { --up: 1; --column: calc(200% / 3); }
+  .actions button[data-action="dodge"] { --left: .7071; --up: .7071; --column: 100%; }
+  .actions button:is([data-active], :active) { background-position-y: 100%; transform: none; opacity: 1; }
+  /* Menus keep the controls small enough to leave their text readable. */
+  .arcade:is([data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .joystick { width: clamp(48px, 17dvh, 86px); }
+  .arcade:is([data-mode="select"], [data-mode="stage"], [data-mode="initials"]) .actions {
+    --big: clamp(48px, 16dvh, 82px);
+    --small: calc(var(--big) * .85);
+    height: var(--big);
+    aspect-ratio: auto;
+  }
+  .arcade[data-mode="select"] .actions { width: var(--big); }
   .arcade[data-mode="select"] .actions button:not([data-action="attack"]) { display: none; }
-  .arcade:is([data-mode="stage"], [data-mode="initials"]) .joystick { width: clamp(48px, 17dvh, 86px); }
+  .arcade:is([data-mode="stage"], [data-mode="initials"]) .actions button[data-action="dodge"] { --left: 1; --up: 0; }
   .arcade:is([data-mode="stage"], [data-mode="initials"]) .actions button:is([data-action="special"], [data-action="jump"]) { display: none; }
   .arcade[data-mode="initials"][data-coop="guest"] .touch { display: none; }
 }

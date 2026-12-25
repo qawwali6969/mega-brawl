@@ -702,7 +702,7 @@ function chooseOptions() {
 }
 
 function chooseStage() {
-  if (tap('dodge')) return openOptions('back');
+  if (tap('dodge') || tap('back')) return openOptions('back');
   const dx = (tap('right') > 0) - (tap('left') > 0);
   const dy = (tap('down') > 0) - (tap('up') > 0);
   if (dx || dy) {

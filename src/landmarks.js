@@ -21,8 +21,8 @@ const pieces = [
   }], [76, (ctx, x, tick) => {
     const [left, top] = stand(ctx, 'landmark_0_1', x, 76, tick % 90 < 45 ? 0 : 1);
     const beam = Math.sin(tick / 40), reach = Math.floor(Math.abs(beam) * 5);
-    if (reach) spr(ctx, 'landmark_0_1_beam', left + (beam < 0 ? 15 : 40), top + 13, { index: reach - 1, flip: beam < 0 });
-    label(ctx, 'PIER 9', left + 28, top + 96, tick % 100 < 90 ? '#bcffe6' : '#3d6c6a');
+    if (reach) spr(ctx, 'landmark_0_1_beam', left + (beam < 0 ? 13 : 34), top + 10, { index: reach - 1, flip: beam < 0 });
+    label(ctx, 'PIER 9', left + 24, top + 81, tick % 100 < 90 ? '#bcffe6' : '#3d6c6a');
   }]],
   [[96, (ctx, x, tick) => {
     const [left, top] = stand(ctx, 'landmark_1_0', x, 96);
@@ -79,7 +79,7 @@ const pieces = [
   }], [104, (ctx, x, tick) => {
     const phase = tick % 150;
     const [left, top] = stand(ctx, 'landmark_7_1', x, 104, phase < 12 ? 1 : phase < 110 ? 0 : 2);
-    label(ctx, 'KRONOS', left + 31, top + 109, '#fff0bc');
+    label(ctx, 'KRONOS', left + 26, top + 92, '#fff0bc');
   }]],
 ];
 

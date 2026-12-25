@@ -35,7 +35,7 @@ test('buffered light hits flow into a hitstop and knockdown finisher', () => {
   assert.equal(world.hero.chain, 4);
   assert.equal(enemy.hp, 66 - 9 - 12 - 13 - 23);
   assert.ok(enemy.down && enemy.vx > 0 && enemy.vz > 0);
-  assert.deepEqual(world.impacts, [['spark', 3], ['spark', 3], ['spark', 3], ['spark', 5]]);
+  assert.deepEqual(world.impacts, [['spark', 4], ['spark', 5], ['spark', 6], ['spark', 8]]);
   assert.deepEqual(world.sounds, ['whoosh', 'punch', 'whoosh', 'cross', 'whoosh', 'cross', 'swing', 'finish']);
 });
 
@@ -66,7 +66,107 @@ test('dive stays active on descent and connects only once per foe', () => {
   assert.equal(enemy.hp, 66 - 17);
   assert.equal(world.hero.z, 0);
   assert.ok(enemy.down);
-  assert.deepEqual(world.impacts, [['spark', 5]]);
+  assert.deepEqual(world.impacts, [['spark', 7]]);
+});
+
+test('all three buffered combos interrupt an active strike and keep enemies in hitstun until knockdown', () => {
+  for (const kind of roster) {
+    const foe = Object.assign(makeEnemy('brawler', 115, 184, 0, -1), {
+      hp: 100, mode: 'strike', timer: 25, telegraph: true,
+    });
+    const world = duel(kind, [foe]);
+    let hits = 0;
+    for (let tick = 0; tick < 90 && hits < 4; tick++) {
+      if (hits) assert.ok(foe.stun > 0, `${kind}: recovered after hit ${hits} at tick ${tick}`);
+      world.tick++;
+      updateHero(world, nobody, key => key === 'attack' && tick < 4);
+      updateEnemy(world, foe, 0);
+      if (world.combo !== hits) {
+        hits = world.combo;
+        assert.equal(foe.mode, 'approach');
+        assert.equal(foe.timer, 0);
+        assert.equal(foe.telegraph, false);
+        assert.ok(foe.cooldown > 0);
+      }
+      assert.equal(world.hero.hp, world.hero.maxHP);
+    }
+    assert.equal(hits, 4, kind);
+    assert.equal(foe.hp, 100 - heroes[kind].combo.reduce((sum, move) => sum + move.damage, 0));
+    assert.ok(foe.down);
+  }
+});
+
+test('a boss windup is interruptible and the slowest combo reaches its finisher', () => {
+  const boss = Object.assign(makeEnemy('boss', 115, 184, 0, -1), {
+    mode: 'wind', timer: 6, pattern: 'rush', telegraph: true,
+  });
+  const world = duel('goran', [boss]);
+  for (let tick = 0; tick < 90 && world.combo < 4; tick++) {
+    if (world.combo) assert.ok(boss.stun > 0);
+    world.tick++;
+    updateHero(world, nobody, key => key === 'attack' && tick < 4);
+    updateEnemy(world, boss, 0);
+    if (world.combo) {
+      assert.equal(boss.mode, 'approach');
+      assert.equal(boss.timer, 0);
+      assert.equal(boss.telegraph, false);
+      assert.ok(boss.cooldown > 0);
+    }
+    assert.equal(world.hero.hp, world.hero.maxHP);
+  }
+  assert.equal(world.combo, 4);
+  assert.ok(boss.down);
+  assert.deepEqual(world.impacts.at(-1), ['spark', 9]);
+});
+
+test('a boss can act after four consecutive staggers and becomes interruptible again', () => {
+  const boss = Object.assign(makeEnemy('boss', 115, 184, 0, -1), { mode: 'approach' });
+  const world = duel('goran', [boss]);
+  const jab = heroes.goran.combo[0];
+  const jabFromNeutral = frames => {
+    world.hero.chainTimer = 0;
+    for (let tick = 0; tick < frames; tick++) {
+      world.tick++;
+      updateHero(world, nobody, action => tick === 0 && action === 'attack');
+      updateEnemy(world, boss, 0);
+    }
+  };
+  for (let hit = 1; hit <= 4; hit++) {
+    jabFromNeutral(jab.duration);
+    assert.equal(boss.hp, boss.maxHP - hit * jab.damage);
+    assert.equal(boss.pose, 'hurt');
+    assert.ok(boss.stun > 0);
+  }
+  jabFromNeutral(jab.duration);
+  assert.equal(boss.hp, boss.maxHP - 5 * jab.damage);
+  assert.equal(boss.stun, 0);
+  assert.equal(boss.mode, 'wind');
+  assert.deepEqual(world.impacts.at(-1), ['block', 4]);
+
+  for (let tick = 0; tick < 48 && boss.mode !== 'rush'; tick++) updateEnemy(world, boss, 0);
+  assert.equal(boss.mode, 'rush');
+  world.hero.y = TOP;
+  for (let tick = 0; tick < 30 && boss.mode === 'rush'; tick++) updateEnemy(world, boss, 0);
+  assert.equal(boss.mode, 'recover');
+  Object.assign(world.hero, { x: boss.x + 15, y: boss.y, facing: -1 });
+  jabFromNeutral(jab.frame);
+  assert.equal(boss.hp, boss.maxHP - 6 * jab.damage);
+  assert.ok(boss.stun > 0);
+  assert.equal(boss.mode, 'approach');
+});
+
+test('committed boss attacks and heavy windups retain armor without nullifying damage', () => {
+  for (const [kind, mode] of [['boss', 'rush'], ['boss', 'leap'], ['boss', 'dash'], ['boss', 'spin'], ['boss', 'slam'], ['heavy', 'wind']]) {
+    const foe = Object.assign(makeEnemy(kind, 115, 184, 0, -1), { mode, timer: 12, telegraph: mode === 'wind' });
+    const world = arena([foe]);
+    heroFrames(world, heroes.rivet.combo[0].frame, new Map([[0, 'attack']]));
+    assert.equal(foe.hp, foe.maxHP - heroes.rivet.combo[0].damage);
+    assert.equal(foe.mode, mode);
+    assert.equal(foe.timer, 12);
+    assert.equal(foe.stun, 0);
+    assert.equal(foe.telegraph, mode === 'wind');
+    assert.deepEqual(world.impacts, [['block', 4]]);
+  }
 });
 
 test('boss alternates rush and slam and shortens the windup below half HP', () => {
@@ -680,7 +780,7 @@ test('heavy knockback rebounds once per launch from both screen edges', () => {
     assert.equal(foe.vx, -facing * heroes.rivet.special.launch * .65);
     assert.ok(foe.vz >= 3.2 && foe.z >= 2 && foe.wallBounced && foe.bounce);
     assert.deepEqual(labels, ['-10 HP', 'WALL BOUNCE']);
-    assert.deepEqual(world.impacts, [['spark', 5], ['block', 3]]);
+    assert.deepEqual(world.impacts, [['spark', 8], ['block', 3]]);
 
     foe.vx = facing * 4;
     updateEnemy(world, foe, 0);

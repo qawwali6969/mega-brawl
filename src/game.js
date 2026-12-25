@@ -1588,7 +1588,7 @@ function scene() {
     if (x < -36 || x > VIEW_W + 36) continue;
     if (kind === 'actor') {
       // Whoever was just struck rattles in place while the hit is held.
-      const rattle = world.freeze && obj.hitFlash >= 4 ? clock % 4 < 2 ? 2 : -2 : 0;
+      const rattle = world.freeze && obj.hitFlash >= 4 ? (clock % 4 < 2 ? 1 : -1) * (world.freeze >= 6 ? 3 : 2) : 0;
       actorGround(obj, x + rattle, y);
     }
     else if (kind === 'fx') drawParticle(obj, x, y);

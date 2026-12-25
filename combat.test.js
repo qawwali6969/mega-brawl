@@ -1781,3 +1781,22 @@ test('a hero overlapped by a boss is held in place, never pushed back', () => {
     assert.ok(world.hero.x < 234, 'the hero can still walk out');
   }
 });
+
+test("a held foe hangs from the hero's fists until the heave", async () => {
+  const { frameFor } = await import('./src/actors.js');
+  const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  for (const [kind, { hold, throw: toss }] of Object.entries(heroes)) {
+    const [[, , width, , anchor]] = manifest[kind].grab;
+    assert.ok(Math.abs(width - anchor - hold) <= 2, `${kind}'s fists reach the foe`);
+    const foe = Object.assign(makeEnemy('brawler', 116, 184, 0, -1), { mode: 'approach' });
+    const world = arena([foe]);
+    world.hero = makeHero(100, 184, kind);
+    heroFrames(world, 1, undefined, key => key === 'right');
+    assert.equal(foe.x - world.hero.x, hold);
+    assert.ok(foe.y < world.hero.y, 'the fists are drawn over the foe');
+    heroFrames(world, toss.frame - 5, new Map([[0, 'attack']]));
+    assert.deepEqual(frameFor(world.hero, 0), ['grab', 0]);
+    heroFrames(world, 1);
+    assert.deepEqual(frameFor(world.hero, 0), ['throw', 0]);
+  }
+});

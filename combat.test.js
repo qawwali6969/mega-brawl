@@ -184,13 +184,11 @@ test('loot respects pickup age, proximity, hero state, and weapon refill rules',
 });
 
 test('pipe and bat use distinct hitboxes and spend one use per connecting swing', () => {
-  for (const [kind, expectedDamage, reach, depth, height] of [
-    ['pipe', 20, 40, 12, 15], ['bat', 26, 36, 15, 16],
-  ]) {
+  for (const kind of ['pipe', 'bat']) {
     const move = weapons[kind];
     const hit = Array.from({ length: 3 }, () => {
-      const enemy = makeEnemy('heavy', 100 + reach, 184 + depth, 0, -1);
-      enemy.z = height;
+      const enemy = makeEnemy('heavy', 100 + move.range, 184 + move.depth, 0, -1);
+      enemy.z = move.height;
       return enemy;
     });
     const miss = ['x', 'y', 'z'].map((axis, i) => ({ ...hit[i], [axis]: hit[i][axis] + 1 }));
@@ -204,11 +202,10 @@ test('pipe and bat use distinct hitboxes and spend one use per connecting swing'
     world.hero.weapon = { kind, uses: move.uses, maxUses: move.uses };
     heroFrames(world, move.frame - 1, attack);
     assert.equal(world.hero.attack.move, move);
-    assert.equal(world.hero.pose, move.pose);
-    assert.equal(world.hero.weapon.uses, move.uses);
+    assert.equal(world.hero.pose, kind);
     assert.equal(hit[0].hp, 66);
     heroFrames(world, 1);
-    assert.ok(hit.every(enemy => enemy.hp === 66 - expectedDamage));
+    assert.ok(hit.every(enemy => enemy.hp === 66 - move.damage));
     assert.ok(miss.every(enemy => enemy.hp === 66));
     assert.equal(Boolean(hit[0].down), kind === 'bat');
     assert.deepEqual(broken, [prop]);
@@ -216,22 +213,137 @@ test('pipe and bat use distinct hitboxes and spend one use per connecting swing'
     heroFrames(world, move.duration - move.frame);
     assert.equal(world.hero.attack, null);
     world.enemies = [];
-    heroFrames(world, move.duration, attack);
+    heroFrames(world, 40, attack);
     assert.equal(world.hero.weapon.uses, move.uses - 1);
     for (let i = move.uses - 1; i > 0; i--) {
       world.props.push({ ...prop, broken: false });
-      heroFrames(world, move.duration, attack);
+      heroFrames(world, 40, attack);
       assert.equal(world.hero.weapon?.uses ?? 0, i - 1);
     }
     assert.equal(world.hero.weapon, null);
-    assert.deepEqual(labels, ['BROKE!']);
+    assert.equal(labels.at(-1), 'BROKE!');
 
     const blocker = makeEnemy('blocker', 125, 184, 0, -1);
     const guarded = arena([blocker]);
     guarded.hero.weapon = { kind, uses: move.uses, maxUses: move.uses };
     heroFrames(guarded, move.duration, attack);
-    assert.equal(blocker.hp, kind === 'bat' ? 42 - expectedDamage : 42);
+    assert.equal(blocker.hp, kind === 'bat' ? 42 - move.damage : 42);
     assert.equal(guarded.hero.weapon.uses, move.uses - 1);
+  }
+});
+
+test('a second pipe hit in rhythm smashes overhead; a late one starts over', () => {
+  const { pipe } = weapons;
+  const foe = makeEnemy('heavy', 125, 184, 0, -1);
+  const world = arena([foe]);
+  world.hero.weapon = { kind: 'pipe', uses: 8, maxUses: 8 };
+  heroFrames(world, pipe.duration + pipe.next.frame, new Map([[0, 'attack'], [8, 'attack']]));
+  assert.equal(world.hero.attack.move, pipe.next);
+  assert.equal(foe.hp, 66 - pipe.damage - pipe.next.damage);
+  assert.ok(foe.down);
+  assert.equal(world.hero.weapon.uses, 6);
+  heroFrames(world, pipe.next.duration);
+  heroFrames(world, 1, new Map([[0, 'attack']]));
+  assert.equal(world.hero.attack.move, pipe);
+  heroFrames(world, 40);
+  heroFrames(world, 1, new Map([[0, 'attack']]));
+  assert.equal(world.hero.attack.move, pipe);
+});
+
+test('a pipe that breaks on its first swing leaves the next punch a jab', () => {
+  const world = arena([makeEnemy('heavy', 125, 184, 0, -1)]);
+  world.hero.weapon = { kind: 'pipe', uses: 1, maxUses: 8 };
+  heroFrames(world, weapons.pipe.duration + 1, new Map([[0, 'attack'], [8, 'attack']]));
+  assert.equal(world.hero.weapon, null);
+  assert.equal(world.hero.attack.move, heroes.rivet.combo[0]);
+});
+
+test('a bat sends its victim bowling, but never a boss', () => {
+  const victim = makeEnemy('heavy', 125, 184, 0, -1), boss = makeEnemy('boss', 125, 184, 0, -1);
+  const world = arena([victim, boss]);
+  world.hero.weapon = { kind: 'bat', uses: 5, maxUses: 5 };
+  heroFrames(world, weapons.bat.frame, new Map([[0, 'attack']]));
+  assert.equal(victim.thrownBy, world.hero);
+  assert.ok(victim.vx > 5);
+  assert.ok(boss.hp < boss.maxHP);
+  assert.equal(boss.thrownBy, undefined);
+});
+
+test('a bat returns shots flying at the hero and leaves the rest alone', () => {
+  const world = arena();
+  const shot = { sprite: 'shuriken', x: 135, y: 184, z: 20, vx: -2, vy: 1, facing: -1, ttl: 40 };
+  const passing = { ...shot, vx: 2 }, wide = { ...shot, y: 201 }, bomb = { ...shot, sprite: 'firebomb' };
+  world.projectiles.push(shot, passing, wide, bomb);
+  world.hero.weapon = { kind: 'bat', uses: 5, maxUses: 5 };
+  heroFrames(world, weapons.bat.frame, new Map([[0, 'attack']]));
+  assert.equal(shot.owner, 'hero');
+  assert.equal(world.hero.weapon.uses, 4);
+  assert.equal(shot.vx, 3);
+  assert.ok([passing, wide, bomb].every(other => !other.owner));
+  const foe = makeEnemy('heavy', shot.x + 10, 184, 0, -1);
+  world.enemies.push(foe);
+  assert.equal(updateProjectile(world, shot), false);
+  assert.equal(foe.hp, 46);
+});
+
+test('a knife stabs a close foe through a guard and flies at a distant one', () => {
+  const { knife } = weapons;
+  const near = makeEnemy('blocker', 125, 184, 0, -1);
+  const world = arena([near]);
+  world.hero.weapon = { kind: 'knife', uses: 3, maxUses: 3 };
+  heroFrames(world, knife.close.duration, new Map([[0, 'attack']]));
+  assert.equal(near.hp, 42 - knife.close.damage);
+  assert.equal(world.projectiles.length, 0);
+  assert.equal(world.hero.weapon.uses, 2);
+  near.x = 180;
+  heroFrames(world, knife.frame, new Map([[0, 'attack']]));
+  assert.equal(world.projectiles.length, 1);
+});
+
+test('a missed knife lands as a pickup worth one throw; a hit one is spent', () => {
+  const world = arena();
+  const fly = x => ({ owner: 'hero', sprite: 'knife', move: weapons.knife, x, y: 184, z: 22, vx: 5.8, vy: 0, facing: 1, ttl: 2 });
+  const missed = fly(150);
+  assert.equal(updateProjectile(world, missed), true);
+  assert.equal(updateProjectile(world, missed), false);
+  assert.equal(world.drops.length, 1);
+  assert.equal(world.drops[0].uses, 1);
+  world.enemies.push(makeEnemy('heavy', 156, 184, 0, -1));
+  assert.equal(updateProjectile(world, fly(150)), false);
+  assert.equal(world.drops.length, 1);
+});
+
+test('a knockdown shakes the weapon loose with its uses; a light hit does not', () => {
+  const world = arena();
+  world.hero.weapon = { kind: 'bat', uses: 2, maxUses: 5 };
+  const shot = sprite => ({ sprite, x: 100, y: 184, z: 0, vx: 0, facing: 1, ttl: 9 });
+  updateProjectile(world, shot('knife'));
+  assert.equal(world.hero.weapon.uses, 2);
+  world.hero.invuln = 0;
+  world.hero.hp = 1;
+  updateProjectile(world, shot('knife'));
+  assert.equal(world.hero.weapon, null);
+  assert.deepEqual([world.drops[0].sprite, world.drops[0].uses], ['bat', 2]);
+});
+
+test('every hero has drawn frames for each weapon attack and carried pose', () => {
+  const root = new URL('./assets/sprites/', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root)));
+  for (const hero of Object.keys(heroes)) {
+    const frames = manifest[hero + '_armed'];
+    const png = readFileSync(new URL(hero + '_armed.png', root));
+    const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+    for (const [kind, move] of Object.entries(weapons)) {
+      for (const attack of [move, move.next, move.close].filter(Boolean)) {
+        assert.equal(frames[attack.pose].length, attack.steps.length + 1, `${hero}/${attack.pose}`);
+      }
+      for (const [pose, count] of Object.entries({ idle: 2, walk: 6, jump: 2, dodge: 2, land: 1, dive: 1 })) {
+        assert.equal(frames[kind + '_' + pose].length, count, `${hero}/${kind}_${pose}`);
+      }
+    }
+    for (const [x, y, w, h, anchor] of Object.values(frames).flat()) {
+      assert.ok(x + w <= width && y + h <= height && anchor >= 0 && anchor <= w);
+    }
   }
 });
 
@@ -248,7 +360,7 @@ test('thrown knives spend a use on release and hit foes or props, never the hero
   heroFrames(world, 1);
   const [knife] = world.projectiles;
   assert.deepEqual(knife, {
-    owner: 'hero', sprite: 'knife', move, x: 114, y: 184, z: 22,
+    owner: 'hero', sprite: 'knife', move, x: 122, y: 184, z: 34,
     vx: 5.8, vy: 0, facing: 1, ttl: 55,
   });
   assert.equal(world.hero.weapon.uses, 2);
@@ -267,9 +379,9 @@ test('thrown knives spend a use on release and hit foes or props, never the hero
   assert.equal(world.hero.hp, 100);
 
   heroFrames(world, move.duration - move.frame);
-  heroFrames(world, move.duration, attack);
   world.enemies = [];
-  const prop = { x: world.hero.x + 32, y: 184, z: 0, sprite: 'barrel' };
+  heroFrames(world, move.duration, attack);
+  const prop = { x: world.hero.x + 40, y: 184, z: 0, sprite: 'barrel' };
   world.props.push(prop);
   const second = world.projectiles[1];
   assert.equal(updateProjectile(world, second), true);

@@ -517,7 +517,7 @@ test('nine-slice panels reuse the same raster at different positions after the a
 test('every combat word has a drawn sprite that fits the screen', async () => {
   const { frame, frameCount } = await import('./src/art.js');
   const { labelSprite } = await import('./src/vfx.js');
-  for (const word of ['POW!', 'BAM!', 'BOOM!', 'KO!', 'K.O.!', 'REVIVED!', 'TEAM SUPER!']) {
+  for (const word of ['POW!', 'BAM!', 'BOOM!', 'HOME RUN!', 'KO!', 'K.O.!', 'REVIVED!', 'TEAM SUPER!']) {
     const draws = [];
     const ctx = { drawImage: (...args) => draws.push(args) };
     drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 0, 100, VIEW_W);

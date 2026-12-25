@@ -250,6 +250,14 @@ test('a second pipe hit in rhythm smashes overhead; a late one starts over', () 
   assert.equal(world.hero.attack.move, pipe);
 });
 
+test('a pipe that breaks on its first swing leaves the next punch a jab', () => {
+  const world = arena([makeEnemy('heavy', 125, 184, 0, -1)]);
+  world.hero.weapon = { kind: 'pipe', uses: 1, maxUses: 8 };
+  heroFrames(world, weapons.pipe.duration + 1, new Map([[0, 'attack'], [8, 'attack']]));
+  assert.equal(world.hero.weapon, null);
+  assert.equal(world.hero.attack.move, heroes.rivet.combo[0]);
+});
+
 test('a bat sends its victim bowling, but never a boss', () => {
   const victim = makeEnemy('heavy', 125, 184, 0, -1), boss = makeEnemy('boss', 125, 184, 0, -1);
   const world = arena([victim, boss]);
@@ -269,6 +277,7 @@ test('a bat returns shots flying at the hero and leaves the rest alone', () => {
   world.hero.weapon = { kind: 'bat', uses: 5, maxUses: 5 };
   heroFrames(world, weapons.bat.frame, new Map([[0, 'attack']]));
   assert.equal(shot.owner, 'hero');
+  assert.equal(world.hero.weapon.uses, 4);
   assert.equal(shot.vx, 3);
   assert.ok([passing, wide, bomb].every(other => !other.owner));
   const foe = makeEnemy('heavy', shot.x + 10, 184, 0, -1);

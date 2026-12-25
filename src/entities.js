@@ -497,12 +497,21 @@ function heroAttack(world, hero, move, hit) {
 function useWeapon(world, hero, move) {
   if (hero.weapon && --hero.weapon.uses <= 0) {
     hero.weapon = null;
+    hero.chain = hero.chainTimer = 0;
     if (move.kind === 'melee') world.particle('label', hero.x, hero.y, 42, 'BROKE!');
   }
 }
 
+// A swing costs one use however many foes, props and shots it connects with.
+function spendSwing(world, hero, attack) {
+  if (attack.spent) return;
+  attack.spent = true;
+  useWeapon(world, hero, attack.move);
+}
+
 // A bat sends anything thrown at it straight back.
 function reflectShots(world, hero, move) {
+  let returned = false;
   for (const shot of world.projectiles ?? []) {
     if (shot.owner === 'hero' || shot.sprite === 'fire' || shot.sprite === 'firebomb') continue;
     const span = (shot.x - hero.x) * hero.facing;
@@ -513,7 +522,9 @@ function reflectShots(world, hero, move) {
     });
     world.impact(shot.x, shot.y, shot.z ?? 22, 'spark', 4, 'heavy', hero.facing);
     world.callout?.('HOME RUN!', hero.x, hero.y, 48);
+    returned = true;
   }
+  return returned;
 }
 
 function weaponMove(world, hero) {
@@ -852,9 +863,9 @@ export function updateHero(world, held, tap, hero = world.hero) {
           heroAttack(world, hero, attack.tick === move.frames.at(-1) ? { ...move, launch: move.finalLaunch } : move, attack.hit);
         }
       } else if (attack.tick === move.frame || (move.air && attack.tick > move.frame && hero.z)) {
-        if (heroAttack(world, hero, move, attack.hit) && move.kind === 'melee') useWeapon(world, hero, move);
+        if (heroAttack(world, hero, move, attack.hit) && move.kind === 'melee') spendSwing(world, hero, attack);
       }
-      if (move.reflect && Math.abs(attack.tick - move.frame) <= move.reflect) reflectShots(world, hero, move);
+      if (move.reflect && Math.abs(attack.tick - move.frame) <= move.reflect && reflectShots(world, hero, move)) spendSwing(world, hero, attack);
       if (move.drift) hero.x += hero.facing * move.drift;
       if (attack.tick >= move.duration) hero.attack = null;
       if (hero.z) hero.y += y * .5;

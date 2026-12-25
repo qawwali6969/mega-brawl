@@ -65,3 +65,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 ## Touch controls
 
 `assets/sprites/touch` holds the on-screen buttons and joystick, laid out by `style.css`. To redo them, save transparent sheets as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row) and `assets/raw/touch_stick.png` (base, then ball; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.
+
+## Browser and home-screen icons
+
+`favicon.ico` and `assets/icons` are cut from two square paintings: `icon.png`, and `maskable.png` with the head and fist inside the central 80% circle that Android may crop to. To redo them, save both in `assets/raw/icons` (not committed), then run `python3 assets/prepare_icons.py assets/raw/icons`. Every size is redrawn on its own pixel grid and enlarged by whole pixels.

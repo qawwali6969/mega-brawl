@@ -588,8 +588,9 @@ test('a double tap then attack lunges with the dash move; one tap or a slow seco
     assert.equal(world.first, blitz, kind);
     assert.equal(foe.hp, 66 - blitz.damage, kind);
     assert.ok(foe.down, kind);
+    assert.equal(run(kind, [0, 1, 18, 19]).world.first, blitz, kind);
     assert.equal(run(kind, [0, 1]).world.first, combo[0], kind);
-    assert.equal(run(kind, [0, 1, 25, 26]).world.first, combo[0], kind);
+    assert.equal(run(kind, [0, 1, 30, 31]).world.first, combo[0], kind);
   }
 });
 

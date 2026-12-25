@@ -865,7 +865,8 @@ function updateDrop(world, hero) {
   }
 }
 
-const DOUBLE_TAP_TICKS = 14, DASH_TICKS = 16;
+// Wide enough for two thumb flicks on the touch stick, which are slower than key presses.
+const DOUBLE_TAP_TICKS = 22, DASH_TICKS = 22;
 // Two quick taps in one direction arm the dash attack.
 function readDoubleTap(hero, x) {
   if (hero.tapTimer) hero.tapTimer--;

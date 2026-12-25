@@ -17,6 +17,7 @@ export function bindInput(touch, command, pauseOnBlur) {
   const document = touch.ownerDocument;
   const window = document.defaultView;
   const joystick = touch.querySelector('.joystick');
+  const zone = joystick.parentElement;
   const thumb = joystick.querySelector('.joystick-thumb');
   const keyboard = new Map();
   const pointers = new Map();
@@ -97,6 +98,12 @@ export function bindInput(touch, command, pauseOnBlur) {
     }
   }
 
+  function anchorStick(event) {
+    const { left, top, width, height } = joystick.getBoundingClientRect();
+    joystick.style.setProperty('--anchor-x', `${event.clientX - left - width / 2}px`);
+    joystick.style.setProperty('--anchor-y', `${event.clientY - top - height / 2}px`);
+  }
+
   function moveStick(event) {
     if (stick?.id !== event.pointerId) return;
     const { left, top, width, height } = joystick.getBoundingClientRect();
@@ -123,6 +130,8 @@ export function bindInput(touch, command, pauseOnBlur) {
     pointers.delete(id);
     if (stick?.id === id) {
       stick = undefined;
+      joystick.style.removeProperty('--anchor-x');
+      joystick.style.removeProperty('--anchor-y');
       thumb.style.removeProperty('--stick-x');
       thumb.style.removeProperty('--stick-y');
     } else if (![...pointers.values()].some(other => other.control === input.control)) {
@@ -154,10 +163,10 @@ export function bindInput(touch, command, pauseOnBlur) {
   window.addEventListener('blur', () => { focused = false; reset(); pauseOnBlur(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });
 
-  for (const control of [joystick, ...touch.querySelectorAll('[data-action]')]) {
+  for (const control of [zone, ...touch.querySelectorAll('[data-action]')]) {
     const action = control.dataset.action;
     control.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || pointers.has(event.pointerId) || (control === joystick && stick)) return;
+      if (event.button !== 0 || pointers.has(event.pointerId) || (control === zone && stick)) return;
       event.preventDefault();
       try {
         control.setPointerCapture(event.pointerId);
@@ -166,7 +175,9 @@ export function bindInput(touch, command, pauseOnBlur) {
         return;
       }
       pointers.set(event.pointerId, { control, action });
-      if (control === joystick) {
+      if (control === zone) {
+        // Menus keep the stick in place and take presses on it directly.
+        if (event.target === zone) anchorStick(event);
         stick = { id: event.pointerId, directions: [] };
         moveStick(event);
       } else {
@@ -179,7 +190,7 @@ export function bindInput(touch, command, pauseOnBlur) {
     });
     if (action) control.addEventListener('click', event => { if (event.detail === 0) queueLocalTap(action); });
   }
-  joystick.addEventListener('pointermove', moveStick);
+  zone.addEventListener('pointermove', moveStick);
   window.addEventListener('pointerup', event => release(event.pointerId));
   window.addEventListener('pointercancel', event => release(event.pointerId));
   touch.addEventListener('contextmenu', event => event.preventDefault());

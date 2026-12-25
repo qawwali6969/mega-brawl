@@ -827,6 +827,11 @@ canvas.addEventListener('click', event => {
   }
 });
 
+// The movement zone covers part of the canvas, so its taps have to advance dialogue too.
+document.querySelector('.move-zone').addEventListener('click', () => {
+  if (mode === 'play' && world.dialogue) command('start');
+});
+
 function shatterWindow(sp) {
   const way = world.hero.x < sp.x ? -1 : 1;
   burst(sp.x, TOP, TOP - sp.y + 18, way, 8, ['#e3fff7', '#94d8e8', '#668bad']);

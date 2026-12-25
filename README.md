@@ -1,7 +1,7 @@
 # mega-brawl
 Mega Brawl 16-bit beat 'em up web game (GitHub Pages)
 
-Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the card again or press HIT. Use the on-screen stick and buttons to move, hit, jump, dodge and use your fighter's special. Turning the screen upright pauses an active fight until you rotate back.
+Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the card again or press HIT. In a fight, press anywhere in the lower left and drag to move: the stick appears under your thumb. Use the buttons on the right to hit, jump, dodge and use your fighter's special. Turning the screen upright pauses an active fight until you rotate back.
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Dodge just before a hit lands for a PERFECT dodge: time slows and your super meter fills. Walk into a foe to grab, then hit to throw them into the crowd. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 

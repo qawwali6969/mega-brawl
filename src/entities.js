@@ -327,7 +327,19 @@ export function dropWeapon(world, hero) {
   if (!hero.weapon) return;
   const { kind, uses } = hero.weapon;
   hero.weapon = null;
+  world.sound('drop');
   (world.drops ??= []).push({ x: limitX(world, hero, hero.x - hero.facing * 16), y: hero.y, sprite: kind, age: 0, uses });
+}
+
+const hitSounds = { cross: 'cross', hook: 'cross', finish: 'finish', pipe: 'pipe', pipe_smash: 'pipeSmash', bat: 'bat', knife: 'blade', knife_stab: 'blade' };
+function hitSound(move, target) {
+  if (move === strikes.body) return 'crash';
+  if (move === strikes.knife || move === strikes.shuriken) return 'blade';
+  if (move === strikes.volt) return 'zap';
+  if (move === strikes.fire || move === strikes.molten) return 'lava';
+  if (move === strikes.grapple) return 'throw';
+  if (target.hero) return move.launch ? 'heavy' : 'hurt';
+  return hitSounds[move.pose] ?? (move.launch ? 'heavy' : 'punch');
 }
 
 function damage(world, attacker, target, move) {
@@ -340,7 +352,7 @@ function damage(world, attacker, target, move) {
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
   if (guarding && !move.launch && !move.pierce) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
-    world.impact(target.x, target.y, target.z + 23, 'block', 3, 'clang', way);
+    world.impact(target.x, target.y, target.z + 23, 'block', 3, 'guard', way);
     if (target.mode === 'parry' && attacker.hero) counter(world, target);
     return true;
   }
@@ -398,9 +410,11 @@ function damage(world, attacker, target, move) {
   const heavyArmor = armor && target.kind === 'heavy';
   if (guarding || heavyArmor) world.particle('label', target.x, target.y, target.z + 42, guarding ? 'GUARD BREAK' : 'ARMOR');
   if (!move.team) {
+    const effect = heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch';
     world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
-      move.launch ? move.damage >= 26 ? 7 : 5 : 3, heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch', way,
-      move.air || move === strikes.slam || move === strikes.shock ? 3 : 0);
+      move.launch ? move.damage >= 26 ? 7 : 5 : 3, effect, way,
+      move.air || move === strikes.slam || move === strikes.shock ? 3 : 0,
+      heavyArmor || guarding ? effect : hitSound(move, target));
   }
   return true;
 }
@@ -458,7 +472,7 @@ function updateFire(world, projectile) {
   Object.assign(projectile, { sprite: 'fire', x: projectile.landingX, y: projectile.landingY, z: 0, facing: 1, age: 0, ttl: FIRE_TICKS });
   strikeHeroes(world, projectile, strikes.firebomb);
   hitExplosiveBarrel(world, projectile, strikes.firebomb);
-  world.impact(projectile.x, projectile.y, 8, 'dust', 2, 'heavy', 0, 2);
+  world.impact(projectile.x, projectile.y, 8, 'dust', 2, 'heavy', 0, 2, 'fire');
   return true;
 }
 
@@ -471,6 +485,7 @@ export function updateProjectile(world, projectile) {
   // A knife that hits nobody drops to the floor, where it can be picked up again.
   const miss = () => {
     if (owner === 'hero' && sprite === 'knife' && projectile.move === weapons.knife) {
+      world.sound('drop');
       (world.drops ??= []).push({ x: clamp(x, ...(world.lock ? [world.camera + 34, world.camera + VIEW_W - 34] : [34, world.stage.length - 34])), y, sprite, age: 0, uses: 1 });
     }
     return false;
@@ -494,6 +509,7 @@ export function primeBarrel(world, barrel, fuseTicks = 10) {
   if (barrel.state !== 'intact') return false;
   barrel.state = 'fuse';
   barrel.detonateAt = world.tick + fuseTicks;
+  world.sound('fuse');
   return true;
 }
 
@@ -535,7 +551,10 @@ function useWeapon(world, hero, move) {
   if (hero.weapon && --hero.weapon.uses <= 0) {
     hero.weapon = null;
     hero.chain = hero.chainTimer = 0;
-    if (move.kind === 'melee') world.particle('label', hero.x, hero.y, 42, 'BROKE!');
+    if (move.kind === 'melee') {
+      world.particle('label', hero.x, hero.y, 42, 'BROKE!');
+      world.sound('break');
+    }
   }
 }
 
@@ -557,7 +576,7 @@ function reflectShots(world, hero, move) {
       owner: 'hero', by: hero, facing: hero.facing, vx: hero.facing * Math.abs(shot.vx) * 1.5, vy: 0, z: 34, ttl: 60,
       move: { damage: 20, range: 14, depth: 11, height: 18, launch: 2.8 },
     });
-    world.impact(shot.x, shot.y, shot.z ?? 22, 'spark', 4, 'heavy', hero.facing);
+    world.impact(shot.x, shot.y, shot.z ?? 22, 'spark', 4, 'heavy', hero.facing, 0, 'ricochet');
     world.callout?.('HOME RUN!', hero.x, hero.y, 48);
     returned = true;
   }
@@ -572,6 +591,7 @@ function weaponMove(world, hero) {
 }
 
 function throwKnife(world, hero, move) {
+  world.sound('knife');
   world.projectiles.push({
     owner: 'hero', sprite: 'knife', move, x: hero.x + hero.facing * 22, y: hero.y, z: 34,
     vx: hero.facing * move.speed, vy: 0, facing: hero.facing, ttl: move.ttl,
@@ -621,7 +641,7 @@ function startSpecial(world, hero) {
   hero.attack = { move: superFree ? { ...special, superFree } : special, tick: 0, hit: new Set() };
   if (world.heroes?.length > 1) hero.specialTick = world.tick;
   world.particle('label', hero.x, hero.y, 42, superFree ? 'SUPER!' : '-' + special.cost + ' HP');
-  world.sound('heavy');
+  world.sound(superFree ? 'super' : 'special');
 }
 
 const nearby = (a, b, width, depth) => Math.abs(a.x - b.x) <= width && Math.abs(a.y - b.y) <= depth;
@@ -653,7 +673,7 @@ export function updateTeamSpecial(world) {
         damage(world, { x, by: starter }, enemy, move);
       }
     }
-    world.impact(x, y, 12, 'spark', 7, 'heavy', 1, 4);
+    world.impact(x, y, 12, 'spark', 7, 'heavy', 1, 4, 'team');
     world.flash = Math.max(world.flash ?? 0, 9);
     world.particles.push({ sprite: 'teamSuper', x, y, z: 0, ttl: TEAM_SUPER_TICKS, life: TEAM_SUPER_TICKS });
     world.callout?.('TEAM SUPER!', world.camera + VIEW_W / 2, y, 65);
@@ -694,7 +714,7 @@ export function updateRevives(world) {
       hero.pose = 'idle';
       world.particle('dust', hero.x, hero.y, 1);
       world.callout?.('REVIVED!', hero.x, hero.y, 54);
-      world.sound('food');
+      world.sound('revive');
     } else if (!hero.reviveTimer) {
       hero.reviveProgress = 0;
       world.loseLife(hero);
@@ -725,7 +745,7 @@ function tryGrab(world, hero, x, y) {
   hero.chain = hero.chainTimer = 0;
   hero.pose = 'grab';
   holdTarget(world, hero);
-  world.sound('punch');
+  world.sound('grab');
 }
 
 function holdTarget(world, hero) {
@@ -755,7 +775,7 @@ function strikeHeld(world, hero, move) {
   world.focusOn?.(target);
   world.registerHit(hero);
   chargeSuper(world, hero);
-  world.impact(target.x, target.y, 20, 'spark', 3, 'punch', hero.facing);
+  world.impact(target.x, target.y, 20, 'spark', 3, 'punch', hero.facing, 0, 'cross');
   if (target.hp) return;
   releaseGrab(hero);
   Object.assign(target, { down: 45, vx: hero.facing * 2.4, vz: 2.2, facing: -hero.facing, bounce: true, pose: 'down' });
@@ -780,7 +800,7 @@ function throwTarget(world, hero, move) {
   world.registerHit(hero);
   chargeSuper(world, hero);
   if (!target.hp) world.defeat(target, way);
-  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3);
+  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3, 'throw');
 }
 
 // A thrown body knocks over everyone it flies through.
@@ -873,6 +893,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
   const landed = fall(world, hero);
   if (landed) {
     hero.airUsed = false;
+    if (!hero.down) world.sound('land');
     if (hero.attack?.move.air) {
       hero.attack = null;
       hero.vx = 0;
@@ -941,7 +962,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
       const { move } = attack;
       hero.pose = move.pose;
       attack.tick++;
-      if (attack.tick === Math.max(1, move.frame - 2) && !move.toss) {
+      if (attack.tick === Math.max(1, move.frame - 2) && !move.toss && move.kind !== 'throw') {
         world.sound(move.launch || move.cost ? 'swing' : 'whoosh');
       }
       if (move.toss) {
@@ -1101,8 +1122,11 @@ function windup(world, enemy, hero, dx) {
   }
 }
 
-function execute(enemy, hero) {
+const attacks = { rush: 'rush', dash: 'rush', spin: 'spin', leap: 'jump', skate: 'rush', lunge: 'swing', slam: 'swing' };
+
+function execute(world, enemy, hero) {
   enemy.mode = enemy.pattern;
+  if (attacks[enemy.mode]) world.sound(attacks[enemy.mode]);
   enemy.telegraph = false;
   enemy.connected = false;
   const info = stats[enemy.kind];
@@ -1133,7 +1157,7 @@ function phaseTransition(world, enemy) {
   enemy.juggleCount = 0;
   world.shockwave(enemy.x, enemy.y, true);
   world.particle('label', enemy.x, enemy.y, 85, enemy.phase === 2 ? 'PHASE 2' : 'FINAL PHASE');
-  world.sound('alarm');
+  world.sound('roar');
 }
 
 function bossVolley(world, enemy, sprite) {
@@ -1145,7 +1169,7 @@ function bossVolley(world, enemy, sprite) {
       facing: enemy.facing, vx: enemy.facing * speed, vy, ttl: 80,
     });
   }
-  world.sound('heavy');
+  world.sound(sprite);
 }
 
 function wallBounce(world, enemy, vx) {
@@ -1160,7 +1184,7 @@ function wallBounce(world, enemy, vx) {
   enemy.vz = Math.max(enemy.vz, 3.2);
   enemy.z = Math.max(enemy.z, 2);
   enemy.wallBounced = enemy.bounce = true;
-  world.impact(enemy.x, enemy.y, enemy.z + 18, 'block', 3, 'heavy', way, 2);
+  world.impact(enemy.x, enemy.y, enemy.z + 18, 'block', 3, 'heavy', way, 2, 'crash');
   world.particle('label', enemy.x, enemy.y, enemy.z + 40, 'WALL BOUNCE');
 }
 
@@ -1175,7 +1199,7 @@ function lash(world, enemy, difficulty) {
       hero.vx = -enemy.facing * Math.max(0, Math.abs(hero.x - enemy.x) - 24) * .11;
       hero.invuln = 12;
     }
-    world.sound('clang');
+    world.sound('chain');
   }
   if (enemy.timer === 8 && enemy.connected) strikeHeroes(world, enemy, strikes.kick);
   if (!enemy.connected && enemy.timer < 20) enemy.pose = 'follow';
@@ -1194,8 +1218,12 @@ function skate(world, enemy, hero, pace, difficulty) {
   } else {
     enemy.x += enemy.facing * 2.4 * pace * (enemy.timer - SKATE_TURN) / (SKATE_BRAKE - SKATE_TURN);
     enemy.y += clamp(hero.y - enemy.y, -1.5 * pace, 1.5 * pace);
-    if (enemy.timer === SKATE_BRAKE) world.particle('dust', enemy.x, enemy.y, 1);
+    if (enemy.timer === SKATE_BRAKE) {
+      world.particle('dust', enemy.x, enemy.y, 1);
+      world.sound('brake');
+    }
     if (enemy.timer === SKATE_TURN + 1) {
+      world.sound('rush');
       enemy.facing = dir(hero.x - enemy.x);
       enemy.connected = false;
     }
@@ -1310,7 +1338,7 @@ export function updateEnemy(world, enemy, index) {
       enemy.facing = dir(dx);
       enemy.y += clamp(dy, -.55 * paceScale, .55 * paceScale);
     }
-    if (!--enemy.timer) execute(enemy, hero);
+    if (!--enemy.timer) execute(world, enemy, hero);
   } else if (enemy.mode === 'rush') {
     enemy.pose = 'cross';
     const stride = enemy.boss ? (enemy.enraged ? profile.fastRush ?? profile.rush : profile.rush) : 4.7;
@@ -1356,12 +1384,15 @@ export function updateEnemy(world, enemy, index) {
       enemy.y = clamp(hero.y + (enemy.stage === 6 ? (hero.y > 181 ? -12 : 12) : 0), TOP, BOTTOM);
       enemy.facing = dir(hero.x - enemy.x);
       world.particle('dust', enemy.x, enemy.y, 9);
-      world.sound('select');
+      world.sound('blink');
     }
     if (enemy.timer === 9 && enemy.stage === 7) strikeHeroes(world, enemy, strikes.slam);
     if (!--enemy.timer) recover(enemy, 14, difficulty);
   } else if (enemy.mode === 'strike') {
     enemy.pose = enemy.kind === 'heavy' ? 'heavy' : enemy.timer > 12 ? 'jab' : 'cross';
+    if (enemy.kind === 'brawler' ? enemy.timer === 22 || enemy.timer === 10 : enemy.timer === 15) {
+      world.sound(enemy.kind === 'heavy' ? 'swing' : 'whoosh');
+    }
     if (enemy.kind === 'brawler') {
       if (enemy.timer === 20) strikeHeroes(world, enemy, strikes.punk1);
       if (enemy.timer === 8) strikeHeroes(world, enemy, strikes.punk2);
@@ -1380,7 +1411,7 @@ export function updateEnemy(world, enemy, index) {
         sprite: 'knife', x: enemy.x + enemy.facing * 15, y: enemy.y, z: 11,
         facing: enemy.facing, vx: enemy.facing * 3.6, ttl: 74,
       });
-      world.sound('punch');
+      world.sound('knife');
     }
     if (!--enemy.timer) recover(enemy, 18, difficulty);
   } else if (enemy.mode === 'lunge') {
@@ -1406,7 +1437,7 @@ export function updateEnemy(world, enemy, index) {
     // The bomber gloats after a throw, which is the opening to rush him.
     if (enemy.timer === 36) {
       lob(world, enemy, hero);
-      world.sound('jump');
+      world.sound('lob');
     }
     if (!--enemy.timer) recover(enemy, 26, difficulty);
   } else if (enemy.mode === 'skate') {
@@ -1424,7 +1455,7 @@ export function updateEnemy(world, enemy, index) {
     if (enemy.timer === 14) {
       bounds(world, enemy);
       strikeHeroes(world, enemy, strikes.slash);
-      world.sound('punch');
+      world.sound('slash');
     }
     if (!--enemy.timer) recover(enemy, 30, difficulty);
   } else if (enemy.mode === 'retreat') {

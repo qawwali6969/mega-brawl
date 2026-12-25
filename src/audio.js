@@ -1,18 +1,11 @@
+import { effects, renderEffect } from './sfx.js';
+
 const sounds = {
   boot: [392, 392, .19, 2, 150],
-  punch: [122, 45, .085, 2.5, 360], heavy: [87, 32, .16, 1.5, 520],
-  clang: [720, 285, .13, 3.53, 720], jump: [165, 505, .17, 2, 116],
-  ko: [190, 44, .32, 1.33, 330], food: [493, 784, .12, 2, 116],
-  go: [520, 770, .1, 2, 132], alarm: [220, 152, .26, 1.5, 280],
-  clear: [392, 392, .16, 2, 93], select: [260, 390, .09, 2, 100],
-  armor: [310, 72, .21, 2.01, 460], break: [875, 142, .23, 2.67, 830],
-  dodge: [430, 92, .16, 2.8, 460],
-  crunch: [185, 47, .19, 3.45, 840], glass: [1320, 275, .19, 2.79, 1130],
-  boost: [142, 610, .24, 1.51, 390],
-  thud: [88, 34, .15, 1.5, 110], tell: [880, 1245, .07, 2, 90], charge: [64, 148, .28, 1.5, 230],
-  perfect: [659, 1318, .13, 2, 120],
+  clang: [720, 285, .13, 3.53, 720],
   coin: [988, 988, .13, 2, 60], count: [147, 98, .3, 1.5, 260], continue: [523, 523, .1, 2, 110],
 };
+const phrases = { boot: [1, 1.5, 2], coin: [1, 1.335], continue: [1, 1.25, 1.5, 2] };
 // Cabinet menu bleeps on the PSG's square wave: notes in hertz, seconds per note, volume.
 const bleeps = {
   move: [[988, 1319], .042, .12],
@@ -21,17 +14,9 @@ const bleeps = {
   deny: [[156, 0, 156], .07, .14],
   start: [[523, 659, 784, 1047, 784, 1047, 1319, 1568], .055, .13],
 };
-// Filtered noise gives impacts their crack and swings their air: length, volume, filter, sweep.
-const textures = {
-  punch: [.06, .3, 'bandpass', 2600, 800], heavy: [.15, .42, 'lowpass', 3400, 260],
-  ko: [.28, .32, 'lowpass', 2800, 160], thud: [.12, .5, 'lowpass', 620, 90],
-  clang: [.05, .14, 'highpass', 5200, 3000], armor: [.09, .18, 'highpass', 3600, 1800],
-  break: [.2, .28, 'bandpass', 3800, 900], crunch: [.18, .32, 'bandpass', 1500, 420],
-  glass: [.24, .2, 'highpass', 4200, 7600], dodge: [.14, .13, 'bandpass', 2200, 700],
-  whoosh: [.09, .12, 'bandpass', 900, 2700], swing: [.15, .18, 'bandpass', 520, 2100],
-};
-const quiet = { tell: .06, charge: .11, thud: .2 };
-const ducking = { heavy: .6, ko: .35, perfect: .4 };
+const bank = new Map();
+const varyPitch = new Set(['punch', 'cross', 'heavy', 'hurt', 'thud', 'whoosh', 'swing', 'crash', 'explosion']);
+const ducking = { heavy: .6, finish: .53, ko: .35, knockout: .28, perfect: .4, explosion: .54, team: .4, shock: .6 };
 // Looping background bed per stage: filter, center, volume, swell speed and swell depth.
 const beds = [
   ['lowpass', 520, .05, .12, 300], ['lowpass', 170, .13, .3, 60], ['highpass', 3600, .016, .2, 400],
@@ -600,20 +585,30 @@ export function stopMusic() {
 
 export function sound(name) {
   if (muted || !context || context.state !== 'running') return false;
-  const phrase = { boot: [1, 1.5, 2], food: [1, 1.33, 1.5], go: [1, 1.2], alarm: [1, 1, 1], clear: [1, 1.25, 1.5, 2], perfect: [1, 1.5], coin: [1, 1.335], continue: [1, 1.25, 1.5, 2] };
-  if (textures[name]) hiss(context.currentTime, textures[name]);
-  if (musicOutput && ducking[name]) {
-    musicOutput.gain.setTargetAtTime(ducking[name], context.currentTime, .01);
-    musicOutput.gain.setTargetAtTime(1, context.currentTime + .14, .12);
-  }
-  if (bleeps[name]) bleep(context.currentTime, bleeps[name]);
-  if (!sounds[name]) return true;
-  const [start, end, length, ratio, depth] = sounds[name];
-  // A little drift keeps repeated hits from sounding like one sample.
-  const drift = ['punch', 'heavy', 'thud'].includes(name) ? .93 + Math.random() * .14 : 1;
-  (phrase[name] ?? [1]).forEach((pitch, i) => {
-    const t = context.currentTime + i * (length * .77);
-    fm(t, start * pitch * drift, end * pitch * drift, length, ratio, depth, quiet[name] ?? .16);
-  });
+  const now = context.currentTime;
+  if (Object.hasOwn(effects, name)) {
+    if (!bank.has(name)) bank.set(name, { buffer: renderEffect(context, effects[name]), last: -1 });
+    const entry = bank.get(name);
+    // One swing can hit a whole crowd. Don't stack identical samples in the same frame.
+    if (now - entry.last < .025) return true;
+    entry.last = now;
+    const source = context.createBufferSource();
+    source.buffer = entry.buffer;
+    if (varyPitch.has(name)) source.playbackRate.value = .95 + Math.random() * .1;
+    source.connect(master);
+    source.start(now);
+    if (musicOutput && ducking[name]) {
+      musicOutput.gain.setTargetAtTime(ducking[name], now, .01);
+      musicOutput.gain.setTargetAtTime(1, now + .14, .12);
+    }
+  } else if (Object.hasOwn(bleeps, name)) {
+    bleep(now, bleeps[name]);
+  } else if (Object.hasOwn(sounds, name)) {
+    if (name === 'clang') hiss(now, [.05, .14, 'highpass', 5200, 3000]);
+    const [start, end, length, ratio, depth] = sounds[name];
+    (phrases[name] ?? [1]).forEach((pitch, i) => {
+      fm(now + i * length * .77, start * pitch, end * pitch, length, ratio, depth, .16);
+    });
+  } else return false;
   return true;
 }

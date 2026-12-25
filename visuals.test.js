@@ -17,11 +17,10 @@ const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
 
-test('boot plays the SEGA sweep then the animated QAWWALI strip and fades out', () => {
+test('boot plays the SEGA sweep then the animated QAWWALI splash and fades out', () => {
   const png = readFileSync(new URL('./assets/sprites/qawwali_logo.png', import.meta.url));
   assert.equal(png.toString('ascii', 12, 16), 'IHDR');
-  assert.equal(png.readUInt32BE(16), 512);
-  assert.equal(png.readUInt32BE(20), 88);
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
   const logo = {};
   const sprites = [], frames = [];
   const ctx = {
@@ -29,6 +28,10 @@ test('boot plays the SEGA sweep then the animated QAWWALI strip and fades out', 
     drawImage(source, ...args) {
       if (source !== logo) return sprites.push(args);
       assert.equal(this.imageSmoothingEnabled, false);
+      const [x, y, w, h, , , dw, dh] = args;
+      assert.ok(args.every(Number.isInteger));
+      assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
+      assert.deepEqual([dw, dh], [w, h]);
       frames.push(args);
     },
   };
@@ -40,12 +43,24 @@ test('boot plays the SEGA sweep then the animated QAWWALI strip and fades out', 
   assert.equal(ctx.globalAlpha, 1);
   assert.notDeepEqual(sega().slice(0, 2), first.slice(0, 2));
   assert.deepEqual(frames, []);
-  drawBoot(ctx, SEGA_TICKS + 21, logo);
-  drawBoot(ctx, SEGA_TICKS + 28, logo);
-  assert.deepEqual(frames, [[192, 0, 64, 88, 96, 8, 128, 176], [256, 0, 64, 88, 96, 8, 128, 176]]);
+  const poses = new Set();
+  for (let age = 0; age < BOOT_TICKS - SEGA_TICKS; age++) {
+    frames.length = 0;
+    drawBoot(ctx, SEGA_TICKS + age, logo);
+    const pose = frames.find(([, y]) => y === 0);
+    poses.add(pose[0]);
+    if (age === 30) {
+      assert.deepEqual(frames.map(frame => frame.slice(0, 4)), [[0, 120, 240, 144], [480, 0, 160, 120]]);
+    }
+    const word = frames.find(([x, y]) => x === 720 && y === 120);
+    if (age < 42) assert.equal(word, undefined);
+    if (age >= 55) assert.deepEqual(word.slice(4), [40, 113, 240, 72]);
+  }
+  assert.deepEqual([...poses], [0, 160, 320, 480, 640, 800]);
+  frames.length = 0;
   const before = sprites.length;
   drawBoot(ctx, SEGA_TICKS + 28, undefined);
-  assert.equal(frames.length, 2);
+  assert.equal(frames.length, 0);
   assert.ok(sprites.slice(before).some(([, , , , , y, w, h]) => y >= 96 && w === 16 && h === 22));
   drawBoot(ctx, BOOT_TICKS - 1, logo);
   assert.ok(ctx.globalAlpha > 0 && ctx.globalAlpha < .1);

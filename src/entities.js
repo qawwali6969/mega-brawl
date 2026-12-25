@@ -213,13 +213,14 @@ export function canCollectDrop(hero, drop) {
     && (!hero.weapon || (hero.weapon.kind === sprite && hero.weapon.uses < hero.weapon.maxUses));
 }
 
-// Stops an actor coming from (x, y) at the edge of a body; one already inside it can still walk out.
+// Stops an actor coming from (x, y) at the edge of a body. One already inside it is held, never moved back, but can walk out.
 function slidePast(actor, x, y, body, half) {
-  if (Math.abs(y - body.y) < 6 && Math.abs(actor.x - body.x) < half && Math.abs(actor.x - body.x) < Math.abs(x - body.x)) {
-    actor.x = body.x + dir(x - body.x) * half;
+  const spanX = Math.abs(x - body.x), spanY = Math.abs(y - body.y);
+  if (spanY < 6 && Math.abs(actor.x - body.x) < Math.min(half, spanX)) {
+    actor.x = body.x + dir(x - body.x) * Math.min(half, spanX);
   }
-  if (Math.abs(actor.x - body.x) < half && Math.abs(actor.y - body.y) < 6 && Math.abs(actor.y - body.y) < Math.abs(y - body.y)) {
-    actor.y = body.y + dir(y - body.y) * 6;
+  if (Math.abs(actor.x - body.x) < half && Math.abs(actor.y - body.y) < Math.min(6, spanY)) {
+    actor.y = body.y + dir(y - body.y) * Math.min(6, spanY);
   }
 }
 

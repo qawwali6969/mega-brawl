@@ -1769,3 +1769,15 @@ test('a charging foe still passes through a hero, and one that stops on top of t
   assert.equal(boss.x, 116);
   assert.equal(crowded.hero.x, 100);
 });
+
+test('a hero overlapped by a boss is held in place, never pushed back', () => {
+  const boss = Object.assign(makeEnemy('boss', 250, 191.5, 0, -1), { mode: 'recover' });
+  for (const key of ['up', 'right']) {
+    const world = arena([boss]);
+    Object.assign(world.hero, { x: 244, y: 193.5 });
+    heroFrames(world, 20, undefined, held => held === key);
+    assert.deepEqual([world.hero.x, world.hero.y], [244, 193.5], key);
+    heroFrames(world, 10, undefined, held => held === 'left');
+    assert.ok(world.hero.x < 234, 'the hero can still walk out');
+  }
+});

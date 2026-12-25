@@ -10,11 +10,11 @@ const train = (x, end, y, startDelay) => ({ type: 'train', x, end, y, laneHalf: 
 
 export const stages = [
   { name: 'NEON DOCKS', district: '01 / LOWTOWN WATERFRONT', boss: 'DOCK KING', length: 1080,
-    hazards: [barrel(188, 184), barrel(224, 191), electric(252, 165, 54, 20, 147), pit(221, 194, 68, 15, 'water'), pit(909, 194, 77, 15, 'water')],
+    hazards: [barrel(188, 184), barrel(224, 191), electric(320, 157, 54, 20, 147), pit(221, 194, 68, 15, 'water'), pit(909, 194, 77, 15, 'water')],
     props: [[155,176,'crate','pipe'],[305,201,'barrel','coin'],[510,176,'crate','chicken'],[750,192,'crate','pizza'],[913,157,'barrel','chicken']],
     zones: [{ at: 184, waves: [['brawler','brawler'],['dasher','brawler','thrower']] },{ at: 455, waves: [['blocker','skater','grappler'],['lasher','jumper','spinner']] },{ at: 776, waves: [['boss']] }] },
   { name: 'FLOODLINE METRO', district: '02 / SERVICE TUNNELS', boss: 'IRON WARDEN', length: 1160,
-    hazards: [train(0, 1160, 198, 110), electric(240, 158, 60, 19, 88), electric(577, 168, 54, 19, 145)],
+    hazards: [train(0, 1160, 201, 110), electric(240, 153, 60, 12, 88), electric(577, 153, 54, 12, 145)],
     props: [[126,185,'barrel','bat'],[298,199,'crate','chicken'],[542,159,'barrel','coin'],[800,202,'crate','pizza'],[1009,161,'barrel','chicken']],
     zones: [{ at: 195, waves: [['jumper','brawler','skater'],['lasher','heavy','thrower']] },{ at: 524, waves: [['blocker','jumper','grappler'],['bomber','skater','brawler']] },{ at: 856, waves: [['boss']] }] },
   { name: 'SKYLINE HELIPORT', district: '03 / ABOVE THE CITY', boss: 'QUEEN VEX', length: 1230,
@@ -38,8 +38,8 @@ export const stages = [
     props: [[143,176,'barrel','knife'],[420,200,'barrel','chicken'],[739,157,'crate','coin'],[1031,199,'crate','pizza'],[1395,159,'barrel','chicken']],
     zones: [{ at: 270, waves: [['thrower','lasher','brawler'],['bomber','spinner','dasher']] },{ at: 750, waves: [['ronin','heavy','thrower'],['skater','bomber','heavy']] },{ at: 1246, waves: [['boss']] }] },
   { name: 'SYNDICATE PENTHOUSE', district: '08 / APEX TOWER', boss: 'LORD KRONOS', length: 1660,
-    hazards: [barrel(318, 173), barrel(359, 177), pit(319, 193, 78, 16, 'void'), electric(373, 157, 51, 24, 115),
-      electric(885, 179, 66, 20, 147), pit(1462, 153, 87, 18, 'void')],
+    hazards: [barrel(318, 173), barrel(359, 177), pit(296, 193, 78, 16, 'void'), electric(402, 157, 51, 24, 115),
+      electric(885, 182, 66, 20, 147), pit(1462, 153, 87, 18, 'void')],
     props: [[178,196,'crate','bat'],[465,159,'crate','chicken'],[787,200,'barrel','gold'],[1095,158,'crate','pizza'],[1480,198,'crate','chicken']],
     zones: [{ at: 290, waves: [['blocker','heavy','thrower'],['skater','lasher','jumper'],['ronin','grappler','bomber']] },{ at: 814, waves: [['dasher','blocker','spinner'],['ronin','lasher','jumper'],['ronin','skater','bomber']] },{ at: 1356, waves: [['boss']] }] },
 ];

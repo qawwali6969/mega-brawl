@@ -52,6 +52,23 @@ test('every stage has hazards within bounds, with all four types and fresh runti
   assert.deepEqual(makeStageHazards({}), []);
 });
 
+test('hazards never leave less than 28px of clear walkway, even with the power on and a train passing', () => {
+  for (const stage of stages) {
+    const hazards = stage.hazards.filter(({ type }) => type !== 'explosiveBarrel');
+    for (let x = 0; x < stage.length; x++) {
+      let clear = 0, widest = 0;
+      for (let y = TOP; y <= BOTTOM; y++) {
+        const blocked = hazards.some(hazard => hazard.type === 'train'
+          ? x >= hazard.x && x <= hazard.end && Math.abs(y - hazard.y) <= hazard.laneHalf
+          : x >= hazard.x && x < hazard.x + hazard.w && y >= hazard.y && y <= hazard.y + hazard.h - (hazard.y + hazard.h < BOTTOM));
+        clear = blocked ? 0 : clear + 1;
+        widest = Math.max(widest, clear);
+      }
+      assert.ok(widest >= 28, `${stage.name} leaves ${widest}px at x=${x}`);
+    }
+  }
+});
+
 test('train telegraphs, sweeps low actors only once, then cools down for another pass', () => {
   const victim = makeEnemy('brawler', 96, 184, 0, -1);
   const high = Object.assign(makeHero(100, 184), { z: 24 });

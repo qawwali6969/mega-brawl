@@ -1773,3 +1773,60 @@ test('every enemy in the waves has a name and a face for the health panel', () =
     if (kind !== 'boss') assert.ok(enemyNames[kind] && enemyFaces[kind], kind);
   }
 });
+
+test('walking into a foe from above or below grabs it, but a foe on another lane is passed', () => {
+  for (const [key, y, grabs] of [['down', 160, true], ['up', 206, true], ['right', 175, false]]) {
+    const foe = makeEnemy('brawler', key === 'right' ? 130 : 105, 184, 0, -1);
+    foe.mode = 'approach';
+    const world = arena([foe]);
+    world.hero.y = y;
+    for (let tick = 0; tick < 30 && !world.hero.grab; tick++) heroFrames(world, 1, undefined, held => held === key);
+    assert.equal(world.hero.grab?.target, grabs ? foe : undefined, key);
+    if (grabs) assert.equal(world.hero.facing, 1, 'the hero turns to the foe');
+    else assert.ok(world.hero.x > foe.x + 12);
+  }
+});
+
+test('bosses and just-released foes block a walking hero, but not a dodge or a jump', () => {
+  const walk = (foe, frames, key, taps) => {
+    const world = arena([foe]);
+    heroFrames(world, frames, taps, held => held === key);
+    return world.hero;
+  };
+  const boss = () => Object.assign(makeEnemy('boss', 150, 184, 0, -1), { mode: 'recover' });
+  assert.equal(walk(boss(), 90, 'right').x, 134);
+  assert.ok(walk(boss(), 30, 'right', new Map([[12, 'dodge']])).x > 166);
+  assert.ok(walk(boss(), 40, 'right', new Map([[8, 'jump']])).x > 166);
+  const released = Object.assign(makeEnemy('brawler', 119, 184, 0, -1), { mode: 'approach' });
+  const hero = walk(released, 160, 'right');
+  assert.equal(hero.grab, null);
+  assert.equal(hero.x, released.x - 12);
+  const above = arena([boss()]);
+  Object.assign(above.hero, { x: 150, y: 160 });
+  heroFrames(above, 60, undefined, held => held === 'down');
+  assert.equal(above.hero.y, 178);
+});
+
+test('a charging foe still passes through a hero, and one that stops on top of the hero eases off', () => {
+  const rusher = Object.assign(makeEnemy('dasher', 130, 184, 0, -1), { mode: 'rush', timer: 27, connected: true });
+  const world = arena([rusher]);
+  for (let tick = 0; tick < 14; tick++) updateEnemy(world, rusher, 0);
+  assert.ok(rusher.x < world.hero.x);
+  const boss = Object.assign(makeEnemy('boss', 103, 184, 0, -1), { mode: 'recover', timer: 60 });
+  const crowded = arena([boss]);
+  for (let tick = 0; tick < 20; tick++) updateEnemy(crowded, boss, 0);
+  assert.equal(boss.x, 116);
+  assert.equal(crowded.hero.x, 100);
+});
+
+test('a hero overlapped by a boss is held in place, never pushed back', () => {
+  const boss = Object.assign(makeEnemy('boss', 250, 191.5, 0, -1), { mode: 'recover' });
+  for (const key of ['up', 'right']) {
+    const world = arena([boss]);
+    Object.assign(world.hero, { x: 244, y: 193.5 });
+    heroFrames(world, 20, undefined, held => held === key);
+    assert.deepEqual([world.hero.x, world.hero.y], [244, 193.5], key);
+    heroFrames(world, 10, undefined, held => held === 'left');
+    assert.ok(world.hero.x < 234, 'the hero can still walk out');
+  }
+});

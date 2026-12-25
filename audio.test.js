@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { stages } from './src/levels.js';
 
@@ -86,6 +87,36 @@ test('boot chime only plays when audio is unlocked and unmuted', async () => {
   assert.equal(audio.sound('boot'), true);
   assert.deepEqual(melody(notes), [67, 74, 79]);
   assert.equal(intervals.size, 0);
+});
+
+test('the SEGA voice waits for its recording, unlocked audio and sound on', async t => {
+  const { audio, context, sources } = await audioHarness();
+  const recording = readFileSync(new URL('./assets/audio/sega.wav', import.meta.url));
+  assert.equal(recording.toString('ascii', 8, 12), 'WAVE');
+  t.mock.method(globalThis, 'fetch', async () => new Response(recording));
+  context.decodeAudioData = async file => ({ bytes: file.byteLength });
+  audio.unlockAudio();
+  assert.equal(audio.speak(), undefined);
+  await audio.loadVoice();
+  assert.equal(audio.speak(), undefined);
+  context.currentTime = 1;
+  audio.toggleMute();
+  assert.equal(audio.speak(), undefined);
+  audio.toggleMute();
+  const hush = audio.speak();
+  assert.deepEqual(sources.map(({ buffer }) => buffer.bytes), [recording.length]);
+  hush();
+});
+
+test('menu actions each have their own bleep', async () => {
+  const { audio, context, notes } = await audioHarness();
+  audio.unlockAudio();
+  const waves = [];
+  const create = context.createOscillator;
+  context.createOscillator = () => { const oscillator = create(); waves.push(oscillator); return oscillator; };
+  for (const name of ['move', 'confirm', 'back', 'deny', 'start']) assert.equal(audio.sound(name), true);
+  assert.deepEqual(waves.map(({ type }) => type), Array(5).fill('square'));
+  assert.deepEqual(notes.map(({ start }) => start), [1319, 1568, 440, 156, 1568]);
 });
 
 const themes = stages.flatMap((stage, index) => [

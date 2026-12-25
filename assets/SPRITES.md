@@ -47,3 +47,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 - Draw recolored effects in the five flat tones listed there; `gen_fx.py` swaps them for each palette.
 - Never scale an effect at run time. Add a `_large` or `_small` strip instead, or its pixels stop matching the fighters.
 - Every combat word is its own sprite. A new callout needs a `call_<word>.png`; a status word without a `label_<word>.png` falls back to the pixel font.
+
+## Boot and title
+
+`assets/sprites/title` holds the SEGA wordmark sweep, the game logo with its shine, and the title key art. To redo one, save the large paintings as `sega.png`, `logo.png` (flat magenta background) and `keyart.png` in `assets/raw/title` (not committed), then run `python3 assets/prepare_title.py assets/raw/title`. The boot voice in `assets/audio/sega.wav` comes from `python3 assets/generate_voice.py`.

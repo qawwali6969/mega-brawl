@@ -12,6 +12,14 @@ const sounds = {
   thud: [88, 34, .15, 1.5, 110], tell: [880, 1245, .07, 2, 90], charge: [64, 148, .28, 1.5, 230],
   perfect: [659, 1318, .13, 2, 120],
 };
+// Cabinet menu bleeps on the PSG's square wave: notes in hertz, seconds per note, volume.
+const bleeps = {
+  move: [[988, 1319], .042, .12],
+  confirm: [[784, 1047, 1319, 1568], .048, .13],
+  back: [[880, 659, 440], .05, .12],
+  deny: [[156, 0, 156], .07, .14],
+  start: [[523, 659, 784, 1047, 784, 1047, 1319, 1568], .055, .13],
+};
 // Filtered noise gives impacts their crack and swings their air: length, volume, filter, sweep.
 const textures = {
   punch: [.06, .3, 'bandpass', 2600, 800], heavy: [.15, .42, 'lowpass', 3400, 260],
@@ -40,6 +48,8 @@ let sides;
 let stageIndex;
 let ambience;
 let noiseBuffer;
+let voiceFile;
+let voice;
 export let muted = false;
 
 export function unlockAudio() {
@@ -49,8 +59,58 @@ export function unlockAudio() {
     master = context.createGain();
     master.gain.value = muted ? 0 : .85;
     master.connect(context.destination);
+    decodeVoice();
   }
   if (context.state === 'suspended') context.resume().catch(() => {});
+}
+
+export async function loadVoice() {
+  const response = await fetch(new URL('../assets/audio/sega.wav', import.meta.url));
+  if (!response.ok) throw new Error('Boot voice returned ' + response.status);
+  voiceFile = await response.arrayBuffer();
+  if (context) await decodeVoice();
+}
+
+async function decodeVoice() {
+  if (!voiceFile) return;
+  const file = voiceFile;
+  voiceFile = undefined;
+  try {
+    voice = await context.decodeAudioData(file);
+  } catch (error) {
+    console.warn('Boot voice unavailable', error);
+  }
+}
+
+// Plays the "SEGA" chant and returns a function that cuts it short, or nothing while it cannot be heard.
+export function speak() {
+  // A cold audio device reports "running" for up to two seconds before its clock moves.
+  if (muted || !voice || context.state !== 'running' || context.currentTime < .1) return;
+  const source = context.createBufferSource();
+  const level = context.createGain();
+  source.buffer = voice;
+  level.gain.value = .75;
+  source.connect(level).connect(master);
+  source.start(context.currentTime);
+  return () => level.gain.setTargetAtTime(0, context.currentTime, .02);
+}
+
+function bleep(t, [notes, length, volume]) {
+  const oscillator = context.createOscillator();
+  const envelope = context.createGain();
+  const end = t + notes.length * length;
+  oscillator.type = 'square';
+  envelope.gain.value = 0;
+  notes.forEach((note, i) => {
+    const at = t + i * length;
+    if (note) oscillator.frequency.setValueAtTime(note, at);
+    envelope.gain.setValueAtTime(note ? volume : .0001, at);
+    if (note) envelope.gain.exponentialRampToValueAtTime(volume * .45, at + length * .9);
+  });
+  envelope.gain.setTargetAtTime(0, end, .015);
+  oscillator.connect(envelope).connect(master);
+  oscillator.start(t);
+  oscillator.stop(end + .12);
 }
 
 export function toggleMute() {
@@ -545,6 +605,7 @@ export function sound(name) {
     musicOutput.gain.setTargetAtTime(ducking[name], context.currentTime, .01);
     musicOutput.gain.setTargetAtTime(1, context.currentTime + .14, .12);
   }
+  if (bleeps[name]) bleep(context.currentTime, bleeps[name]);
   if (!sounds[name]) return true;
   const [start, end, length, ratio, depth] = sounds[name];
   // A little drift keeps repeated hits from sounding like one sample.

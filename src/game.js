@@ -1,8 +1,8 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
-import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
+import { loadVoice, muted, sound, speak, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { comboSheet, drawActor, drawBossPortrait, drawEnemyFx, drawPortrait, drawSheetFrame, enemyFaces, enemyNames, spritesReady, TELL_FLASH } from './actors.js';
-import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
+import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootArt } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
@@ -35,11 +35,17 @@ const stageIntroTicks = 105;
 const bossIntroTicks = 90;
 const finisherFlashTicks = 9;
 const focusTicks = 150;
-let mode = 'boot';
+const voiceTick = 15;
+// Browsers keep audio locked until the first press, so the boot sequence waits for one to be heard.
+let mode = 'power';
 let bootTick = 0;
 let bootChimed = false;
-let bootLogo;
-loadBootLogo().then(image => { bootLogo = image; }, error => console.warn('Boot sprites unavailable', error));
+let hushVoice;
+let voiceWait = 150;
+let titleTick = 0;
+let bootArt;
+loadBootArt().then(art => { bootArt = art; }, error => console.warn('Boot sprites unavailable', error));
+loadVoice().catch(error => console.warn('Boot voice unavailable', error));
 let portrait = false;
 let portraitPaused = false;
 const roster = Object.keys(heroes);
@@ -140,7 +146,7 @@ function saveInitials() {
   } else scores = recordScore(storage, { ...entry, stage: world.stageIndex + 1, victory });
   initialsEntry = undefined;
   showEnding(victory);
-  sound('select');
+  sound('confirm');
 }
 
 const spawns = [[47, 184], [70, 166], [70, 202]];
@@ -279,7 +285,7 @@ function command(action, from) {
     toggleMute();
     document.querySelector('#sound-status').textContent = muted ? 'OFF' : 'ON';
     document.querySelector('[data-key="mute"]').setAttribute('aria-pressed', String(muted));
-    if (!muted) sound('select');
+    if (!muted) sound('confirm');
   } else if (action === 'crt') {
     crt = !crt;
     storage.setItem(crtKey, crt ? 'on' : 'off');
@@ -289,7 +295,7 @@ function command(action, from) {
   } else if (mode === 'options' && action === 'pause') {
     backToFighters();
   } else if (mode === 'stage' && action === 'pause') {
-    openOptions();
+    openOptions('back');
   } else if (mode === 'options' && action === 'start') {
     confirmOptions();
   } else if (mode === 'stage' && action === 'start') {
@@ -304,7 +310,9 @@ function command(action, from) {
     else if (coop?.type === 'guest') coop.session.send({ t: 'pause' });
     else togglePause();
   } else if (action === 'start' && coop?.type !== 'guest') {
-    if (mode === 'boot') {
+    if (mode === 'power') {
+      powerOn();
+    } else if (mode === 'boot') {
       finishBoot();
     } else if (mode === 'lobby') {
       if (!coop) {
@@ -317,7 +325,7 @@ function command(action, from) {
     } else if (['title', 'over', 'victory'].includes(mode)) {
       clearTaps();
       mode = 'select';
-      sound('select');
+      sound('start');
     } else if (mode === 'select') {
       openOptions();
     } else if (mode === 'play' && world.dialogue) {
@@ -328,9 +336,20 @@ function command(action, from) {
   }
 }
 
+function powerOn() {
+  clearTaps();
+  mode = 'boot';
+}
+
 function finishBoot() {
+  hushVoice?.();
   reset();
+  openTitle();
+}
+
+function openTitle() {
   mode = 'title';
+  titleTick = 0;
 }
 
 function advanceDialogue(pressed) {
@@ -348,12 +367,12 @@ function togglePause() {
   coop?.session?.clearTaps();
 }
 
-function openOptions() {
+function openOptions(bleep = 'confirm') {
   if (portrait) return;
   optionsRow = 0;
   mode = 'options';
   reset();
-  sound('select');
+  sound(bleep);
 }
 
 function confirmOptions() {
@@ -365,7 +384,7 @@ function confirmOptions() {
   spawnArena(fight);
   reset();
   mode = 'play';
-  cue('select');
+  cue('start');
 }
 
 function openStageSelect() {
@@ -375,23 +394,23 @@ function openStageSelect() {
   unlockedStages = Math.max(unlockedStages, loadUnlockedStages(storage));
   mode = 'stage';
   reset();
-  sound('select');
+  sound('confirm');
 }
 
 function backToFighters() {
   mode = 'select';
   reset();
-  sound('select');
+  sound('back');
 }
 
 function play() {
   if (portrait) return;
   unlockedStages = Math.max(unlockedStages, loadUnlockedStages(storage));
-  if (!canStartStage(stagePick, unlockedStages)) return;
+  if (!canStartStage(stagePick, unlockedStages)) return void sound('deny');
   load(stagePick, [freshHero({ id: 'solo', pick })], 0, 0, 0, difficulties[difficultyPick]);
   reset();
   mode = 'play';
-  cue('select');
+  cue('start');
 }
 
 function openCoop() {
@@ -399,7 +418,7 @@ function openCoop() {
   notice = '';
   mode = 'lobby';
   reset();
-  sound('select');
+  sound('confirm');
 }
 
 function leave() {
@@ -416,7 +435,8 @@ function leave() {
     coop.session?.close();
     coop = null;
     mode = 'lobby';
-  } else mode = 'title';
+  } else openTitle();
+  sound('back');
   if (location.search) history.replaceState(null, '', location.pathname);
 }
 
@@ -425,7 +445,7 @@ function startLocal(joining) {
   if (joining) addPlayer(coop.players, joining);
   notice = '';
   reset();
-  sound('select');
+  sound('confirm');
 }
 
 function startCoop() {
@@ -435,7 +455,7 @@ function startCoop() {
   reset();
   outbox.length = 0;
   mode = 'play';
-  cue('select');
+  cue('start');
 }
 
 function backToLobby() {
@@ -555,16 +575,22 @@ function lobbyStep() {
     if (joining) startLocal(joining);
   } else if (coop.type === 'host') {
     const move = (tap('right') > 0) - (tap('left') > 0);
-    if (move) coop.session.cycle(move);
+    if (move) {
+      coop.session.cycle(move);
+      sound('move');
+    }
   } else if (coop.type === 'local') {
     for (const id of ['keys', ...gamepads()]) {
       const input = device(id);
       if (input.tap('attack') || input.tap('jump')) {
-        if (addPlayer(coop.players, id)) sound('select');
+        if (addPlayer(coop.players, id)) sound('confirm');
       }
       const move = (input.tap('right') > 0) - (input.tap('left') > 0);
-      if (move && cycleHero(coop.players, id, move)) sound('select');
-      if (input.tap('dodge')) removePlayer(coop.players, id);
+      if (move && cycleHero(coop.players, id, move)) sound('move');
+      if (input.tap('dodge')) {
+        removePlayer(coop.players, id);
+        sound('back');
+      }
     }
   }
   clearTaps();
@@ -579,7 +605,7 @@ function choose() {
   const move = (tap('right') > 0) - (tap('left') > 0);
   if (move) {
     pick = (pick + move + roster.length) % roster.length;
-    sound('select');
+    sound('move');
   }
   if (tap('attack') || tap('jump')) openOptions();
   clearTaps();
@@ -592,19 +618,19 @@ function chooseOptions() {
   if (dy) optionsRow = clamp(optionsRow + dy, 0, 1);
   if (dx && optionsRow === 0) modePick = (modePick + dx + gameModes.length) % gameModes.length;
   if (dx && optionsRow === 1) difficultyPick = (difficultyPick + dx + difficulties.length) % difficulties.length;
-  if (dx || dy) sound('select');
+  if (dx || dy) sound('move');
   if (tap('attack') || tap('jump')) return confirmOptions();
   clearTaps();
 }
 
 function chooseStage() {
-  if (tap('dodge')) return openOptions();
+  if (tap('dodge')) return openOptions('back');
   const dx = (tap('right') > 0) - (tap('left') > 0);
   const dy = (tap('down') > 0) - (tap('up') > 0);
   if (dx || dy) {
     stagePick = moveStagePick(stagePick, dx, dy);
     tappedStage = null;
-    sound('select');
+    sound('move');
   }
   if (tap('attack') || tap('jump')) play();
   clearTaps();
@@ -612,7 +638,7 @@ function chooseStage() {
 
 function editInitial(direction) {
   initialsEntry.letters = cycleInitial(initialsEntry.letters, initialsEntry.slot, direction);
-  sound('select');
+  sound('move');
 }
 
 function chooseInitials() {
@@ -624,7 +650,7 @@ function chooseInitials() {
   if (back) initialsEntry.slot = moveInitialSlot(initialsEntry.slot, -1);
   else if (advance && initialsEntry.slot === defaultInitials.length - 1) return saveInitials();
   else if (dx || advance) initialsEntry.slot = moveInitialSlot(initialsEntry.slot, advance ? 1 : dx);
-  if (dx || advance || back) sound('select');
+  if (dx || advance || back) sound('move');
   clearTaps();
 }
 
@@ -697,7 +723,7 @@ syncOrientation();
 
 canvas.addEventListener('click', event => {
   if (portrait) return;
-  if (['boot', 'title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
+  if (['power', 'boot', 'title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
   if (!['select', 'options', 'stage', 'initials'].includes(mode) || coop?.type === 'guest') return;
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
@@ -711,19 +737,19 @@ canvas.addEventListener('click', event => {
       optionsRow = row;
       if (row === 0) modePick = selected;
       else difficultyPick = selected;
-      sound('select');
+      sound('move');
       break;
     }
     return;
   }
   if (mode === 'stage') {
-    if (contains(stageBack, x, y)) return openOptions();
+    if (contains(stageBack, x, y)) return openOptions('back');
     const selected = stages.findIndex((_, i) => contains(stageCard(i), x, y));
     if (selected < 0) return;
     stagePick = selected;
     if (canStartStage(selected, unlockedStages) && tappedStage === selected) return play();
     tappedStage = selected;
-    sound('select');
+    sound(canStartStage(selected, unlockedStages) ? 'move' : 'deny');
     return;
   }
   if (mode === 'initials') {
@@ -733,7 +759,7 @@ canvas.addEventListener('click', event => {
     const active = initialsEntry.slot === selected;
     initialsEntry.slot = selected;
     if (active && (y < initialLettersTop || y >= initialLettersBottom)) editInitial(y < initialLettersTop ? 1 : -1);
-    else sound('select');
+    else sound('move');
     return;
   }
   const i = Math.floor((x - 8) / 104);
@@ -741,7 +767,7 @@ canvas.addEventListener('click', event => {
   if (pick === i) openOptions();
   else {
     pick = i;
-    sound('select');
+    sound('move');
   }
 });
 
@@ -891,10 +917,16 @@ function advanceStage() {
 function step() {
   if (portrait) return;
   clock++;
+  if (mode === 'power') {
+    if (tap('attack') || tap('jump')) command('start');
+    return clearTaps();
+  }
+  if (mode === 'title' && ++titleTick === titleSlam) sound('clang');
   if (mode === 'boot') {
     if (tap('attack') || tap('jump')) command('start');
+    else if (bootTick === voiceTick && !muted && !(hushVoice ??= speak()) && voiceWait-- > 0) return;
     else if (++bootTick === BOOT_TICKS) finishBoot();
-    else if (bootTick >= 14 && bootTick < SEGA_TICKS - 18 && !bootChimed) bootChimed = sound('boot');
+    else if (bootTick >= SEGA_TICKS + 14 && !bootChimed) bootChimed = sound('boot');
     clearTaps();
     return;
   }
@@ -1524,27 +1556,47 @@ function marquee() {
   for (let y = 208; y > 3; y -= 10) bulbs.push([4, y]);
   bulbs.forEach(([x, y], i) => spr(ctx, 'bulb', x + 1, y + 1, { index: (i + step) % 3 ? 1 : 0 }));
 }
-function title() {
-  drawStage(ctx, 0, 40+Math.floor(clock/18)%27, clock);
-  wash(.2);
-  sunburst(160, 66, .12);
+function powerScreen() {
+  veil(ctx, 0, 0, VIEW_W, VIEW_H);
   marquee();
-  centered('LOWTOWN / 12:08 AM', 13, 8, '#c5e7ff');
-  for (const [word, y] of [['word_mega', 24], ['word_brawl', 63]]) spr(ctx, word, 160 - (artFrame(word)[2] >> 1), y);
-  for (const x of [53, 267]) {
-    meter(ctx, x - 16, 95, 32, 1, '#eb8a75', 1);
-    meter(ctx, x - 12, 97, 24, 1, '#9a6aa8', 1);
+  if (clock % 60 < 40) centered('PRESS START', 100, 14, gold);
+  centered('TAP / ENTER / GAMEPAD', 124, 8, gray);
+}
+const titleSlam = 16, attractTicks = 960, attractScores = 600;
+const titleLogoWidth = 166, titleLogoHeight = 103, titleLogoFrames = 12;
+function title() {
+  const { logo, keyart } = bootArt ?? {};
+  const cycle = titleTick % attractTicks;
+  const showScores = cycle >= attractScores;
+  const shake = titleTick >= titleSlam && titleTick < titleSlam + 10 ? (titleTick % 4 < 2 ? 2 : -2) : 0;
+  veil(ctx, 0, 0, VIEW_W, VIEW_H);
+  if (keyart) ctx.drawImage(keyart, 0, shake);
+  for (let i = 0; i < 14; i++) {
+    const rise = (clock * (.35 + i % 3 * .15) + i * 47) % 200;
+    spr(ctx, 'ember', (i * 73 + Math.sin((clock + i * 40) / 30) * 6 + 320) % VIEW_W, 214 - rise, { index: i + (clock >> 3) });
   }
-  for (const [sprite, x, y, facing, pose] of [
-    ['brawler', 68, 175, 1, 'wind'], ['rivet', 136, 183, 1, clock % 48 < 27 ? 'idle' : 'breath'],
-  ]) {
-    shadow(ctx, x, y, 0, 13);
-    drawActor(ctx, { sprite, z: 0, facing, pose }, x, y, clock);
+  if (showScores) {
+    wash(.55);
+    scorePanel(66, 108, 188, 5);
   }
-  scorePanel(181, 124, 129, 3);
-  plate(72, 190, 176, 24, clock % 36 < 18 ? gold : '#c17660');
-  centered('TAP / ENTER', 196, 14, clock % 72 < 52 ? gold : '#ae805a');
-  centered('OR GAMEPAD START', 215, 8, gray);
+  if (logo) {
+    const drop = Math.max(0, titleSlam - titleTick);
+    const shine = Math.floor((titleTick - titleSlam - 20) % 210 / 3);
+    const index = shine > 0 && shine < titleLogoFrames ? shine : 0;
+    ctx.drawImage(logo, index * titleLogoWidth, 0, titleLogoWidth, titleLogoHeight,
+      (VIEW_W - titleLogoWidth) >> 1, 7 - drop * 8 - shake, titleLogoWidth, titleLogoHeight);
+  }
+  if (titleTick >= titleSlam && titleTick < titleSlam + 8) {
+    ctx.globalAlpha = 1 - (titleTick - titleSlam) / 8;
+    veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
+    ctx.globalAlpha = 1;
+  }
+  if (titleTick < titleSlam) return;
+  ctx.globalAlpha = .6;
+  veil(ctx, 0, 184, VIEW_W, 40);
+  ctx.globalAlpha = 1;
+  if (clock % 60 < 40) centered('PRESS START', 190, 14, gold);
+  centered('TAP / ENTER / GAMEPAD', 210, 8, cream);
 }
 // Pips derive from the movesets so they stay true to how each fighter plays.
 const statRows = [
@@ -1833,7 +1885,8 @@ function render() {
     leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';
   }
   lobby.render(lobbyModel());
-  if (mode === 'boot') return drawBoot(ctx, bootTick, bootLogo);
+  if (mode === 'power') return powerScreen();
+  if (mode === 'boot') return drawBoot(ctx, bootTick, bootArt);
   if (mode === 'title') return title();
   if (mode === 'select') return select();
   if (mode === 'options') return options();

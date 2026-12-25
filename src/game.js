@@ -220,7 +220,7 @@ function saveInitials() {
   sound('confirm');
 }
 
-const spawns = [[47, 184], [70, 166], [70, 202]];
+const spawns = [[47, 179], [70, 153], [70, 206]];
 const freshHero = player => ({ ...player, hp: 100, lives: 3, weapon: null, superMeter: 0 });
 
 function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, difficulty = 'normal', arena = null) {
@@ -917,7 +917,7 @@ function spawnWave() {
   const points = availableSpawnPoints(world.spawnPoints, camera);
   lock.zone.waves[lock.wave].forEach((kind, index) => {
     const sp = kind !== 'boss' && index < points.length ? points[(index + lock.wave) % points.length] : null;
-    const y = kind === 'boss' ? 184 : [180, 198, 164][index];
+    const y = kind === 'boss' ? 179 : [174, 200, 150][index];
     if (sp) {
       const facing = world.hero.x < sp.x ? -1 : 1;
       const opening = triggerSpawnPoint(sp);
@@ -951,7 +951,7 @@ function spawnArena({ stage, kinds, health }) {
   world.enemies = kinds.map((kind, i) => {
     const boss = kind === 'boss';
     const fromLeft = !boss && i % 2 === 1;
-    const y = boss ? 184 : [180, 198, 164, 188, 206][i % 5];
+    const y = boss ? 179 : [174, 200, 150, 185, 212][i % 5];
     const enemy = makeEnemy(kind, fromLeft ? 12 : VIEW_W - (boss ? 40 : 12), y, stage,
       fromLeft ? 1 : -1, undefined, world.difficulty);
     enemy.hp = enemy.maxHP = Math.round(enemy.maxHP * health);

@@ -1,4 +1,5 @@
 import { frame, spr } from './art.js';
+import { GROUND } from './levels.js';
 import { pixelText } from './pixels.js';
 
 const step = (tick, ticks, count) => Math.floor(tick / ticks) % count;
@@ -6,13 +7,13 @@ const label = (ctx, text, x, y, color, align = 'center') => pixelText(ctx, text,
 // Draws a piece standing on the ground line, centred in its slot, and returns its top-left corner.
 function stand(ctx, name, x, width, index = 0) {
   const [, , w, h] = frame(name);
-  const left = Math.round(x + (width - w) / 2), top = 148 - h;
+  const left = Math.round(x + (width - w) / 2), top = GROUND - h;
   spr(ctx, name, left, top, { index });
   return [left, top];
 }
 const BOARD = [['07 APEX', 'LATE'], ['03 DOCKS', 'HELD'], ['99 ????', 'DUE']];
 
-// Two set pieces per stage on the near parallax layer (ground line y = 148): [width, draw].
+// Two set pieces per stage on the near parallax layer: [width, draw].
 const pieces = [
   [[112, (ctx, x, tick) => {
     const [left, top] = stand(ctx, 'landmark_0_0', x, 112, step(tick, 30, 2));
@@ -20,8 +21,8 @@ const pieces = [
   }], [76, (ctx, x, tick) => {
     const [left, top] = stand(ctx, 'landmark_0_1', x, 76, tick % 90 < 45 ? 0 : 1);
     const beam = Math.sin(tick / 40), reach = Math.floor(Math.abs(beam) * 5);
-    if (reach) spr(ctx, 'landmark_0_1_beam', left + (beam < 0 ? 15 : 40), top + 13, { index: reach - 1, flip: beam < 0 });
-    label(ctx, 'PIER 9', left + 28, top + 96, tick % 100 < 90 ? '#bcffe6' : '#3d6c6a');
+    if (reach) spr(ctx, 'landmark_0_1_beam', left + (beam < 0 ? 13 : 34), top + 10, { index: reach - 1, flip: beam < 0 });
+    label(ctx, 'PIER 9', left + 24, top + 81, tick % 100 < 90 ? '#bcffe6' : '#3d6c6a');
   }]],
   [[96, (ctx, x, tick) => {
     const [left, top] = stand(ctx, 'landmark_1_0', x, 96);
@@ -35,9 +36,9 @@ const pieces = [
     const run = (tick * 3) % 640 - 300;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(Math.round(x) + 2, 102, 186, 46);
+    ctx.rect(Math.round(x) + 2, GROUND - 46, 186, 46);
     ctx.clip();
-    for (let car = 0; car < 3; car++) spr(ctx, 'landmark_1_1_car', x + run + car * 99, 114);
+    for (let car = 0; car < 3; car++) spr(ctx, 'landmark_1_1_car', x + run + car * 99, GROUND - 34);
     ctx.restore();
     stand(ctx, 'landmark_1_1', x, 190);
   }]],
@@ -78,7 +79,7 @@ const pieces = [
   }], [104, (ctx, x, tick) => {
     const phase = tick % 150;
     const [left, top] = stand(ctx, 'landmark_7_1', x, 104, phase < 12 ? 1 : phase < 110 ? 0 : 2);
-    label(ctx, 'KRONOS', left + 31, top + 109, '#fff0bc');
+    label(ctx, 'KRONOS', left + 26, top + 92, '#fff0bc');
   }]],
 ];
 

@@ -13,7 +13,7 @@ const { availableSpawnPoints, drawStage, landmarkPositions, stageSpawnLayout, st
 const { COMBO_TICKS, heroes, makeEnemy, makeHero } = await import('./src/entities.js');
 const { atlas, ATLAS_WIDTH } = await import('./src/atlas.js');
 const { landmarks } = await import('./src/landmarks.js');
-const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
+const { BOTTOM, stages, GROUND, TOP, VIEW_H, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
 
@@ -289,7 +289,7 @@ test('landmarks stand on the ground line and animate through every frame', () =>
         if (u === sx && v === sy) bottom = y + h;
       } }, { get: (target, key) => target[key] ?? (() => {}) });
       for (let tick = 0; tick < 900; tick++) piece.draw(ctx, 100, tick);
-      assert.equal(bottom, 148, `landmark_${stage}_${i}`);
+      assert.equal(bottom, GROUND, `landmark_${stage}_${i}`);
     }
   }
   assert.deepEqual([...unseen], []);
@@ -302,7 +302,7 @@ const themedKinds = [
   ['door_train', 'grate'], ['door_lab', 'grate'], ['door_elevator', 'window'],
 ];
 const spawnFrames = JSON.parse(readFileSync(new URL('spawns.json', stageRoot)));
-const layerSizes = { sky: [320, 152], far: [512, 152], near: [512, 152], street: [512, 76] };
+const layerSizes = { sky: [320, 152], far: [512, 152], near: [512, 152], street: [512, VIEW_H - GROUND] };
 function pngSize(path) {
   const png = readFileSync(new URL(path, stageRoot));
   assert.equal(png.toString('ascii', 1, 4), 'PNG');
@@ -326,8 +326,8 @@ test('each regular arena has fresh themed entrances and every stage layer and en
         assert.equal(sp.timer, 0);
         assert.ok(!ids.has(sp.id));
         ids.add(sp.id);
-        if (sp.kind.startsWith('door_')) assert.deepEqual([sp.animKind, sp.y], ['door', 148]);
-        else if (sp.kind === 'window') assert.deepEqual([sp.animKind, sp.y], ['window', 136]);
+        if (sp.kind.startsWith('door_')) assert.deepEqual([sp.animKind, sp.y], ['door', GROUND]);
+        else if (sp.kind === 'window') assert.deepEqual([sp.animKind, sp.y], ['window', GROUND - 12]);
         else assert.ok(sp.animKind === 'manhole' && sp.y >= TOP && sp.y <= BOTTOM);
         assert.equal(spawnFrames[sp.kind].length, 4);
         for (const [x, y, w, h, ax, ay] of spawnFrames[sp.kind]) {
@@ -442,8 +442,8 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     };
     assert.deepEqual(calls.filter(([path]) => path), [
       ['stage0/sky.png', -4, 0], ['stage0/sky.png', 0, 0, 636, 0, -1, 1],
-      ['stage0/far.png', -22, 0], ['stage0/near.png', -54, 0],
-      cel(door, 0), cel(window, 2), ['stage0/street.png', -80, 148], cel(hatch, 1),
+      ['stage0/far.png', -22, GROUND - 148], ['stage0/near.png', -54, GROUND - 148],
+      cel(door, 0), cel(window, 2), ['stage0/street.png', -80, GROUND], cel(hatch, 1),
     ]);
     advance(points, 8);
     assert.deepEqual(loaded.availableSpawnPoints(points, 80), [door, window]);

@@ -8,7 +8,7 @@ import { BOTTOM, TOP, stages } from './src/levels.js';
 const empty = () => {};
 const nobody = () => false;
 const barrel = (x, y = 184) => ({ type: 'explosiveBarrel', x, y });
-const pit = { type: 'pit', x: 135, y: 193, w: 30, h: 16, style: 'water' };
+const pit = { type: 'pit', x: 135, y: BOTTOM - 16, w: 30, h: 16, style: 'water' };
 
 function arena(hazards, enemies = [], hero = makeHero(100, 184)) {
   const stage = { length: 600, hazards };
@@ -203,8 +203,8 @@ test('low projectiles from either side prime barrels; a high projectile misses',
 });
 
 test('pits swallow launched enemies on descent and preserve safe loot placement', () => {
-  const launched = Object.assign(makeEnemy('heavy', 150, 201, 0, 1), { z: 4, vz: -3, vx: 1.5, down: 20 });
-  const walker = makeEnemy('brawler', 150, 203, 0, 1);
+  const launched = Object.assign(makeEnemy('heavy', 150, 208, 0, 1), { z: 4, vz: -3, vx: 1.5, down: 20 });
+  const walker = makeEnemy('brawler', 150, 210, 0, 1);
   const world = arena([pit], [launched, walker]);
   updateAt(world, 1);
   assert.equal(launched.hp, launched.maxHP);
@@ -228,7 +228,7 @@ test('pits swallow launched enemies on descent and preserve safe loot placement'
 });
 
 test('pit rescue cancels boss attacks inside camera bounds and lets normal AI recover', () => {
-  const boss = Object.assign(makeEnemy('boss', 150, 201, 0, 1), { vx: 4, down: 15, mode: 'rush', telegraph: true });
+  const boss = Object.assign(makeEnemy('boss', 150, 208, 0, 1), { vx: 4, down: 15, mode: 'rush', telegraph: true });
   const world = arena([pit], [boss]);
   world.lock = {};
   world.camera = 108;
@@ -244,14 +244,14 @@ test('pit rescue cancels boss attacks inside camera bounds and lets normal AI re
   }
   assert.equal(boss.hp, after);
   assert.equal(boss.stun, 0);
-  Object.assign(boss, { hp: 5, x: 151, y: 201, z: 0, vz: 0, stun: 1 });
+  Object.assign(boss, { hp: 5, x: 151, y: 208, z: 0, vz: 0, stun: 1 });
   updateAt(world, 26);
   assert.equal(boss.hp, 0);
   assert.deepEqual(world.defeats.map(({ actor }) => actor), [boss]);
 });
 
 test('heroes clear pits in the air, then take damage and move to a safe ledge on landing', () => {
-  const hero = Object.assign(makeHero(150, 201), { z: 3, vz: -2 });
+  const hero = Object.assign(makeHero(150, 208), { z: 3, vz: -2 });
   const world = arena([pit], [], hero);
   updateAt(world, 1);
   assert.equal(hero.hp, 100);
@@ -281,7 +281,7 @@ test('no hazards can be simulated and old guest snapshots without hazards load s
 });
 
 test('a lethal pit fall in co-op opens a revive window on the safe ledge instead of taking a life', () => {
-  const hero = Object.assign(makeHero(150, 201), { hp: 1, lives: 3 });
+  const hero = Object.assign(makeHero(150, 208), { hp: 1, lives: 3 });
   const ally = makeHero(152, 185);
   const world = arena([pit], [], hero);
   world.heroes = [hero, ally];
@@ -307,7 +307,7 @@ test('an explosion that knocks a hero down shakes the weapon loose', () => {
 });
 
 test('co-op snapshots preserve live hazard, pit fall, and explosion effect states', () => {
-  const falling = Object.assign(makeEnemy('heavy', 151, 201, 0, -1), { pitFall: 8, hp: 0 });
+  const falling = Object.assign(makeEnemy('heavy', 151, 208, 0, -1), { pitFall: 8, hp: 0 });
   const world = arena([...stages[1].hazards, pit, barrel(50), barrel(63)], [falling]);
   primeBarrel(world, world.hazards.at(-2));
   updateAt(world, 185);

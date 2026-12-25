@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
 const { SHOCK_TICKS, SUPER_MAX, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
-const { stages, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
+const { stages, GROUND, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
 
 const nobody = () => false;
 function arena(enemies = []) {
@@ -1207,9 +1207,9 @@ test('each regular enemy has three bounded entry cels per spawn type and selects
 test('hatch, window, and door entries follow distinct paths and return to combat after 28 ticks', () => {
   for (const animKind of ['manhole', 'window', 'door']) {
     const startY = animKind === 'manhole' ? 186 : TOP;
-    const endY = animKind === 'manhole' ? startY : 198;
+    const endY = animKind === 'manhole' ? startY : TOP + 45;
     const facing = animKind === 'window' ? -1 : 1;
-    const enemy = makeEnemy('brawler', 172, animKind === 'manhole' ? startY : 148, 0, facing, { animKind, targetY: endY });
+    const enemy = makeEnemy('brawler', 172, animKind === 'manhole' ? startY : GROUND, 0, facing, { animKind, targetY: endY });
     const world = arena([enemy]);
     assert.deepEqual([enemy.x, enemy.y, enemy.spawnTick, enemy.spawnDuration, enemy.invuln], [172, startY, 0, 28, 28]);
     let peakZ = 0;

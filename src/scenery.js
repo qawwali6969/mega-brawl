@@ -1,6 +1,6 @@
 import { frame, spr, veil } from './art.js';
 import { landmarks } from './landmarks.js';
-import { VIEW_W, stages } from './levels.js';
+import { GROUND, VIEW_W, stages } from './levels.js';
 
 // Weather particle colours per stage.
 const sparks=[['#425881','#45c6df','#e69967','#fff2b4'],['#446253','#70ae71','#cdb565','#edecaa'],['#735368','#f17358','#ffb656','#fff2ad'],['#a64c35','#ff7036','#ffc166','#fff3a4'],['#754584','#ff56b6','#45e8df','#fff6b4'],['#456e83','#da815a','#ffb969','#e5eebf'],['#317d70','#62eeb0','#a5f472','#f1ffd2'],['#855877','#ef7e7a','#ffc982','#fff0bc']];
@@ -33,14 +33,14 @@ export const stagesReady=initialStageReady.then(()=>browser
   : undefined);
 
 const spawnThemes=[
-  [['manhole',-43,193],['door_industrial',36,148],['window',118,136]],
-  [['manhole',-37,192],['door_industrial',38,148],['grate',120,180]],
-  [['door_industrial',-37,148],['window',108,136]],
-  [['grate',-36,186],['door_industrial',92,148]],
-  [['manhole',-39,195],['door_shop',44,148],['window',124,136]],
-  [['door_train',-36,148],['grate',112,191]],
-  [['door_lab',-43,148],['grate',110,184]],
-  [['door_elevator',-37,148],['window',115,136]],
+  [['manhole',-43,193],['door_industrial',36,GROUND],['window',118,GROUND-12]],
+  [['manhole',-37,191],['door_industrial',38,GROUND],['grate',120,174]],
+  [['door_industrial',-37,GROUND],['window',108,GROUND-12]],
+  [['grate',-36,182],['door_industrial',92,GROUND]],
+  [['manhole',-39,196],['door_shop',44,GROUND],['window',124,GROUND-12]],
+  [['door_train',-36,GROUND],['grate',112,190]],
+  [['door_lab',-43,GROUND],['grate',110,179]],
+  [['door_elevator',-37,GROUND],['window',115,GROUND-12]],
 ];
 const windowCrackTicks=5, windowShatterTicks=8;
 export function stageSpawnLayout(stage){
@@ -119,6 +119,8 @@ export function drawDawn(ctx,tick){
   veil(ctx,0,152,VIEW_W,72,'dawn_ground');
 }
 const PARALLAX=.68;
+// The far and near layers are drawn with their ground line at row 148.
+const LAYER_Y=GROUND-148;
 // The first set piece greets the player; the second stands behind the boss arena.
 export function landmarkPositions(stage){
   return [128,Math.floor((stages[stage].length-VIEW_W)*PARALLAX)+112];
@@ -142,28 +144,28 @@ function ambience(ctx,stage,camera,tick){
     const lit=Math.floor(tick/90)%4;
     for(let i=0;i<4;i++){
       const x=((i*104+60-Math.floor(camera*.28))%416+416)%416-40;
-      spr(ctx,'tube_lamp',x+7,22,{index:i===lit&&tick%8<4?1:0});
+      spr(ctx,'tube_lamp',x+7,LAYER_Y+22,{index:i===lit&&tick%8<4?1:0});
     }
   } else if(stage===2){
     const x=((Math.floor(tick/5)-Math.floor(camera*.1))%440+440)%440-70;
     spr(ctx,'blimp',x,36,{index:tick%40<30?0:1});
   } else if(stage===3){
-    wash(ctx,'wash_orange',.08+Math.sin(tick/25)*.04,96,52);
+    wash(ctx,'wash_orange',.08+Math.sin(tick/25)*.04,GROUND-52,52);
   } else if(stage===4){
     for(let x=-(Math.floor(camera*.45)%40);x<VIEW_W+40;x+=40){
-      const y=51+Math.round(Math.sin(tick/35+x/70)*2);
+      const y=44+Math.round(Math.sin(tick/35+x/70)*2);
       spr(ctx,'lantern',x+17,y-6,{index:tick%48<24?0:1});
     }
   } else if(stage===5){
-    spr(ctx,'signal_pole',VIEW_W-((tick*6+Math.floor(camera))%520)+2,30);
+    spr(ctx,'signal_pole',VIEW_W-((tick*6+Math.floor(camera))%520)+2,GROUND-118);
   } else if(stage===6){
-    if(tick%90<45)wash(ctx,'wash_red',.07,0,148);
+    if(tick%90<45)wash(ctx,'wash_red',.07,0,GROUND);
     for(const at of [70,250])spr(ctx,'siren',at,15,{index:tick%90<45?0:1});
   } else {
     const strike=tick%260;
     if(strike<10&&strike%4<2){
       spr(ctx,'sky_bolt',70+(Math.floor(tick/260)*83)%190,0,{index:Math.floor(tick/260)%3});
-      wash(ctx,'wash_bolt',.12,0,148);
+      wash(ctx,'wash_bolt',.12,0,GROUND);
     }
   }
 }
@@ -175,11 +177,11 @@ export function drawStage(ctx,stage,camera,tick,spawnPoints=[]){
     const [,,width]=frame('cloud');
     for(let x=-(Math.floor(camera*.12+tick*.11)%width);x<VIEW_W;x+=width)spr(ctx,'cloud',x,0);
   }
-  tile(ctx,far,Math.floor(camera*.28),0);
-  tile(ctx,near,Math.floor(camera*PARALLAX),0);
+  tile(ctx,far,Math.floor(camera*.28),LAYER_Y);
+  tile(ctx,near,Math.floor(camera*PARALLAX),LAYER_Y);
   drawLandmarks(ctx,stage,camera,tick);
   drawSpawnPoints(ctx,spawnPoints,camera,false);
-  tile(ctx,street,Math.floor(camera),148);
+  tile(ctx,street,Math.floor(camera),GROUND);
   drawSpawnPoints(ctx,spawnPoints,camera,true);
   ambience(ctx,stage,camera,tick);
   if(stage===2){
@@ -189,18 +191,18 @@ export function drawStage(ctx,stage,camera,tick,spawnPoints=[]){
     }
     for(let i=0;i<5;i++){
       const x=((i*128+25-Math.floor(camera*.68))%512+512)%512;
-      spr(ctx,'streak',x,127,{tint:'#b398a0',index:0,flip:(tick>>3)%2===0});
+      spr(ctx,'streak',x,GROUND-21,{tint:'#b398a0',index:0,flip:(tick>>3)%2===0});
     }
   } else if(stage===1) {
     for(let i=0;i<6;i++){
-      const y=(tick*2+i*29)%76+68;
+      const y=(tick*2+i*29)%76+GROUND-80;
       const x=((i*87+49-Math.floor(camera*.68))%512+512)%512;
       spr(ctx,'drip',x,y,{tint:'#9ad0bf'});
     }
   } else if(stage>=3){
     for(let i=0;i<18;i++){
       const x=((noise(i,stage)*3 + (stage===5?-tick*5:stage===7?-tick:0) - Math.floor(camera*.68))%324+324)%324;
-      const y=stage===3?146-(noise(i,5)+tick*2)%94:stage===6?117-(noise(i,5)+tick)%31:48+(noise(i,5)+tick*(stage===7?3:0))%98;
+      const y=LAYER_Y+(stage===3?146-(noise(i,5)+tick*2)%94:stage===6?117-(noise(i,5)+tick)%31:48+(noise(i,5)+tick*(stage===7?3:0))%98);
       if(stage===4&&(i+(tick>>3))%4===0)continue;
       spr(ctx,stage===5?'streak':stage===3||stage===7?'drip':'fleck',x,y,{tint:sparks[stage][1+i%3]});
     }

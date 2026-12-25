@@ -315,7 +315,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       world.resetCombo();
     },
   };
-  music(stageIndex);
+  if (!arena) music(stageIndex);
 }
 
 function respawn(hero, lives) {
@@ -400,6 +400,7 @@ function command(action, from) {
     } else if (['title', 'over', 'victory'].includes(mode)) {
       clearTaps();
       mode = 'select';
+      music('select');
       sound('start');
     } else if (mode === 'select') {
       openOptions();
@@ -427,6 +428,7 @@ function finishBoot() {
 function openTitle() {
   mode = 'title';
   titleTick = 0;
+  music('title');
 }
 
 function advanceDialogue(pressed) {
@@ -492,10 +494,15 @@ function play() {
   cue('start');
 }
 
+function enterLobby() {
+  mode = 'lobby';
+  music('select');
+}
+
 function openCoop() {
   if (portrait) return;
   notice = '';
-  mode = 'lobby';
+  enterLobby();
   reset();
   sound('confirm');
 }
@@ -504,7 +511,6 @@ function leave() {
   if (mode === 'initials' && initialsEntry) saveInitials();
   attempt++;
   notice = '';
-  hush();
   initialsEntry = undefined;
   bonusPractice = false;
   reset();
@@ -513,7 +519,7 @@ function leave() {
     scores = loadScores(storage);
     coop.session?.close();
     coop = null;
-    mode = 'lobby';
+    enterLobby();
   } else openTitle();
   sound('back');
   if (location.search) history.replaceState(null, '', location.pathname);
@@ -539,8 +545,7 @@ function startCoop() {
 }
 
 function backToLobby() {
-  mode = 'lobby';
-  hush();
+  enterLobby();
   reset();
   if (coop.type === 'host') coop.session.lobby();
 }
@@ -603,10 +608,7 @@ function joinRoom(value) {
       roster(players, you, playing) {
         if (!live()) return;
         Object.assign(room, { players, you });
-        if (!playing && mode !== 'lobby') {
-          mode = 'lobby';
-          hush();
-        }
+        if (!playing && mode !== 'lobby') enterLobby();
       },
       state(state) {
         if (!live()) return;
@@ -750,8 +752,8 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => { if (coop?.session) leave(); });
 function unlockSessionAudio() {
-  if (coop?.type === 'guest' || bonusPractice) unlockAudio();
-  if (bonusPractice && track) startMusic(track.stage, track.boss);
+  if (coop?.type === 'guest' || bonusPractice || mode === 'lobby') unlockAudio();
+  if ((mode === 'lobby' || bonusPractice) && track) startMusic(track.stage, track.boss);
 }
 window.addEventListener('pointerdown', unlockSessionAudio);
 window.addEventListener('keydown', unlockSessionAudio);
@@ -2056,7 +2058,7 @@ const invite = params.get('room');
 const practice = params.get('bonus');
 Promise.all([spritesReady, initialStageReady, bonusArtReady, fontReady]).then(() => {
   if (invite !== null) {
-    mode = 'lobby';
+    enterLobby();
     joinRoom(invite);
   } else if (practice === 'car' || practice === 'hoverbike') {
     bonusPractice = true;

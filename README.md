@@ -5,6 +5,10 @@ Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Dodge just before a hit lands for a PERFECT dodge: time slows and your super meter fills. Walk into a foe to grab, then hit to throw them into the crowd. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
+Each new life drops in from above: the landing knocks down every enemy on screen, and you can't be hurt for three seconds after it.
+
+Lost all three lives? A **CONTINUE?** countdown runs from 9. Hit, Jump, Special, Enter or Start drops in a coin, and the same button again puts you back in the fight with three fresh lives. You can also tap or click INSERT COIN and CONTINUE, or add coins with 5 or gamepad Select. Dodge or Backspace skips a number. Continuing resets the score; the high-score table counts your best single credit.
+
 Four enemies need their own answer:
 
 - **Scarlet (lasher):** her chain drags you in for a kick. Sidestep it, get close, or dodge before the kick.

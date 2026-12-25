@@ -672,7 +672,35 @@ function startDodge(world, hero, direction) {
   world.sound('dodge');
 }
 
+export const RESPAWN_TICKS = 180;
+// A fighter's next life falls in from above the screen.
+export function dropIn(hero) {
+  return Object.assign(hero, { dropping: true, z: 210, vz: -1, pose: 'air', invuln: RESPAWN_TICKS });
+}
+
+function updateDrop(world, hero) {
+  hero.invuln = RESPAWN_TICKS;
+  hero.pose = 'air';
+  if (!fall(world, hero)) return;
+  hero.dropping = false;
+  hero.landing = 14;
+  hero.pose = 'land';
+  bounds(world, hero);
+  world.shockwave(hero.x, hero.y, true);
+  // The landing floors everyone in view but wounds nobody.
+  for (const enemy of world.enemies) {
+    if (!enemy.hp || enemy.mode === 'spawn' || enemy.pitFall
+      || enemy.x < world.camera || enemy.x > world.camera + VIEW_W) continue;
+    const way = dir(enemy.x - hero.x);
+    Object.assign(enemy, {
+      mode: 'approach', cooldown: enemyTicks(25, difficultyFor(world.difficulty)), telegraph: false, held: false,
+      invuln: 0, stun: 0, down: 40, vx: way * 3.4, vz: 3.8, facing: -way, bounce: true, pose: 'down',
+    });
+  }
+}
+
 export function updateHero(world, held, tap, hero = world.hero) {
+  if (hero.dropping) return updateDrop(world, hero);
   const startX = hero.x, startY = hero.y;
   const x = Number(held('right')) - Number(held('left'));
   let freeMovement = false;

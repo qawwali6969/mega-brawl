@@ -42,6 +42,11 @@ function heroFrame(entity, tick) {
   if (pose in weaponMoves) {
     return [pose, weaponMoves[pose].steps.filter(step => (entity.attack?.tick ?? 0) >= step).length];
   }
+  if (pose === 'throw' && move && entity.attack.tick < move.frame) {
+    // The fists stay on the foe until the heave.
+    const wound = entity.attack.tick / move.frame;
+    return wound < .35 ? ['grab', 0] : [pose, wound < .65 ? 0 : 1];
+  }
   if (swings.includes(pose)) {
     // Menu previews have no attack state, so they play the swing on the clock.
     if (move) return [pose, swingFrame(move, entity.attack.tick)];

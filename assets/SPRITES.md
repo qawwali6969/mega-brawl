@@ -33,7 +33,11 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 
 ## Hero moves
 
-`assets/generate_moves.py` packs `hook`, `blitz`, `knee`, `dive`, `throw`, `dodge`, `jump` and `land` from four 4x2 raw sheets per hero: `<hero>_strikes.png`, `_charge.png`, `_throws.png` and `_moves.png` in `assets/raw` (not committed). The first figure of each must be the neutral stance, because it sets the scale; a sheet without one makes the hero grow or shrink between poses. Run it before `generate_armed.py`, which lines its frames up with these.
+`assets/generate_moves.py` packs `hook`, `blitz`, `knee`, `dive`, `throw`, `dodge`, `jump` and `land` from four 4x2 raw sheets per hero: `<hero>_strikes.png`, `_charge.png`, `_throws.png` and `_moves.png` in `assets/raw` (not committed). The first figure of each must be the neutral stance, because it sets the scale; a sheet without one makes the hero grow or shrink between poses. Run it after `generate_grabs.py` and before `generate_armed.py`, which lines its frames up with these.
+
+## Grab poses
+
+A held foe is drawn in its `hurt` frame just behind the hero, so the `grab` fists must close on its collar. Give the generator the hero's `idle` frame and ask for two figures on flat magenta: the neutral stance, then the hold with straight arms and closed fists. Save it as `assets/raw/<hero>_grab.png` (not committed), run `python3 assets/generate_grabs.py` and set `hold` in `heroes` (`src/entities.js`) to the reach from the feet to the fists.
 
 ## Weapon poses
 

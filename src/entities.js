@@ -57,9 +57,11 @@ const bossProfiles = [
   ],
 ];
 const bossProfile = enemy => enemy.stage === 7 ? bossProfiles[7][enemy.phase - 1] : bossProfiles[enemy.stage];
+// `hold` is how far a hero's fists reach in the grab pose, so a held foe hangs from them.
 export const heroes = {
   rivet: {
     name: 'RIVET',
+    hold: 20,
     moves: ['JAB · STEEL · PISTON · HAMMER', 'GAUNTLET RAM / STEEL DIVE', 'RIB PISTON / PISTON SHOVE', 'ROCKET UPPERCUT'],
     combo: [
       { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab' },
@@ -75,6 +77,7 @@ export const heroes = {
   },
   nika: {
     name: 'NIKA',
+    hold: 19,
     moves: ['SNAP · KICK · SWEEP · FLIP', 'CARTWHEEL / FLYING HEEL', 'SPRING KNEE / MONKEY FLIP', 'WINDMILL'],
     combo: [
       { damage: 7, range: 29, depth: 9, height: 12, frame: 3, duration: 12, pose: 'jab' },
@@ -90,6 +93,7 @@ export const heroes = {
   },
   goran: {
     name: 'GORAN',
+    hold: 26,
     moves: ['JAB · CROSS · HEADBUTT · SLAM', 'BELLY BUMP / BODY SPLASH', 'BEAR HUG / SUPLEX', 'SPINNING LARIAT'],
     combo: [
       { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab', push: 0 },
@@ -723,14 +727,14 @@ export function updateRevives(world) {
 }
 
 const GRAB_RANGE = 17, GRAB_DEPTH = 7;
-function inGrabRange(hero, enemy, facing) {
+function inGrabRange(hero, enemy, facing, range = GRAB_RANGE) {
   const span = (enemy.x - hero.x) * facing;
-  return span >= 0 && span <= GRAB_RANGE && Math.abs(enemy.y - hero.y) <= GRAB_DEPTH;
+  return span >= 0 && span <= range && Math.abs(enemy.y - hero.y) <= GRAB_DEPTH;
 }
 
 // Whether a hero walking along (x, y) is pushing into the enemy, from the side or from above or below.
-function walksInto(hero, enemy, x, y) {
-  if (x && inGrabRange(hero, enemy, x)) return true;
+function walksInto(hero, enemy, x, y, range) {
+  if (x && inGrabRange(hero, enemy, x, range)) return true;
   const rise = (enemy.y - hero.y) * y;
   return rise > 0 && rise <= GRAB_DEPTH && Math.abs(enemy.x - hero.x) < bodyHalf(enemy);
 }
@@ -750,7 +754,7 @@ function tryGrab(world, hero, x, y) {
 
 function holdTarget(world, hero) {
   const { target } = hero.grab;
-  target.x = limitX(world, target, hero.x + hero.facing * 17);
+  target.x = limitX(world, target, hero.x + hero.facing * heroes[hero.sprite].hold);
   target.y = hero.y - .1;
   target.facing = -hero.facing;
 }
@@ -760,7 +764,8 @@ function liftTarget(hero, move, tick) {
   if (move.side > 0) return;
   const { target } = hero.grab;
   const swing = clamp((tick / move.frame - .4) / .6, 0, 1) * Math.PI;
-  target.x = hero.x + hero.facing * 17 * Math.cos(swing);
+  const across = Math.cos(swing);
+  target.x = hero.x + hero.facing * across * (across > 0 ? heroes[hero.sprite].hold : GRAB_RANGE);
   target.z = 34 * Math.sin(swing);
 }
 
@@ -792,7 +797,8 @@ function throwTarget(world, hero, move) {
   const { target } = hero.grab;
   const way = hero.facing * move.side;
   releaseGrab(hero);
-  target.x = limitX(world, target, hero.x + way * 17);
+  // A suplex lands the body close behind the hero, so it can't skip a foe standing there.
+  target.x = limitX(world, target, hero.x + way * (move.side < 0 ? GRAB_RANGE : heroes[hero.sprite].hold));
   target.z = 0;
   target.hp = Math.max(0, target.hp - move.damage);
   Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down', thrownBy: hero, bowled: new Set() });
@@ -1009,7 +1015,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
   if ((freeMovement || hero.attack?.move.dash) && !hero.z && !hero.vz) slidePastEnemies(world, hero, startX, startY);
   slidePastProps(world, hero, startX, startY);
   for (const target of hero.expiredGrabs) {
-    if (!target.hp || !walksInto(hero, target, x, y)) hero.expiredGrabs.delete(target);
+    if (!target.hp || !walksInto(hero, target, x, y, heroes[hero.sprite].hold + 1)) hero.expiredGrabs.delete(target);
   }
   if (freeMovement) {
     const moving = Math.abs(hero.x - startX) > .01 || Math.abs(hero.y - startY) > .01;

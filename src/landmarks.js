@@ -1,4 +1,5 @@
 import { frame, spr } from './art.js';
+import { GROUND } from './levels.js';
 import { pixelText } from './pixels.js';
 
 const step = (tick, ticks, count) => Math.floor(tick / ticks) % count;
@@ -6,13 +7,13 @@ const label = (ctx, text, x, y, color, align = 'center') => pixelText(ctx, text,
 // Draws a piece standing on the ground line, centred in its slot, and returns its top-left corner.
 function stand(ctx, name, x, width, index = 0) {
   const [, , w, h] = frame(name);
-  const left = Math.round(x + (width - w) / 2), top = 148 - h;
+  const left = Math.round(x + (width - w) / 2), top = GROUND - h;
   spr(ctx, name, left, top, { index });
   return [left, top];
 }
 const BOARD = [['07 APEX', 'LATE'], ['03 DOCKS', 'HELD'], ['99 ????', 'DUE']];
 
-// Two set pieces per stage on the near parallax layer (ground line y = 148): [width, draw].
+// Two set pieces per stage on the near parallax layer: [width, draw].
 const pieces = [
   [[112, (ctx, x, tick) => {
     const [left, top] = stand(ctx, 'landmark_0_0', x, 112, step(tick, 30, 2));
@@ -35,9 +36,9 @@ const pieces = [
     const run = (tick * 3) % 640 - 300;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(Math.round(x) + 2, 102, 186, 46);
+    ctx.rect(Math.round(x) + 2, GROUND - 46, 186, 46);
     ctx.clip();
-    for (let car = 0; car < 3; car++) spr(ctx, 'landmark_1_1_car', x + run + car * 99, 114);
+    for (let car = 0; car < 3; car++) spr(ctx, 'landmark_1_1_car', x + run + car * 99, GROUND - 34);
     ctx.restore();
     stand(ctx, 'landmark_1_1', x, 190);
   }]],

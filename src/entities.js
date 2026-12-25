@@ -1387,7 +1387,7 @@ export function updateEnemy(world, enemy, index) {
       world.particle('dust', enemy.x, enemy.y, 9);
       const across = limitX(world, enemy, hero.x + dir(dx) * 31);
       enemy.x = Math.abs(across - hero.x) >= 22 ? across : limitX(world, enemy, hero.x - dir(dx) * 31);
-      enemy.y = clamp(hero.y + (enemy.stage === 6 ? (hero.y > 181 ? -12 : 12) : 0), TOP, BOTTOM);
+      enemy.y = clamp(hero.y + (enemy.stage === 6 ? (hero.y > (TOP + BOTTOM) / 2 ? -12 : 12) : 0), TOP, BOTTOM);
       enemy.facing = dir(hero.x - enemy.x);
       world.particle('dust', enemy.x, enemy.y, 9);
       world.sound('blink');

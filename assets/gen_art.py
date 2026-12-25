@@ -89,11 +89,6 @@ def main():
     with ProcessPoolExecutor() as pool:
         for part in pool.map(_run, range(5)):
             art.update(part)
-    icon = Image.new('RGBA', (16, 16), '#17122a')
-    for x, y, w, h in ((3, 4, 2, 9), (11, 4, 2, 9), (5, 6, 2, 2), (9, 6, 2, 2), (7, 8, 2, 2)):
-        icon.paste('#ffbd76', (x, y, x + w, y + h))
-        icon.paste('#c96a58', (x, y + h - 1, x + w, y + h))
-    icon.resize((32, 32), Image.Resampling.NEAREST).save(OUT / 'favicon.png', optimize=True)
     sheet, meta = pack({k: v for k, v in art.items() if not scenic(k)})
     sheet.save(OUT / 'atlas.png', optimize=True)
     second, more = pack({k: v for k, v in art.items() if scenic(k)})

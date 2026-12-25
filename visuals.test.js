@@ -17,13 +17,15 @@ const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
 
-test('boot sweeps the SEGA wordmark, then animates the QAWWALI strip and fades out', () => {
+test('boot sweeps the SEGA wordmark, then animates the QAWWALI splash and fades out', () => {
   const sheets = { sega: [184 * 24, 48], logo: [166 * 12, 103], keyart: [320, 224] };
-  for (const [name, size] of [...Object.entries(sheets).map(([name, size]) => ['title/' + name, size]), ['qawwali_logo', [512, 88]]]) {
-    const png = readFileSync(new URL(`./assets/sprites/${name}.png`, import.meta.url));
+  for (const [name, size] of Object.entries(sheets)) {
+    const png = readFileSync(new URL(`./assets/sprites/title/${name}.png`, import.meta.url));
     assert.equal(png.toString('ascii', 12, 16), 'IHDR');
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], size, name);
   }
+  const png = readFileSync(new URL('./assets/sprites/qawwali_logo.png', import.meta.url));
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
   const art = { sega: {}, qawwali: {} };
   const sprites = [], sweep = [], frames = [];
   const ctx = {
@@ -32,6 +34,10 @@ test('boot sweeps the SEGA wordmark, then animates the QAWWALI strip and fades o
       if (source === art.sega) return sweep.push(args);
       if (source !== art.qawwali) return sprites.push(args);
       assert.equal(this.imageSmoothingEnabled, false);
+      const [x, y, w, h, , , dw, dh] = args;
+      assert.ok(args.every(Number.isInteger));
+      assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
+      assert.deepEqual([dw, dh], [w, h]);
       frames.push(args);
     },
   };
@@ -41,12 +47,24 @@ test('boot sweeps the SEGA wordmark, then animates the QAWWALI strip and fades o
   assert.equal(ctx.globalAlpha, 1);
   assert.deepEqual(sweep, [[0, 0, 184, 48, 68, 88, 184, 48], [11 * 184, 0, 184, 48, 68, 88, 184, 48]]);
   assert.deepEqual(frames, []);
-  drawBoot(ctx, SEGA_TICKS + 21, art);
-  drawBoot(ctx, SEGA_TICKS + 28, art);
-  assert.deepEqual(frames, [[192, 0, 64, 88, 96, 8, 128, 176], [256, 0, 64, 88, 96, 8, 128, 176]]);
+  const poses = new Set();
+  for (let age = 0; age < BOOT_TICKS - SEGA_TICKS; age++) {
+    frames.length = 0;
+    drawBoot(ctx, SEGA_TICKS + age, art);
+    const pose = frames.find(([, y]) => y === 0);
+    poses.add(pose[0]);
+    if (age === 30) {
+      assert.deepEqual(frames.map(frame => frame.slice(0, 4)), [[0, 120, 240, 144], [480, 0, 160, 120]]);
+    }
+    const word = frames.find(([x, y]) => x === 720 && y === 120);
+    if (age < 42) assert.equal(word, undefined);
+    if (age >= 55) assert.deepEqual(word.slice(4), [40, 113, 240, 72]);
+  }
+  assert.deepEqual([...poses], [0, 160, 320, 480, 640, 800]);
+  frames.length = 0;
   const before = sprites.length;
   drawBoot(ctx, SEGA_TICKS + 28, undefined);
-  assert.equal(frames.length, 2);
+  assert.equal(frames.length, 0);
   assert.ok(sprites.slice(before).some(([, , , , , y, w, h]) => y >= 96 && w === 16 && h === 22));
   drawBoot(ctx, BOOT_TICKS - 1, art);
   assert.ok(ctx.globalAlpha > 0 && ctx.globalAlpha < .1);
@@ -503,7 +521,7 @@ test('nine-slice panels reuse the same raster at different positions after the a
 test('every combat word has a drawn sprite that fits the screen', async () => {
   const { frame, frameCount } = await import('./src/art.js');
   const { labelSprite } = await import('./src/vfx.js');
-  for (const word of ['POW!', 'BAM!', 'BOOM!', 'KO!', 'K.O.!', 'REVIVED!', 'TEAM SUPER!']) {
+  for (const word of ['POW!', 'BAM!', 'BOOM!', 'HOME RUN!', 'KO!', 'K.O.!', 'REVIVED!', 'TEAM SUPER!']) {
     const draws = [];
     const ctx = { drawImage: (...args) => draws.push(args) };
     drawCallout(ctx, { label: word, ttl: 20, life: CALLOUT_TICKS }, 0, 100, VIEW_W);

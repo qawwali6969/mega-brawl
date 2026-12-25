@@ -30,6 +30,12 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 3. Save it as `assets/raw/<name>_react.png` (not committed) and run `python3 assets/generate_reactions.py`. It scales, outlines, matches the palette and packs the row without moving existing frames.
 4. Run `node --test` and look at the frame in the game at 320x224, not at the generator's size.
 
+## Weapon poses
+
+`<hero>_armed.png` draws each hero with every weapon in hand: ready, walking, jumping, dodging and attacking. `drawActor` uses it while a weapon is held or swung; grabs and hits still use the unarmed sheet. `steps` in `weapons` (`src/entities.js`) lists the ticks at which an attack moves to its next frame.
+
+The three raw sheets per hero and weapon are described at the top of `assets/generate_armed.py`. For the walk and movement sheets, give the generator the existing frames enlarged five times and ask only for the weapon to be added, so the frames line up. Then run `python3 assets/generate_armed.py`.
+
 ## Stage landmarks
 
 Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Generate them with the stage's `near.png` as the style reference: one object in side view, base flat, no lettering (the game writes it on blank plates with `pixelText`), on flat magenta. Save as `assets/raw/landmark_<stage>_<0|1>.png` (not committed), then run `python3 assets/generate_landmarks.py` and `python3 assets/gen_art.py`. The first keys, scales and animates the raw art into `assets/sprites/landmarks/`; its crop boxes are in raw or output pixels, so check them after replacing an image.
@@ -55,3 +61,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 ## Boot and title
 
 `assets/sprites/title` holds the SEGA wordmark sweep, the game logo with its shine, and the title key art. To redo one, save the large paintings as `sega.png`, `logo.png` (flat magenta background) and `keyart.png` in `assets/raw/title` (not committed), then run `python3 assets/prepare_title.py assets/raw/title`. The boot voice in `assets/audio/sega.wav` comes from `python3 assets/generate_voice.py`.
+
+## Touch controls
+
+`assets/sprites/touch` holds the on-screen buttons and joystick, laid out by `style.css`. To redo them, save transparent sheets as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row) and `assets/raw/touch_stick.png` (base, then ball; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.

@@ -149,6 +149,7 @@ def main():
             part = art[LABEL_ROWS[row]:LABEL_ROWS[row + 1], column * 760:760 + column * 776]
             word(part, 12, 6).save(OUT / f'label_{name}.png', optimize=True)
     word(sheet('counter'), 12, 6).save(OUT / 'label_counter.png', optimize=True)
+    word(sheet('home_run'), 22, 14).save(OUT / 'call_home_run.png', optimize=True)
 
 
 def blast_cells(art):

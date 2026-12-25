@@ -63,6 +63,7 @@ function updateTrain(world, hazard, actors) {
   if (hazard.state !== 'active') return;
   const prev = x + passTick * TRAIN_SPEED;
   hazard.trainX = prev + TRAIN_SPEED;
+  if (visible(world, prev, hazard.trainX) && (!passTick || prev < world.camera)) world.sound('train');
   const hit = trainHits.get(hazard) ?? new WeakSet();
   trainHits.set(hazard, hit);
   for (const actor of actors) {
@@ -70,7 +71,7 @@ function updateTrain(world, hazard, actors) {
         || actor.x > Math.min(end, hazard.trainX) || hit.has(actor)) continue;
     if (hurt(world, actor, 48, 8, 0, 4.6)) {
       hit.add(actor);
-      world.impact(actor.x, actor.y, actor.z + 14, 'spark', 7, 'heavy', 1, 4);
+      world.impact(actor.x, actor.y, actor.z + 14, 'spark', 7, 'heavy', 1, 4, 'crash');
     }
   }
 }
@@ -85,12 +86,13 @@ function updateElectric(world, hazard, actors) {
   const { period, warnTicks, activeTicks, phase, x, y, w, h } = hazard;
   const activeAge = (world.tick + phase) % period - (period - activeTicks);
   hazard.state = activeAge >= 0 ? 'active' : activeAge >= -warnTicks ? 'warn' : 'off';
+  if (activeAge === -warnTicks && visible(world, x, x + w)) world.sound('live');
   if (hazard.state !== 'active' || activeAge % 24) return;
   for (const actor of actors) {
     if (actor.z > 2 || actor.vz > 0 || !inRect(hazard, actor.x, actor.y)) continue;
     const [vx, vy] = pushFrom(actor, { x: x + w / 2, y: y + h / 2 }, 2, 1.5);
     if (hurt(world, actor, 14, vx, vy, 0)) {
-      world.impact(actor.x, actor.y, 11, 'block', 3, 'clang', Math.sign(vx));
+      world.impact(actor.x, actor.y, 11, 'block', 3, 'zap', Math.sign(vx));
       effect(world, 'tileZap', actor.x, actor.y, 16);
     }
   }
@@ -104,7 +106,7 @@ function explode(world, barrel, actors) {
   barrel.state = 'spent';
   const { x, y } = barrel;
   effect(world, 'barrelBlast', x, y, 25);
-  world.impact(x, y, 10, 'dust', 6, 'heavy', 0, 5);
+  world.impact(x, y, 10, 'dust', 6, 'explosion', 0, 5);
   world.callout('BOOM!', x, y, 48);
   for (const actor of actors) {
     if (Math.hypot(actor.x - x, actor.y - y, actor.z) > BLAST_RADIUS) continue;
@@ -152,6 +154,7 @@ function updatePits(world, pits, actors) {
     }
     const { x, y } = actor;
     effect(world, 'pitSplash', x, y, 23, pit.style);
+    world.sound(pit.style);
     world.particle('label', x, y, 26, pit.style === 'water' ? 'SPLASH!' : pit.style === 'lava' ? 'SIZZLE!' : 'WHOOSH!');
     if (!actor.hero && !actor.boss) {
       Object.assign(actor, { hp: 0, down: 0, pitFall: PIT_FALL_TICKS, pose: 'down', z: 0 });

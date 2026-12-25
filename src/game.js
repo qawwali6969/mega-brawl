@@ -241,10 +241,10 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       world.particle('dust', actor.x - 9, actor.y, 2);
       world.particle('dust', actor.x + 9, actor.y, 2);
       kick(0, actor.boss || actor.kind === 'heavy' ? 4 : 2, 6);
-      cue('thud');
+      cue(actor.thrownBy ? 'crash' : 'thud');
     },
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
-    impact(x, y, z, sprite, freeze, effect, way, lift = 0) {
+    impact(x, y, z, sprite, freeze, effect, way, lift = 0, sound = effect) {
       world.freeze = Math.max(world.freeze, freeze);
       kick(way * (freeze > 3 ? 4 : 2), lift, freeze + 3);
       world.particle(sprite, x, y, z, '', effect === 'heavy' || effect === 'break' || freeze >= 5 ? 2 : 1);
@@ -254,7 +254,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       const colors = sprite === 'block' ? ['#fffbe8', '#89eaff', '#6799fa'] : sprite === 'dust'
         ? ['#fff0c8', '#cc9368', '#c56843'] : ['#fffbe8', '#ffd272', '#ff7947'];
       burst(x, y, z, way, freeze > 3 ? 12 : 7, colors);
-      cue(effect);
+      cue(sound);
     },
     particle(sprite, x, y, z, label = '', size = 1) {
       const ttl = sprite === 'label' ? 52 : sprite === 'dust' ? 15 : sprite === 'shock' ? SHOCK_TICKS : size > 1 ? 15 : 12;
@@ -265,7 +265,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       kick(0, 5, 11);
       if (!harmless) world.callout('BOOM!', x, y, 40);
       burst(x, y, 3, 0, 14, ['#fffbe8', '#ffc275', '#f87559']);
-      cue('heavy');
+      cue('shock');
     },
     resetCombo() {
       world.combo = world.comboTimer = 0;
@@ -273,6 +273,8 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     },
     registerHit(hero) {
       world.combo++;
+      const rank = comboRank(world.combo);
+      if (rank && rank !== comboRank(world.combo - 1)) cue('rank' + rank);
       world.comboTimer = COMBO_TICKS;
       world.comboSlot = hero.slot;
       world.maxCombo = Math.max(world.maxCombo, world.combo);
@@ -291,12 +293,12 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
         world.flash = finisherFlashTicks;
         kick(way * 6, 4, 13);
       }
-      cue('ko');
+      cue(finisher ? 'knockout' : 'ko');
     },
     breakProp(prop, way) {
       drop(prop.x, prop.y, prop.loot);
       const metal = prop.sprite === 'barrel';
-      world.impact(prop.x, prop.y, 9, metal ? 'block' : 'dust', 3, metal ? 'clang' : 'heavy', way);
+      world.impact(prop.x, prop.y, 9, metal ? 'block' : 'dust', 3, metal ? 'clang' : 'heavy', way, 0, metal ? 'barrel' : 'crate');
       world.callout('BAM!', prop.x, prop.y, 24);
       score(50);
     },
@@ -432,7 +434,7 @@ function advanceDialogue(pressed) {
   world.dialogue = null;
   clearTaps();
   coop?.session?.clearTaps();
-  cue('alarm');
+  cue('boss');
 }
 
 function togglePause() {
@@ -866,6 +868,7 @@ moveZone.addEventListener('click', event => {
 });
 
 function shatterWindow(sp) {
+  cue('glass');
   const way = world.hero.x < sp.x ? -1 : 1;
   burst(sp.x, TOP, TOP - sp.y + 18, way, 8, ['#e3fff7', '#94d8e8', '#668bad']);
 }
@@ -878,7 +881,10 @@ function spawnWave() {
     const y = kind === 'boss' ? 184 : [180, 198, 164][index];
     if (sp) {
       const facing = world.hero.x < sp.x ? -1 : 1;
-      if (triggerSpawnPoint(sp) && sp.animKind === 'manhole') {
+      const opening = triggerSpawnPoint(sp);
+      if (opening && sp.animKind === 'door') cue('door');
+      if (opening && sp.animKind === 'manhole') {
+        cue('hatch');
         world.particle('dust', sp.x, sp.y, 0);
         burst(sp.x, sp.y, 4, facing, 5, ['#ddd8c8', '#9fabc0', '#686a85']);
       }
@@ -897,7 +903,7 @@ function spawnWave() {
       world.intro = 0;
       world.ghostBoss = enemy.hp;
       music(stageIndex, true);
-      cue('alarm');
+      cue('boss');
     }
   });
 }
@@ -915,7 +921,7 @@ function spawnArena({ stage, kinds, health }) {
   });
   const boss = kinds.includes('boss');
   music(boss ? stage : world.stageIndex, boss);
-  cue(boss ? 'alarm' : 'go');
+  cue(boss ? 'boss' : 'go');
 }
 
 function arenaEncounters() {
@@ -1145,7 +1151,7 @@ function step() {
       label = hp + ' HP';
     }
     world.particle('label', x, y, weapon ? 58 : 21, '+' + label);
-    cue(weapon ? 'select' : 'food');
+    cue(weapon ? 'equip' : Object.hasOwn(scoreBonuses, sprite) ? 'points' : 'food');
     return false;
   });
   if (team().some(hero => hero.hp)) encounters();

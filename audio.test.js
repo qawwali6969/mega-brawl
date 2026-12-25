@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { stages } from './src/levels.js';
+import { effects } from './src/sfx.js';
 
 let run = 0;
 async function audioHarness() {
@@ -35,9 +36,12 @@ async function audioHarness() {
     },
     createStereoPanner: () => ({ pan: parameter(), connect }),
     sampleRate: 100,
-    createBuffer: (_, length) => ({ getChannelData: () => new Float32Array(length) }),
+    createBuffer(_, length, sampleRate) {
+      const samples = new Float32Array(length);
+      return { sampleRate, getChannelData: () => samples };
+    },
     createBufferSource() {
-      const source = { connect, start() { source.playing = true; }, stop() { source.playing = false; } };
+      const source = { connect, playbackRate: parameter(), start() { source.playing = true; }, stop() { source.playing = false; } };
       sources.push(source);
       return source;
     },
@@ -178,7 +182,7 @@ test('all tracks play through and repeat from the top', async () => {
 });
 
 test('stage and boss changes fade old notes and stopping music leaves effects active', async () => {
-  const { audio, notes, gains, intervals, advance, flushTails } = await audioHarness();
+  const { audio, notes, gains, sources, intervals, advance, flushTails } = await audioHarness();
   audio.unlockAudio();
   audio.startMusic(0);
   const stageBus = gains[1];
@@ -199,18 +203,21 @@ test('stage and boss changes fade old notes and stopping music leaves effects ac
   advance(.5);
   assert.equal(intervals.size, 0);
   assert.equal(notes.length, 0);
-  audio.sound('clear');
-  assert.ok(notes.length > 0);
+  const before = sources.length;
+  assert.equal(audio.sound('clear'), true);
+  assert.equal(sources.length, before + 1);
+  assert.equal(sources.at(-1).playing, true);
 });
 
 test('mute silences new notes and effects, and unmute continues the selected track', async () => {
-  const { audio, notes, gains, advance, intervals } = await audioHarness();
+  const { audio, notes, gains, sources, advance, intervals } = await audioHarness();
   audio.toggleMute();
   audio.unlockAudio();
   assert.equal(gains[0].gain.value, 0);
   audio.startMusic(0);
   advance(.5);
-  audio.sound('select');
+  assert.equal(audio.sound('equip'), false);
+  assert.equal(sources.length, 0);
   assert.equal(notes.length, 0);
 
   audio.startMusic(7, true);
@@ -245,7 +252,39 @@ test('missing audio and unknown stages do not start a timer', async () => {
   assert.equal(notes.length, 0);
 });
 
-test('impacts layer noise and duck the music, and the stage bed stops with the track', async () => {
+test('every in-game effect is a distinct finite one-shot with headroom and silent edges', async () => {
+  const { audio, sources } = await audioHarness();
+  audio.unlockAudio();
+  const waveforms = new Set();
+  for (const name of Object.keys(effects)) {
+    assert.equal(audio.sound(name), true, name);
+    const { playing, buffer } = sources.at(-1);
+    assert.equal(playing, true, name);
+    const data = buffer.getChannelData(0);
+    assert.ok(data.length < buffer.sampleRate, name);
+    assert.ok(data.every(x => Math.abs(x) <= 1 / 3), name);
+    assert.ok(data.some(x => Math.abs(x) > .03), name);
+    assert.ok(!data[0] && !data.at(-1), name);
+    const wave = Buffer.from(data.buffer).toString('base64');
+    assert.ok(!waveforms.has(wave), name);
+    waveforms.add(wave);
+  }
+});
+
+test('a crowd hit plays once, later strikes reuse the buffer and other cues still play', async () => {
+  const { audio, context, sources } = await audioHarness();
+  audio.unlockAudio();
+  for (const name of ['punch', 'punch', 'rankD', 'punch']) audio.sound(name);
+  assert.equal(sources.length, 2);
+  context.currentTime += .1;
+  audio.sound('punch');
+  assert.equal(sources.length, 3);
+  assert.equal(sources[0].buffer, sources[2].buffer);
+  assert.notEqual(sources[0], sources[2]);
+  assert.equal(audio.sound('unknown'), false);
+});
+
+test('impacts duck the music, and the stage bed stops with the track', async () => {
   const { audio, gains, sources, flushTails } = await audioHarness();
   audio.unlockAudio();
   audio.startMusic(3);

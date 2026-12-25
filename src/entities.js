@@ -143,7 +143,7 @@ const breathing = tick => tick % 40 < 20 ? 'idle' : 'breath';
 export function makeHero(x, y, kind = 'rivet') {
   return {
     ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
-    jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Map(),
+    jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Set(),
     dodge: 0, dodgeCooldown: 0, dodgeDir: 1, weapon: null, superMeter: 0, maxSuper: SUPER_MAX,
     reviveTimer: 0, reviveProgress: 0,
   };
@@ -213,20 +213,47 @@ export function canCollectDrop(hero, drop) {
     && (!hero.weapon || (hero.weapon.kind === sprite && hero.weapon.uses < hero.weapon.maxUses));
 }
 
+// Stops an actor coming from (x, y) at the edge of a body; one already inside it can still walk out.
+function slidePast(actor, x, y, body, half) {
+  if (Math.abs(y - body.y) < 6 && Math.abs(actor.x - body.x) < half && Math.abs(actor.x - body.x) < Math.abs(x - body.x)) {
+    actor.x = body.x + dir(x - body.x) * half;
+  }
+  if (Math.abs(actor.x - body.x) < half && Math.abs(actor.y - body.y) < 6 && Math.abs(actor.y - body.y) < Math.abs(y - body.y)) {
+    actor.y = body.y + dir(y - body.y) * 6;
+  }
+}
+
 function slidePastProps(world, hero, x, y) {
   if (hero.z < 12) {
     for (const prop of world.props) {
-      if (prop.broken) continue;
-      const half = prop.sprite === 'barrel' ? 10 : 12;
-      if (Math.abs(y - prop.y) < 6 && Math.abs(hero.x - prop.x) < half && Math.abs(hero.x - prop.x) < Math.abs(x - prop.x)) {
-        hero.x = prop.x + dir(x - prop.x) * half;
-      }
-      if (Math.abs(hero.x - prop.x) < half && Math.abs(hero.y - prop.y) < 6 && Math.abs(hero.y - prop.y) < Math.abs(y - prop.y)) {
-        hero.y = prop.y + dir(y - prop.y) * 6;
-      }
+      if (!prop.broken) slidePast(hero, x, y, prop, prop.sprite === 'barrel' ? 10 : 12);
     }
   }
   bounds(world, hero);
+}
+
+// Charging attacks and entrances carry an enemy through a hero, so nobody can hold or block one.
+const passing = new Set(['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin', 'skate', 'dash', 'blink']);
+const bodyHalf = enemy => enemy.boss ? 16 : 12;
+const grounded = actor => actor.hp > 0 && !actor.down && !actor.z && !actor.vz;
+
+function slidePastEnemies(world, hero, x, y) {
+  for (const enemy of world.enemies) {
+    if (grounded(enemy) && !enemy.held && !enemy.pitFall && !passing.has(enemy.mode)) slidePast(hero, x, y, enemy, bodyHalf(enemy));
+  }
+}
+
+const walking = new Set(['approach', 'wind', 'retreat', 'recover']);
+// An enemy that walks into a hero, or ends a charge on top of one, eases out to its own side.
+function slidePastHeroes(world, enemy, x, y) {
+  const half = bodyHalf(enemy);
+  for (const hero of party(world)) {
+    if (hero.out || !grounded(hero) || hero.dodge) continue;
+    if (Math.abs(enemy.x - hero.x) >= half || Math.abs(enemy.y - hero.y) >= 6) continue;
+    slidePast(enemy, x, y, hero, half);
+    const side = dir(x - hero.x);
+    if ((enemy.x - hero.x) * side < half) enemy.x += side * Math.min(1.5, half - (enemy.x - hero.x) * side);
+  }
 }
 
 function motion(actor) {
@@ -660,17 +687,24 @@ export function updateRevives(world) {
   }
 }
 
-const GRAB_RANGE = 17;
+const GRAB_RANGE = 17, GRAB_DEPTH = 7;
 function inGrabRange(hero, enemy, facing) {
   const span = (enemy.x - hero.x) * facing;
-  return span >= 0 && span <= GRAB_RANGE && Math.abs(enemy.y - hero.y) <= 7;
+  return span >= 0 && span <= GRAB_RANGE && Math.abs(enemy.y - hero.y) <= GRAB_DEPTH;
 }
 
-function tryGrab(world, hero, facing) {
+// Whether a hero walking along (x, y) is pushing into the enemy, from the side or from above or below.
+function walksInto(hero, enemy, x, y) {
+  if (x && inGrabRange(hero, enemy, x)) return true;
+  const rise = (enemy.y - hero.y) * y;
+  return rise > 0 && rise <= GRAB_DEPTH && Math.abs(enemy.x - hero.x) < bodyHalf(enemy);
+}
+
+function tryGrab(world, hero, x, y) {
   const target = world.enemies.find(enemy => enemy.hp && !enemy.boss && !enemy.down && !enemy.z && !enemy.held
-    && !['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin', 'skate'].includes(enemy.mode)
-    && !hero.expiredGrabs.has(enemy) && inGrabRange(hero, enemy, facing));
+    && !passing.has(enemy.mode) && !hero.expiredGrabs.has(enemy) && walksInto(hero, enemy, x, y));
   if (!target) return;
+  hero.facing = Math.sign(target.x - hero.x) || hero.facing;
   Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt', reaction: 'hurt' });
   hero.grab = { target, timer: 70 };
   hero.chain = hero.chainTimer = 0;
@@ -772,6 +806,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
   if (hero.dropping) return updateDrop(world, hero);
   const startX = hero.x, startY = hero.y;
   const x = Number(held('right')) - Number(held('left'));
+  const y = Number(held('down')) - Number(held('up'));
   let freeMovement = false;
   if (hero.invuln) hero.invuln--;
   if (hero.hitFlash) hero.hitFlash--;
@@ -801,7 +836,6 @@ export function updateHero(world, held, tap, hero = world.hero) {
     hero.stun--;
     hero.pose = 'hurt';
   } else {
-    const y = Number(held('down')) - Number(held('up'));
     const lateRecovery = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss
       && hero.attack.move.duration - hero.attack.tick <= 5;
     if (tap('dodge') && !hero.dodge && !hero.dodgeCooldown && !hero.grab && !hero.z && !hero.vz && (!hero.attack || lateRecovery)) {
@@ -825,7 +859,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
         hero.queued = 0;
         hero.attack = { move: heroes[hero.sprite].throw, tick: 0, hit: new Set() };
       } else if (!--hero.grab.timer) {
-        hero.expiredGrabs.set(hero.grab.target, hero.facing);
+        hero.expiredGrabs.add(hero.grab.target);
         releaseGrab(hero);
       }
     }
@@ -880,14 +914,15 @@ export function updateHero(world, held, tap, hero = world.hero) {
       hero.y += y * (x ? .94 : 1.27);
     }
   }
+  if (freeMovement && !hero.z && !hero.vz) slidePastEnemies(world, hero, startX, startY);
   slidePastProps(world, hero, startX, startY);
-  for (const [target, facing] of hero.expiredGrabs) {
-    if (x !== facing || !target.hp || !inGrabRange(hero, target, facing)) hero.expiredGrabs.delete(target);
+  for (const target of hero.expiredGrabs) {
+    if (!target.hp || !walksInto(hero, target, x, y)) hero.expiredGrabs.delete(target);
   }
   if (freeMovement) {
     const moving = Math.abs(hero.x - startX) > .01 || Math.abs(hero.y - startY) > .01;
     hero.pose = hero.z || hero.vz ? 'air' : moving ? running(world.tick) : breathing(world.tick);
-    if (x && !hero.z && !hero.vz) tryGrab(world, hero, x);
+    if ((x || y) && !hero.z && !hero.vz) tryGrab(world, hero, x, y);
   }
 }
 
@@ -1173,6 +1208,7 @@ export function updateEnemy(world, enemy, index) {
   const baseSpeed = enemy.boss ? (enemy.stage === 0 && enemy.hp <= enemy.maxHP / 2 ? 1.57 : profile.speed) : info.speed;
   const speed = baseSpeed * paceScale;
   const beat = world.tick + index * 5;
+  const { x: startX, y: startY, mode: startMode } = enemy;
   const walk = info?.attack || enemy.boss ? 'run' + (1 + (Math.floor(beat / 6) % 4)) : running(beat);
   if (enemy.mode === 'entry') {
     enemy.x += enemy.facing * 2 * paceScale;
@@ -1337,5 +1373,6 @@ export function updateEnemy(world, enemy, index) {
     enemy.cooldown = enemyTicks(enemy.enraged ? 15 : 29, difficulty);
     enemy.pose = 'idle';
   }
+  if (walking.has(startMode)) slidePastHeroes(world, enemy, startX, startY);
   bounds(world, enemy);
 }

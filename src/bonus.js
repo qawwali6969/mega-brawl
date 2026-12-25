@@ -379,17 +379,18 @@ function hud(ctx, bonus, fade) {
   ctx.globalAlpha = 1;
 }
 
-export function drawBonus(ctx, bonus, fighter) {
+export function drawBonus(ctx, bonus, fighter, paused = false) {
+  const shakeY = paused ? 0 : bonus.quake.y;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   veil(ctx, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
-  ctx.translate(0, bonus.quake.y);
+  ctx.translate(0, shakeY);
   if (bonus.kind === 'car') drawCar(ctx, bonus, fighter);
   else drawBike(ctx, bonus);
   drawEffects(ctx, bonus);
   ctx.restore();
-  fillShakeGap(ctx, bonus.quake.y, VIEW_W, VIEW_H);
+  fillShakeGap(ctx, shakeY, VIEW_W, VIEW_H);
   // A rider jumping behind the top bar stays visible through it.
   hud(ctx, bonus, bonus.kind === 'hoverbike' && bonus.players.some(p => p.shields && p.y - p.z < 110) ? .55 : 1);
   if (bonus.phase === 'intro' || bonus.phase === 'result') {

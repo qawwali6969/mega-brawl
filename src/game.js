@@ -2011,7 +2011,7 @@ function render() {
   if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
   if (mode === 'continue') return continueScreen();
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
-  if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor);
+  if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor, mode === 'pause');
   else scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'TAP / P / ESC / START TO RESUME');
   else if (mode === 'clear') overlay('STAGE CLEAR', world.stage.name + ' SECURED', '+1000 BONUS / BEST COMBO ' + world.maxCombo);

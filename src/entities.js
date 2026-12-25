@@ -417,7 +417,6 @@ function damage(world, attacker, target, move) {
     const effect = heavyArmor ? 'armor' : guarding ? 'break' : move.launch ? 'heavy' : 'punch';
     world.impact(target.x, target.y, target.z + 20, heavyArmor ? 'block' : 'spark',
       move.launch ? move.damage >= 26 ? 7 : 5 : 3, effect, way,
-      move.air || move === strikes.slam || move === strikes.shock ? 3 : 0,
       heavyArmor || guarding ? effect : hitSound(move, target));
   }
   return true;
@@ -476,7 +475,7 @@ function updateFire(world, projectile) {
   Object.assign(projectile, { sprite: 'fire', x: projectile.landingX, y: projectile.landingY, z: 0, facing: 1, age: 0, ttl: FIRE_TICKS });
   strikeHeroes(world, projectile, strikes.firebomb);
   hitExplosiveBarrel(world, projectile, strikes.firebomb);
-  world.impact(projectile.x, projectile.y, 8, 'dust', 2, 'heavy', 0, 2, 'fire');
+  world.impact(projectile.x, projectile.y, 8, 'dust', 2, 'heavy', 0, 'fire');
   return true;
 }
 
@@ -580,7 +579,7 @@ function reflectShots(world, hero, move) {
       owner: 'hero', by: hero, facing: hero.facing, vx: hero.facing * Math.abs(shot.vx) * 1.5, vy: 0, z: 34, ttl: 60,
       move: { damage: 20, range: 14, depth: 11, height: 18, launch: 2.8 },
     });
-    world.impact(shot.x, shot.y, shot.z ?? 22, 'spark', 4, 'heavy', hero.facing, 0, 'ricochet');
+    world.impact(shot.x, shot.y, shot.z ?? 22, 'spark', 4, 'heavy', hero.facing, 'ricochet');
     world.callout?.('HOME RUN!', hero.x, hero.y, 48);
     returned = true;
   }
@@ -677,7 +676,7 @@ export function updateTeamSpecial(world) {
         damage(world, { x, by: starter }, enemy, move);
       }
     }
-    world.impact(x, y, 12, 'spark', 7, 'heavy', 1, 4, 'team');
+    world.impact(x, y, 12, 'spark', 7, 'heavy', 1, 'team');
     world.flash = Math.max(world.flash ?? 0, 9);
     world.particles.push({ sprite: 'teamSuper', x, y, z: 0, ttl: TEAM_SUPER_TICKS, life: TEAM_SUPER_TICKS });
     world.callout?.('TEAM SUPER!', world.camera + VIEW_W / 2, y, 65);
@@ -780,7 +779,7 @@ function strikeHeld(world, hero, move) {
   world.focusOn?.(target);
   world.registerHit(hero);
   chargeSuper(world, hero);
-  world.impact(target.x, target.y, 20, 'spark', 3, 'punch', hero.facing, 0, 'cross');
+  world.impact(target.x, target.y, 20, 'spark', 3, 'punch', hero.facing, 'cross');
   if (target.hp) return;
   releaseGrab(hero);
   Object.assign(target, { down: 45, vx: hero.facing * 2.4, vz: 2.2, facing: -hero.facing, bounce: true, pose: 'down' });
@@ -806,7 +805,7 @@ function throwTarget(world, hero, move) {
   world.registerHit(hero);
   chargeSuper(world, hero);
   if (!target.hp) world.defeat(target, way);
-  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 3, 'throw');
+  world.impact(target.x, target.y, 16, 'spark', 6, 'heavy', way, 'throw');
 }
 
 // A thrown body knocks over everyone it flies through.
@@ -1191,7 +1190,7 @@ function wallBounce(world, enemy, vx) {
   enemy.vz = Math.max(enemy.vz, 3.2);
   enemy.z = Math.max(enemy.z, 2);
   enemy.wallBounced = enemy.bounce = true;
-  world.impact(enemy.x, enemy.y, enemy.z + 18, 'block', 3, 'heavy', way, 2, 'crash');
+  world.impact(enemy.x, enemy.y, enemy.z + 18, 'block', 3, 'heavy', way, 'crash');
   world.particle('label', enemy.x, enemy.y, enemy.z + 40, 'WALL BOUNCE');
 }
 

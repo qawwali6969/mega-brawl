@@ -75,7 +75,7 @@ function updateTrain(world, hazard, actors) {
         || actor.x > Math.min(end, hazard.trainX) || hit.has(actor)) continue;
     if (hurt(world, actor, 48, 8, 0, 4.6)) {
       hit.add(actor);
-      world.impact(actor.x, actor.y, actor.z + 14, 'spark', 7, 'heavy', 1, 4, 'crash');
+      world.impact(actor.x, actor.y, actor.z + 14, 'spark', 7, 'heavy', 1, 'crash');
     }
   }
 }
@@ -110,7 +110,7 @@ function explode(world, barrel, actors) {
   barrel.state = 'spent';
   const { x, y } = barrel;
   effect(world, 'barrelBlast', x, y, 25);
-  world.impact(x, y, 10, 'dust', 6, 'explosion', 0, 5);
+  world.impact(x, y, 10, 'dust', 6, 'explosion', 0);
   world.callout('BOOM!', x, y, 48);
   for (const actor of actors) {
     if (Math.hypot(actor.x - x, actor.y - y, actor.z) > BLAST_RADIUS) continue;

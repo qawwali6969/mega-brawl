@@ -14,7 +14,7 @@ function arena(enemies = []) {
     tick: 0, hero: makeHero(100, 184), camera: 0, stage: { length: 600 }, enemies, impacts, props: [], projectiles: [],
     combo: 0, defeat: empty, particle: empty, resetCombo: empty, shockwave: empty, sound: empty,
     registerHit() { world.combo++; },
-    impact(_x, _y, _z, type, freeze, effect, way, lift, sound = effect) {
+    impact(_x, _y, _z, type, freeze, effect, way, sound = effect) {
       impacts.push([type, freeze]);
       world.sound(sound);
     },

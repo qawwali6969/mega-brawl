@@ -203,3 +203,14 @@ test('bonus vehicles animate across multiple sprite frames', () => {
   const bikes = new Set(Array.from({ length: 13 }, (_, i) => frame('bike', i).slice(0, 4).join()));
   assert.equal(bikes.size, 13);
 });
+
+test('a bonus paused in mid-shake is drawn level', () => {
+  const bonus = start('hoverbike');
+  bonus.quake.y = 3;
+  const offsets = paused => {
+    const ys = [];
+    drawBonus(new Proxy({ translate: (_, y) => ys.push(y) }, { get: (target, key) => target[key] ?? (() => {}) }), bonus, undefined, paused);
+    return ys[0];
+  };
+  assert.deepEqual([offsets(false), offsets(true)], [3, 0]);
+});

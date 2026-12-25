@@ -2,18 +2,26 @@ import { VIEW_H, VIEW_W } from './levels.js';
 import { spr, veil } from './art.js';
 import { pixelText } from './pixels.js';
 
-export const SEGA_TICKS = 105;
+export const SEGA_TICKS = 156;
 export const BOOT_TICKS = SEGA_TICKS + 142;
+const segaWidth = 184, segaHeight = 48, segaFrames = 24;
 
-export async function loadBootLogo() {
+async function load(file) {
   const image = new Image();
-  image.src = new URL('../assets/sprites/qawwali_logo.png', import.meta.url).href;
+  image.src = new URL('../assets/sprites/' + file, import.meta.url).href;
   await image.decode();
   return image;
 }
+export async function loadBootArt() {
+  const [sega, qawwali, logo, keyart] = await Promise.all(
+    ['title/sega.png', 'qawwali_logo.png', 'title/logo.png', 'title/keyart.png'].map(load));
+  return { sega, qawwali, logo, keyart };
+}
 
-function drawSega(ctx, tick) {
-  spr(ctx, 'sega', 82, 92, { index: Math.min(26, Math.floor(tick / 4)) });
+function drawSega(ctx, tick, image) {
+  if (!image) return;
+  const index = Math.max(0, Math.min(segaFrames - 1, Math.floor((tick - 16) / 4)));
+  ctx.drawImage(image, index * segaWidth, 0, segaWidth, segaHeight, (VIEW_W - segaWidth) >> 1, 88, segaWidth, segaHeight);
 }
 
 function drawQawwali(ctx, tick, logo) {
@@ -45,7 +53,7 @@ function drawQawwali(ctx, tick, logo) {
   pixelText(ctx, 'PRESENTS', center, 195, { color: '#f9d6a0', align: 'center', gap: 4 });
 }
 
-export function drawBoot(ctx, tick, logo) {
+export function drawBoot(ctx, tick, art) {
   const sega = tick < SEGA_TICKS;
   const age = sega ? tick : tick - SEGA_TICKS;
   const remaining = (sega ? SEGA_TICKS : BOOT_TICKS) - tick;
@@ -55,9 +63,9 @@ export function drawBoot(ctx, tick, logo) {
   ctx.globalAlpha = fade;
   if (sega) {
     veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
-    drawSega(ctx, age);
+    drawSega(ctx, age, art?.sega);
   } else {
-    drawQawwali(ctx, age, logo);
+    drawQawwali(ctx, age, art?.qawwali);
   }
   ctx.restore();
 }

@@ -58,6 +58,10 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 - Never scale an effect at run time. Add a `_large` or `_small` strip instead, or its pixels stop matching the fighters.
 - Every combat word is its own sprite. A new callout needs a `call_<word>.png`; a status word without a `label_<word>.png` falls back to the pixel font.
 
+## Boot and title
+
+`assets/sprites/title` holds the SEGA wordmark sweep, the game logo with its shine, and the title key art. To redo one, save the large paintings as `sega.png`, `logo.png` (flat magenta background) and `keyart.png` in `assets/raw/title` (not committed), then run `python3 assets/prepare_title.py assets/raw/title`. The boot voice in `assets/audio/sega.wav` comes from `python3 assets/generate_voice.py`.
+
 ## Touch controls
 
 `assets/sprites/touch` holds the on-screen buttons and joystick, laid out by `style.css`. To redo them, save transparent sheets as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row) and `assets/raw/touch_stick.png` (base, then ball; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.

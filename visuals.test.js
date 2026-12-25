@@ -17,16 +17,22 @@ const { BOTTOM, stages, TOP, VIEW_W } = await import('./src/levels.js');
 
 const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
 
-test('boot plays the SEGA sweep then the animated QAWWALI splash and fades out', () => {
+test('boot sweeps the SEGA wordmark, then animates the QAWWALI splash and fades out', () => {
+  const sheets = { sega: [184 * 24, 48], logo: [166 * 12, 103], keyart: [320, 224] };
+  for (const [name, size] of Object.entries(sheets)) {
+    const png = readFileSync(new URL(`./assets/sprites/title/${name}.png`, import.meta.url));
+    assert.equal(png.toString('ascii', 12, 16), 'IHDR');
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], size, name);
+  }
   const png = readFileSync(new URL('./assets/sprites/qawwali_logo.png', import.meta.url));
-  assert.equal(png.toString('ascii', 12, 16), 'IHDR');
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-  const logo = {};
-  const sprites = [], frames = [];
+  const art = { sega: {}, qawwali: {} };
+  const sprites = [], sweep = [], frames = [];
   const ctx = {
     save: empty, restore: empty,
     drawImage(source, ...args) {
-      if (source !== logo) return sprites.push(args);
+      if (source === art.sega) return sweep.push(args);
+      if (source !== art.qawwali) return sprites.push(args);
       assert.equal(this.imageSmoothingEnabled, false);
       const [x, y, w, h, , , dw, dh] = args;
       assert.ok(args.every(Number.isInteger));
@@ -35,18 +41,16 @@ test('boot plays the SEGA sweep then the animated QAWWALI splash and fades out',
       frames.push(args);
     },
   };
-  const sega = () => sprites.findLast(([, , w, h]) => w === 172 && h === 52);
-  drawBoot(ctx, 0, logo);
+  drawBoot(ctx, 0, art);
   assert.equal(ctx.globalAlpha, 0);
-  const first = sega();
-  drawBoot(ctx, 35, logo);
+  drawBoot(ctx, 60, art);
   assert.equal(ctx.globalAlpha, 1);
-  assert.notDeepEqual(sega().slice(0, 2), first.slice(0, 2));
+  assert.deepEqual(sweep, [[0, 0, 184, 48, 68, 88, 184, 48], [11 * 184, 0, 184, 48, 68, 88, 184, 48]]);
   assert.deepEqual(frames, []);
   const reflections = new Set();
   for (let age = 0; age < BOOT_TICKS - SEGA_TICKS; age++) {
     frames.length = 0;
-    drawBoot(ctx, SEGA_TICKS + age, logo);
+    drawBoot(ctx, SEGA_TICKS + age, art);
     if (age < 30) {
       for (const [x, y, , h, dx, dy] of frames) {
         assert.equal(h, 2);
@@ -67,7 +71,7 @@ test('boot plays the SEGA sweep then the animated QAWWALI splash and fades out',
   drawBoot(ctx, SEGA_TICKS + 28, undefined);
   assert.equal(frames.length, 0);
   assert.ok(sprites.slice(before).some(([, , , , , y, w, h]) => y >= 96 && w === 16 && h === 22));
-  drawBoot(ctx, BOOT_TICKS - 1, logo);
+  drawBoot(ctx, BOOT_TICKS - 1, art);
   assert.ok(ctx.globalAlpha > 0 && ctx.globalAlpha < .1);
 });
 

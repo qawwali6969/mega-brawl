@@ -88,6 +88,7 @@ test('train telegraphs, sweeps low actors only once, then cools down for another
   assert.equal(victim.hp, victim.maxHP);
   updateAt(world, 78);
   assert.equal(train.state, 'active');
+  assert.deepEqual(world.sounds, ['alarm', 'train']);
   assert.ok(world.hero.hp < 100 && world.hero.vx > 0 && world.hero.vz > 0 && world.hero.down);
   assert.equal(victim.hp, 0);
   assert.deepEqual(world.defeats.map(({ actor }) => actor), [victim]);
@@ -105,6 +106,25 @@ test('train telegraphs, sweeps low actors only once, then cools down for another
   assert.ok(world.hero.hp < after);
 });
 
+test('the train rolls past once when it reaches the camera, not while offscreen', () => {
+  const world = arena([{ type: 'train', x: 0, end: 580, y: 160, laneHalf: 8, startDelay: 1, warnTicks: 2 }]);
+  world.camera = 140;
+  for (let tick = 1; tick <= 11; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm']);
+  for (let tick = 12; tick <= 18; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm', 'train']);
+});
+
+test('backtracking across the train nose between ticks still sounds the pass once', () => {
+  const world = arena([{ type: 'train', x: 0, end: 580, y: 160, laneHalf: 8, startDelay: 1, warnTicks: 2 }]);
+  world.camera = 141;
+  for (let tick = 1; tick <= 12; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm']);
+  world.camera = 139;
+  for (let tick = 13; tick <= 18; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm', 'train']);
+});
+
 test('electric tiles cycle off, warn and pulse against grounded actors only', () => {
   const grounded = makeEnemy('heavy', 102, 183, 0, 1);
   const airborne = Object.assign(makeEnemy('jumper', 106, 184, 0, 1), { z: 3 });
@@ -118,9 +138,11 @@ test('electric tiles cycle off, warn and pulse against grounded actors only', ()
   assert.equal(tile.state, 'off');
   updateAt(world, 36);
   assert.equal(tile.state, 'warn');
+  assert.deepEqual(world.sounds, ['live']);
   assert.equal(world.hero.hp, 100);
   updateAt(world, 46);
   assert.equal(tile.state, 'active');
+  assert.equal(world.impacts[0][5], 'zap');
   assert.ok(world.hero.hp < 100 && world.hero.stun && world.hero.vx < 0);
   assert.ok(grounded.hp < grounded.maxHP && grounded.stun);
   assert.deepEqual([airborne.hp, immune.hp, dodge.hp], [airborne.maxHP, 100, 100]);
@@ -148,10 +170,12 @@ test('hero melee primes a barrel, blasting both teams and cascading only to near
   assert.equal(first.state, 'fuse');
   assert.equal(second.state, 'intact');
   assert.equal(primeBarrel(world, first), false);
+  assert.equal(world.sounds.filter(name => name === 'fuse').length, 1);
   updateAt(world, first.detonateAt - 1);
   assert.equal(world.hero.hp, 100);
   updateAt(world, first.detonateAt);
   assert.equal(first.state, 'spent');
+  assert.equal(world.impacts[0][5], 'explosion');
   assert.ok(foe.hp < foe.maxHP && foe.vx > 0 && foe.vy > 0 && foe.down);
   assert.ok(world.hero.hp < 100 && world.hero.vx < 0 && world.hero.down);
   assert.equal(protectedHero.hp, 100);
@@ -199,6 +223,7 @@ test('pits swallow launched enemies on descent and preserve safe loot placement'
   }
   assert.equal(launched.x, start);
   assert.equal(launched.pitFall, 0);
+  assert.deepEqual(world.sounds, ['water']);
   assert.equal(world.defeats.length, 1);
 });
 

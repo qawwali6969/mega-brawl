@@ -125,7 +125,10 @@ function updateCar(bonus, inputs, cue) {
     p.swing = 11;
     p.cooldown = special ? 24 : 13;
     if (special) p.boostCooldown = 90;
-    if (!reach) continue;
+    if (!reach) {
+      cue(special || airborne ? 'swing' : 'whoosh');
+      continue;
+    }
     const damage = Math.min(bonus.hp, special ? 22 : airborne ? 13 : 8);
     bonus.hp -= damage;
     bonus.points += damage * 10;
@@ -184,7 +187,7 @@ function updateBike(bonus, inputs, cue) {
     if (!p.cooldown && input?.tap('attack')) {
       p.swing = 12;
       p.cooldown = 22;
-      cue('punch');
+      cue('swing');
     }
   }
   for (const obstacle of bonus.obstacles) {
@@ -208,7 +211,7 @@ function updateBike(bonus, inputs, cue) {
         obstacle.spent = true;
         bonus.points += 250;
         popup(bonus, obstacle.x, y - 18, '+250');
-        cue('food');
+        cue('points');
         break;
       }
       if (p.iframes || p.boost || (obstacle.kind === 'low' && p.z >= 13)) continue;

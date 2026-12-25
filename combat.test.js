@@ -14,7 +14,10 @@ function arena(enemies = []) {
     tick: 0, hero: makeHero(100, 184), camera: 0, stage: { length: 600 }, enemies, impacts, props: [], projectiles: [],
     combo: 0, defeat: empty, particle: empty, resetCombo: empty, shockwave: empty, sound: empty,
     registerHit() { world.combo++; },
-    impact(_x, _y, _z, type, freeze) { impacts.push([type, freeze]); },
+    impact(_x, _y, _z, type, freeze, effect, way, lift, sound = effect) {
+      impacts.push([type, freeze]);
+      world.sound(sound);
+    },
   };
   return world;
 }
@@ -27,12 +30,13 @@ function heroFrames(world, frames, taps = new Map(), held = nobody) {
 
 test('buffered jab and cross flow into a hitstop and knockdown finisher', () => {
   const enemy = makeEnemy('heavy', 121, 184, 0, -1);
-  const world = arena([enemy]);
+  const world = recording(arena([enemy]));
   heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
   assert.equal(world.hero.chain, 3);
   assert.equal(enemy.hp, 66 - 9 - 12 - 23);
   assert.ok(enemy.down && enemy.vx > 0 && enemy.vz > 0);
   assert.deepEqual(world.impacts, [['spark', 3], ['spark', 3], ['spark', 5]]);
+  assert.deepEqual(world.sounds, ['whoosh', 'punch', 'whoosh', 'cross', 'swing', 'finish']);
 });
 
 test('swing whiffs on a different lane, high target, and target behind the hitbox', () => {
@@ -192,7 +196,7 @@ test('pipe and bat use distinct hitboxes and spend one use per connecting swing'
       return enemy;
     });
     const miss = ['x', 'y', 'z'].map((axis, i) => ({ ...hit[i], [axis]: hit[i][axis] + 1 }));
-    const world = arena([...hit, ...miss]);
+    const world = recording(arena([...hit, ...miss]));
     const labels = [], broken = [];
     world.particle = (_sprite, _x, _y, _z, label) => labels.push(label);
     world.breakProp = prop => broken.push(prop);
@@ -208,6 +212,7 @@ test('pipe and bat use distinct hitboxes and spend one use per connecting swing'
     assert.ok(hit.every(enemy => enemy.hp === 66 - move.damage));
     assert.ok(miss.every(enemy => enemy.hp === 66));
     assert.equal(Boolean(hit[0].down), kind === 'bat');
+    assert.ok(world.sounds.includes(kind));
     assert.deepEqual(broken, [prop]);
     assert.equal(world.hero.weapon.uses, move.uses - 1);
     heroFrames(world, move.duration - move.frame);
@@ -482,14 +487,16 @@ test('walking into a foe grabs it and attack throws it to the hero-specific side
     const move = heroes[kind].throw;
     const foe = makeEnemy('blocker', 118, 184, 0, -1);
     foe.mode = 'approach';
-    const world = duel(kind, [foe]);
+    const world = recording(duel(kind, [foe]));
     heroFrames(world, 1, new Map(), right);
     assert.equal(world.hero.pose, 'grab', kind);
+    assert.deepEqual(world.sounds, ['grab']);
     assert.ok(foe.held);
     updateEnemy(world, foe, 0);
     assert.equal(foe.pose, 'hurt');
     heroFrames(world, move.frame + 1, new Map([[0, 'attack']]));
     assert.equal(foe.hp, 42 - move.damage, kind);
+    assert.deepEqual(world.sounds, ['grab', 'throw']);
     assert.ok(!foe.held && foe.down);
     assert.equal(Math.sign(foe.vx), move.side, kind);
     heroFrames(world, move.duration);
@@ -699,7 +706,7 @@ test('full Super fires at 1 HP and does not recharge itself on any special hit',
     assert.equal(hero.hp, 1);
     assert.equal(hero.superMeter, 0);
     assert.deepEqual(labels, ['SUPER!']);
-    assert.deepEqual(sounds, ['heavy']);
+    assert.deepEqual(sounds, ['super']);
     const { special } = heroes[kind];
     heroFrames(world, special.duration, new Map([[0, 'special']]));
     assert.equal(foe.hp, 66 - special.damage * (special.frames?.length ?? 1));
@@ -1379,9 +1386,11 @@ test('bosses guard, weave, fire distinct shots, spin and blink', () => {
 
   for (const [stage, turn, sprite, count] of [[3, 1, 'molten', 1], [4, 0, 'shuriken', 3], [6, 0, 'volt', 3], [7, 1, 'energy', 1]]) {
     const shot = bossArena(stage, turn);
+    recording(shot.world);
     shot.wind();
     for (let i = 0; i < 10; i++) shot.tick();
     assert.deepEqual(shot.world.projectiles.map(p => p.sprite), Array(count).fill(sprite));
+    assert.deepEqual(shot.world.sounds, ['charge', sprite]);
   }
 
   const spin = bossArena(5, 1);
@@ -1612,13 +1621,13 @@ test('every hero can dodge the counter their own jab provoked, and sidestep then
   assert.equal(world.hero.hp, 100);
 });
 
-const recording = world => {
+function recording(world) {
   world.labels = [];
   world.sounds = [];
   world.particle = (_sprite, _x, _y, _z, label) => { if (label) world.labels.push(label); };
   world.sound = name => world.sounds.push(name);
   return world;
-};
+}
 
 test('slipping a hit early in a dodge charges super and slows time once', () => {
   for (const [delay, perfect, invuln = 0] of [[2, true], [13, false], [2, false, 40]]) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { packWorld, unpackWorld } from './src/coop.js';
 import { fillShakeGap, impactShake, landingShake, makeShake, startShake, updateShake } from './src/shake.js';
 
 function play(kind) {
@@ -43,4 +44,10 @@ test('the gap above or below a shifted picture repeats its edge row', () => {
   const calls = [], ctx = { canvas: 'screen', drawImage: (...args) => calls.push(args.slice(1)) };
   for (const y of [0, 3, -3]) fillShakeGap(ctx, y, 320, 224);
   assert.deepEqual(calls, [[0, 3, 320, 1, 0, 0, 320, 3], [0, 220, 320, 1, 0, 221, 320, 3]]);
+});
+
+test('guests of a host without shake data get a level picture', () => {
+  const world = { stageIndex: 0, heroes: [], enemies: [], props: [], drops: [], projectiles: [], particles: [], bonus: { kind: 'car' } };
+  const copy = unpackWorld(JSON.parse(JSON.stringify(packWorld(world))));
+  assert.deepEqual([copy.shake, copy.bonus.quake], [makeShake(), makeShake()]);
 });

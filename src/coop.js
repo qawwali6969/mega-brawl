@@ -1,5 +1,6 @@
 import { heroes, weaponMoves } from './entities.js';
 import { stages } from './levels.js';
+import { makeShake } from './shake.js';
 
 export const MAX_PLAYERS = 3;
 export const MIN_PLAYERS = 2;
@@ -155,6 +156,8 @@ export function unpackWorld(packed) {
     heroes: list,
     enemies: packed.enemies.map(unpackActor),
     hazards: packed.hazards ?? [],
+    shake: packed.shake ?? makeShake(),
+    ...(packed.bonus && { bonus: { ...packed.bonus, quake: packed.bonus.quake ?? makeShake() } }),
     lock: lock && { wave: lock.wave, delay: lock.delay, zone: { waves: { length: lock.waves } } },
   };
 }

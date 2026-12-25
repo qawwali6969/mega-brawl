@@ -261,4 +261,6 @@ button b { color: #f6c475; }
 .slot canvas { width: clamp(36px, 16dvh, 96px); height: clamp(36px, 16dvh, 96px); image-rendering: pixelated; }
 .choice { display: flex; align-items: center; gap: 6px; color: #fff4cf; }
 .panel .choice button { padding: .2em .5em; }
+.arcade[data-gamepad]:not([data-touch-player]) .touch.touch { display: none; }
+.arcade[data-gamepad] .lobby-menu [data-selected] { outline: 2px solid #ffd272; outline-offset: 2px; }
 .load-error{position:absolute;z-index:20;top:50%;left:10%;right:10%;transform:translateY(-50%);margin:0;padding:16px;background:#17122a;border:2px solid #ffd272;color:#fff6d4;font:bold 16px/1.5 monospace;text-align:center}

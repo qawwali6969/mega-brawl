@@ -24,7 +24,7 @@ function point(target, type, pointerId, clientX = 50, clientY = 50) {
   fire(target, type, { button: 0, pointerId, clientX, clientY });
 }
 
-function controls() {
+function controls(hooks) {
   const window = new EventTarget();
   window.HTMLButtonElement = Control;
   const document = new EventTarget();
@@ -53,7 +53,7 @@ function controls() {
   dodge.dataset.action = 'dodge';
   special.dataset.action = 'special';
   const commands = [];
-  const input = bindInput(touch, action => commands.push(action), () => commands.push('blur'));
+  const input = bindInput(touch, action => commands.push(action), () => commands.push('blur'), hooks);
   return { window, document, thumb, touch, zone, stick, jump, attack, dodge, special, commands, ...input };
 }
 
@@ -326,4 +326,93 @@ test('typing a room code is not captured as game input', () => {
   window.dispatchEvent(event);
   assert.equal(event.defaultPrevented, false);
   assert.equal(held('left'), false);
+});
+
+const gamepad = () => ({ axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) });
+
+test('gamepad B queues a menu back alongside the jump', () => {
+  const { window, pollGamepad, tap } = controls();
+  const pad = gamepad();
+  window.navigator = { getGamepads: () => [pad] };
+  pad.buttons[1].pressed = true;
+  pollGamepad();
+  assert.equal(tap('back'), 1);
+  assert.equal(tap('jump'), 1);
+});
+
+test('a stick wobbling around the dead zone does not fake a double tap', () => {
+  const { window, pollGamepad, tap, held } = controls();
+  const pad = gamepad();
+  window.navigator = { getGamepads: () => [pad] };
+  for (const x of [.35, .27, .35, .27]) {
+    pad.axes = [x, 0];
+    pollGamepad();
+    assert.ok(held('right'));
+  }
+  assert.equal(tap('right'), 1);
+  pad.axes = [.1, 0];
+  pollGamepad();
+  assert.ok(!held('right'));
+  pad.axes = [.27, 0];
+  pollGamepad();
+  assert.ok(!held('right'));
+});
+
+test('gamepad presses claim the screen and a touch gives it back', () => {
+  const use = [];
+  const { window, pollGamepad } = controls({ padInUse: active => use.push(active) });
+  const pad = gamepad();
+  let pads = [pad];
+  window.navigator = { getGamepads: () => pads };
+  pollGamepad();
+  assert.deepEqual(use, []);
+  pad.buttons[0].pressed = true;
+  pollGamepad();
+  pollGamepad();
+  assert.deepEqual(use, [true]);
+  fire(window, 'pointerdown', { pointerType: 'mouse' });
+  assert.deepEqual(use, [true]);
+  fire(window, 'pointerdown', { pointerType: 'touch' });
+  assert.deepEqual(use, [true, false]);
+  pads = [];
+  pollGamepad();
+  assert.deepEqual(use, [true, false, false]);
+});
+
+test('unplugging a gamepad reports whether it was the one in use', () => {
+  const lost = [];
+  const { window, pollGamepad } = controls({ padLost: (id, inUse) => lost.push([id, inUse]) });
+  const pads = [gamepad(), gamepad()];
+  window.navigator = { getGamepads: () => pads };
+  pads[0].buttons[0].pressed = true;
+  pollGamepad();
+  pads[1] = null;
+  pollGamepad();
+  pads[0] = null;
+  pollGamepad();
+  assert.deepEqual(lost, [['pad:1', false], ['pad:0', true]]);
+});
+
+test('rumble shakes the pad in use for heavy cues only', () => {
+  const { window, pollGamepad, rumble } = controls();
+  const effects = [];
+  const make = name => Object.assign(gamepad(), {
+    vibrationActuator: { playEffect: (type, options) => { effects.push([name, type, options.duration]); return Promise.reject(new Error('busy')); } },
+  });
+  const pads = [make('first'), make('second'), gamepad()];
+  window.navigator = { getGamepads: () => pads };
+  pollGamepad();
+  rumble('explosion');
+  assert.deepEqual(effects, []);
+  pads[1].buttons[0].pressed = true;
+  pollGamepad();
+  rumble('punch');
+  rumble('toString');
+  rumble('explosion');
+  assert.deepEqual(effects.splice(0), [['second', 'dual-rumble', 300]]);
+  rumble('heavy', ['pad:0', 'pad:1', 'pad:2']);
+  assert.deepEqual(effects.splice(0).map(([name]) => name), ['first', 'second']);
+  fire(window, 'keydown', { code: 'KeyJ' });
+  rumble('explosion');
+  assert.deepEqual(effects, []);
 });

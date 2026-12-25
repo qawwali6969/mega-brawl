@@ -102,7 +102,13 @@ const team = () => party(world);
 
 function cue(name) {
   sound(name);
+  feel(name);
   if (coop?.type === 'host') outbox.push(name);
+}
+
+// In a local team every player's pad shakes; otherwise only the pad in use.
+function feel(name) {
+  rumble(name, coop?.type === 'local' ? coop.players.map(player => player.id) : undefined);
 }
 
 function music(stage, boss = false) {
@@ -162,7 +168,8 @@ function continueStep() {
   const inputs = coop ? team().map(controls) : [{ tap }];
   const tapped = (...actions) => inputs.some(input => actions.some(action => input?.tap(action)));
   const pressed = tapped('attack', 'jump', 'special');
-  const hurried = tapped('dodge', 'back');
+  // B is both jump and back, and a press that feeds the slot must not also skip a number.
+  const hurried = tapped('dodge') || (!pressed && tapped('back'));
   clearTaps();
   coop?.session?.clearTaps();
   if (pressed) {
@@ -377,7 +384,9 @@ function command(action, from) {
     play();
   } else if (mode === 'initials') {
     if (action === 'start' && coop?.type !== 'guest') saveInitials();
-  } else if (action === 'pause' || (action === 'start' && mode === 'pause')) {
+  } else if (action === 'pause' || (action === 'start' && (mode === 'pause'
+      // A pad's Start pauses a fight; during dialogue it advances the line instead.
+      || (from?.startsWith('pad:') && (mode === 'bonus' || (mode === 'play' && !world.dialogue)))))) {
     if (mode === 'lobby') leave();
     else if (mode === 'title') {
       if (from?.startsWith('pad:')) openCoop();
@@ -391,7 +400,7 @@ function command(action, from) {
       finishBoot();
     } else if (mode === 'lobby') {
       if (!coop) {
-        if (from?.startsWith('pad:')) startLocal(from);
+        if (from?.startsWith('pad:')) chooseLobby(from);
       } else if (coop.type === 'local' && from && !coop.players.some(player => player.id === from)
           && coop.players.length < MAX_PLAYERS) addPlayer(coop.players, from);
       else startCoop();
@@ -615,7 +624,10 @@ function joinRoom(value) {
         world = unpackWorld(state.world);
         if (cleared) unlockedStages = Math.max(unlockedStages, unlockNextStage(storage, world.stageIndex));
         scores = state.scores;
-        state.sfx.forEach(sound);
+        for (const name of state.sfx) {
+          sound(name);
+          feel(name);
+        }
         if (state.music) startMusic(state.music.stage, state.music.boss);
         else stopMusic();
       },
@@ -651,8 +663,22 @@ function guestStep() {
 
 function lobbyStep() {
   if (!coop) {
-    const joining = gamepads().find(id => device(id).tap('attack'));
-    if (joining) startLocal(joining);
+    for (const id of gamepads()) {
+      const input = device(id);
+      if (input.tap('back')) {
+        leave();
+        break;
+      }
+      const move = (input.tap('down') > 0) - (input.tap('up') > 0);
+      if (move) {
+        lobby.move(move);
+        sound('move');
+      }
+      if (input.tap('attack')) {
+        chooseLobby(id);
+        break;
+      }
+    }
   } else if (coop.type === 'host') {
     const move = (tap('right') > 0) - (tap('left') > 0);
     if (move) {
@@ -676,12 +702,24 @@ function lobbyStep() {
   clearTaps();
 }
 
+function chooseLobby(id) {
+  const action = lobby.selected();
+  if (action === 'local') startLocal(id);
+  else if (action === 'create') createRoom();
+  else leave();
+}
+
 function controls(hero) {
   if (!coop || hero.id === 'host') return { held, tap };
   return coop.type === 'local' ? device(hero.id) : coop.session.input(hero.id);
 }
 
 function choose() {
+  if (tap('back')) {
+    openTitle();
+    reset();
+    return sound('back');
+  }
   const move = (tap('right') > 0) - (tap('left') > 0);
   if (move) {
     pick = (pick + move + roster.length) % roster.length;
@@ -734,10 +772,17 @@ function chooseInitials() {
   clearTaps();
 }
 
-const { held, tap, clearTaps, reset, pollGamepad, device, gamepads } = bindInput(document.querySelector('.touch'), command, () => {
+const { held, tap, clearTaps, reset, pollGamepad, device, gamepads, rumble } = bindInput(document.querySelector('.touch'), command, () => {
   // Online fights carry on while a window is merely unfocused.
   if (coop?.type === 'guest') releaseGuest();
   else if (coop?.type !== 'host' && (mode === 'play' || mode === 'bonus')) mode = 'pause';
+}, {
+  padInUse(active) { screen.toggleAttribute('data-gamepad', active); },
+  // A pad that drops out mid-fight should not leave its fighter standing there to be beaten.
+  padLost(id, inUse) {
+    const playing = coop?.type === 'local' ? coop.players.some(player => player.id === id) : inUse;
+    if (playing && coop?.type !== 'guest' && (mode === 'play' || mode === 'bonus')) togglePause();
+  },
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
@@ -1021,7 +1066,11 @@ function step() {
     if (tap('attack') || tap('jump')) command('start');
     return clearTaps();
   }
-  if (mode === 'title' && ++titleTick === titleSlam) sound('clang');
+  if (mode === 'title') {
+    if (++titleTick === titleSlam) sound('clang');
+    if (gamepads().some(id => device(id).tap('attack'))) command('start');
+    return clearTaps();
+  }
   if (mode === 'boot') {
     if (tap('attack') || tap('jump')) command('start');
     else if (bootTick === voiceTick && !muted && !(hushVoice ??= speak()) && voiceWait-- > 0) return;
@@ -2009,6 +2058,8 @@ function render() {
     pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
     leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';
   }
+  // Someone playing by touch beside the pads keeps the on-screen controls.
+  screen.toggleAttribute('data-touch-player', coop?.type === 'local' && coop.players.some(player => player.id === 'keys'));
   lobby.render(lobbyModel());
   if (mode === 'power') return powerScreen();
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootArt);

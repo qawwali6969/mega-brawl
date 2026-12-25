@@ -828,8 +828,13 @@ canvas.addEventListener('click', event => {
 });
 
 // The movement zone covers part of the canvas, so its taps have to advance dialogue too.
-document.querySelector('.move-zone').addEventListener('click', () => {
-  if (mode === 'play' && world.dialogue) command('start');
+// A mouse drag of the stick also ends in a click, so only a press that stayed put counts.
+const moveZone = document.querySelector('.move-zone');
+let zonePress;
+moveZone.addEventListener('pointerdown', event => { zonePress = event; });
+moveZone.addEventListener('click', event => {
+  const dragged = Math.hypot(event.clientX - zonePress.clientX, event.clientY - zonePress.clientY) > 10;
+  if (!dragged && mode === 'play' && world.dialogue) command('start');
 });
 
 function shatterWindow(sp) {

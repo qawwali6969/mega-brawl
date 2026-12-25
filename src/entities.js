@@ -913,10 +913,11 @@ export function updateHero(world, held, tap, hero = world.hero) {
     if (hero.grab && !hero.attack) {
       if (hero.jumpBuffer) releaseGrab(hero);
       else if (hero.queued) {
-        hero.queued = 0;
         // Holding toward the foe strikes in the clinch; otherwise, or after two strikes, throw.
         const { knee, throw: toss } = heroes[hero.sprite];
-        hero.attack = { move: x === hero.facing && hero.grab.hits < GRAB_HITS ? knee : toss, tick: 0, hit: new Set() };
+        const move = x === hero.facing && hero.grab.hits < GRAB_HITS ? knee : toss;
+        hero.queued = move === knee ? hero.queued - 1 : 0;
+        hero.attack = { move, tick: 0, hit: new Set() };
       } else if (!--hero.grab.timer) {
         hero.expiredGrabs.add(hero.grab.target);
         releaseGrab(hero);

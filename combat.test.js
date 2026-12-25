@@ -530,6 +530,16 @@ test('the third combo hit keeps a foe within reach of the finisher', () => {
   }
 });
 
+test('hits mashed during the first clinch strike carry on to the throw', () => {
+  const { knee, throw: toss } = heroes.rivet;
+  const foe = Object.assign(makeEnemy('blocker', 118, 184, 0, -1), { mode: 'approach', hp: 80 });
+  const world = duel('rivet', [foe]);
+  heroFrames(world, 1, new Map(), right);
+  heroFrames(world, 2 * knee.duration + toss.frame + 2, new Map([[0, 'attack'], [3, 'attack'], [6, 'attack']]), right);
+  assert.equal(foe.hp, 80 - 2 * knee.damage - toss.damage);
+  assert.ok(!foe.held && foe.down);
+});
+
 test('a lethal clinch strike drops the foe and frees the hero', () => {
   const foe = Object.assign(makeEnemy('brawler', 116, 184, 0, -1), { mode: 'approach', hp: 3 });
   const world = duel('nika', [foe]);

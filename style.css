@@ -6,6 +6,14 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; overflow: hidden; overscroll-behavior: none; }
+/* Fast thumbs must never select button labels or open the long-press menu. */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+input, .lobby-code { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 .arcade {
   position: relative;
   width: 100vw;
@@ -61,10 +69,20 @@ button b { color: #f6c475; }
     justify-content: space-between;
     align-items: end;
     pointer-events: none;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
   }
+  /* In fights the whole lower left is the stick: it jumps to wherever the thumb lands. */
+  .arcade:is([data-mode="play"], [data-mode="bonus"]) .move-zone {
+    position: absolute;
+    left: calc(-1 * max(8px, env(safe-area-inset-left)));
+    bottom: calc(-1 * max(8px, env(safe-area-inset-bottom)));
+    display: flex;
+    align-items: end;
+    width: 45vw;
+    height: 62dvh;
+    padding: 0 0 max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    pointer-events: auto;
+  }
+  .arcade:is([data-mode="play"], [data-mode="bonus"]) .joystick { pointer-events: none; }
   .joystick {
     width: clamp(84px, 31dvh, 148px);
     aspect-ratio: 1;
@@ -75,6 +93,7 @@ button b { color: #f6c475; }
     background: url("assets/sprites/touch/base.png") center / 100% 100% no-repeat;
     image-rendering: pixelated;
     opacity: .9;
+    translate: var(--anchor-x, 0px) var(--anchor-y, 0px);
   }
   .joystick-thumb {
     width: 47%;
@@ -90,6 +109,7 @@ button b { color: #f6c475; }
     --small: calc(var(--big) * .62);
     --reach: calc((var(--big) + var(--small)) / 2 + 7px);
     position: relative;
+    margin-left: auto;
     width: calc(var(--big) / 2 + var(--reach) + var(--small) / 2);
     aspect-ratio: 1;
   }
@@ -175,6 +195,7 @@ button b { color: #f6c475; }
   right: auto;
   bottom: max(2px, env(safe-area-inset-bottom));
   left: 50%;
+  z-index: 1;
   transform: translateX(-50%);
 }
 .lobby {
@@ -209,7 +230,7 @@ button b { color: #f6c475; }
   border-radius: 4px;
 }
 #room-code { text-transform: uppercase; letter-spacing: .2em; text-align: center; }
-.lobby-code { font-size: clamp(18px, 7dvh, 34px); letter-spacing: .25em; color: #fff4cf; user-select: all; }
+.lobby-code { font-size: clamp(18px, 7dvh, 34px); letter-spacing: .25em; color: #fff4cf; user-select: all; -webkit-user-select: all; }
 .lobby-link { width: 14em; min-width: 0; }
 .panel .lobby-link { font-size: 11px; }
 .lobby-players { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }

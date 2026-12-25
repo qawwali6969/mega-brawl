@@ -32,20 +32,29 @@ function controls() {
   const thumb = { offsetWidth: 32, offsetHeight: 32, style: new Control() };
   thumb.style.setProperty = thumb.style.setAttribute;
   thumb.style.removeProperty = thumb.style.removeAttribute;
-  const touch = new Control(), stick = new Control(), jump = new Control(), attack = new Control();
+  const zone = new Control(), touch = new Control(), stick = new Control(), jump = new Control(), attack = new Control();
   const dodge = new Control(), special = new Control();
   touch.ownerDocument = document;
   touch.querySelector = () => stick;
   touch.querySelectorAll = () => [jump, attack, dodge, special];
   stick.querySelector = () => thumb;
-  stick.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+  stick.parentElement = zone;
+  stick.captured = zone.captured;
+  stick.style = new Map();
+  stick.style.setProperty = stick.style.set;
+  stick.style.removeProperty = stick.style.delete;
+  stick.getBoundingClientRect = () => ({
+    left: parseFloat(stick.style.get('--anchor-x') ?? 0), top: parseFloat(stick.style.get('--anchor-y') ?? 0), width: 100, height: 100,
+  });
+  // Presses on the stick itself bubble to its zone.
+  stick.dispatchEvent = event => zone.dispatchEvent(Object.defineProperty(event, 'target', { value: stick }));
   jump.dataset.action = 'jump';
   attack.dataset.action = 'attack';
   dodge.dataset.action = 'dodge';
   special.dataset.action = 'special';
   const commands = [];
   const input = bindInput(touch, action => commands.push(action), () => commands.push('blur'));
-  return { window, document, thumb, touch, stick, jump, attack, dodge, special, commands, ...input };
+  return { window, document, thumb, touch, zone, stick, jump, attack, dodge, special, commands, ...input };
 }
 
 test('joystick has a dead zone, supports diagonal drag, and recenters on an outside release', () => {
@@ -68,6 +77,33 @@ test('joystick has a dead zone, supports diagonal drag, and recenters on an outs
   assert.equal(held('left'), false);
   assert.equal(thumb.style.attributes.size, 0);
   assert.equal(stick.captured.size, 0);
+});
+
+test('pressing anywhere in the movement zone centers the stick under the finger until release', () => {
+  const { window, thumb, zone, stick, held, tap } = controls();
+  for (const [id, x, y] of [[1, 260, 40], [2, 90, 180]]) {
+    point(zone, 'pointerdown', id, x, y);
+    assert.equal(stick.style.get('--anchor-x'), `${x - 50}px`);
+    assert.equal(stick.style.get('--anchor-y'), `${y - 50}px`);
+    assert.equal(thumb.style.attributes.get('--stick-x'), '0px');
+    for (const direction of ['left', 'right', 'up', 'down']) assert.equal(held(direction), false);
+    point(zone, 'pointermove', id, x + 40, y);
+    assert.equal(held('right'), true);
+    assert.equal(tap('right'), id);
+    point(zone, 'pointermove', id, x, y - 40);
+    assert.equal(held('right'), false);
+    assert.equal(held('up'), true);
+    point(window, 'pointerup', id, x, y - 40);
+    assert.equal(held('up'), false);
+    assert.equal(stick.style.size, 0);
+  }
+});
+
+test('pressing the stick itself keeps it in place', () => {
+  const { stick, held } = controls();
+  point(stick, 'pointerdown', 1, 90);
+  assert.equal(held('right'), true);
+  assert.equal(stick.style.size, 0);
 });
 
 test('gamepad polls stick directions, D-pad and action edges without sticking on disconnect', () => {

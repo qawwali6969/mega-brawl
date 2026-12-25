@@ -540,6 +540,19 @@ test('hits mashed during the first clinch strike carry on to the throw', () => {
   assert.ok(!foe.held && foe.down);
 });
 
+test('a dash attack stops at a boss instead of passing through', () => {
+  for (const kind of roster) {
+    for (const gap of [17, 24, 40]) {
+      const boss = Object.assign(makeEnemy('boss', 100 + gap, 184, 0, -1), { mode: 'recover', timer: 99 });
+      const { hp } = boss;
+      const world = duel(kind, [boss]);
+      Object.assign(world.hero, { dashTimer: 5, tapDir: 1 });
+      heroFrames(world, heroes[kind].blitz.duration, new Map([[0, 'attack']]));
+      assert.equal(boss.hp, hp - heroes[kind].blitz.damage, `${kind} from ${gap}`);
+    }
+  }
+});
+
 test('a lethal clinch strike drops the foe and frees the hero', () => {
   const foe = Object.assign(makeEnemy('brawler', 116, 184, 0, -1), { mode: 'approach', hp: 3 });
   const world = duel('nika', [foe]);

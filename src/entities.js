@@ -984,7 +984,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
       hero.y += y * (x ? .94 : 1.27);
     }
   }
-  if (freeMovement && !hero.z && !hero.vz) slidePastEnemies(world, hero, startX, startY);
+  if ((freeMovement || hero.attack?.move.dash) && !hero.z && !hero.vz) slidePastEnemies(world, hero, startX, startY);
   slidePastProps(world, hero, startX, startY);
   for (const target of hero.expiredGrabs) {
     if (!target.hp || !walksInto(hero, target, x, y)) hero.expiredGrabs.delete(target);

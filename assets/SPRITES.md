@@ -17,9 +17,10 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 | Animation | Frames | Used for |
 | --- | --- | --- |
 | `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4; `lasher`, `bomber`, `skater` and `ronin` in 8) |
-| `attack` or `jab`, `cross`, `finish`, `special` | 4 each | windup, swing, impact, follow-through |
+| `attack` or `jab`, `cross`, `hook`, `finish`, `blitz`, `throw`, `special` | 4 each | windup, swing, impact, follow-through |
 | `attack` (`lasher`, `bomber`, `skater`, `ronin`) | 7 | timed per move by `attackFrames` in `src/actors.js` |
-| `jump`, `dodge`, `land` (heroes) | 2, 2, 1 | leaving the ground, rolling, touching down |
+| `jump`, `dive`, `dodge`, `land` (heroes) | 3, 3, 3, 1 | rise, tuck and fall; jump attack; roll; touching down |
+| `knee` (heroes) | 3 | striking a grabbed foe: grip, impact, recoil |
 | `hurt` / `gut` | 1 / 1 | head snap / body blow |
 | `fly`, `down`, `rise` | 1 each | airborne, flat on the floor, getting up |
 
@@ -30,6 +31,10 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 3. Save it as `assets/raw/<name>_react.png` (not committed) and run `python3 assets/generate_reactions.py`. It scales, outlines, matches the palette and packs the row without moving existing frames.
 4. Run `node --test` and look at the frame in the game at 320x224, not at the generator's size.
 
+## Hero moves
+
+`assets/generate_moves.py` packs `hook`, `blitz`, `knee`, `dive`, `throw`, `dodge`, `jump` and `land` from four 4x2 raw sheets per hero: `<hero>_strikes.png`, `_charge.png`, `_throws.png` and `_moves.png` in `assets/raw` (not committed). The first figure of each must be the neutral stance, because it sets the scale; a sheet without one makes the hero grow or shrink between poses. Run it after `generate_grabs.py` and before `generate_armed.py`, which lines its frames up with these.
+
 ## Grab poses
 
 A held foe is drawn in its `hurt` frame just behind the hero, so the `grab` fists must close on its collar. Give the generator the hero's `idle` frame and ask for two figures on flat magenta: the neutral stance, then the hold with straight arms and closed fists. Save it as `assets/raw/<hero>_grab.png` (not committed), run `python3 assets/generate_grabs.py` and set `hold` in `heroes` (`src/entities.js`) to the reach from the feet to the fists.
@@ -38,7 +43,7 @@ A held foe is drawn in its `hurt` frame just behind the hero, so the `grab` fist
 
 `<hero>_armed.png` draws each hero with every weapon in hand: ready, walking, jumping, dodging and attacking. `drawActor` uses it while a weapon is held or swung; grabs and hits still use the unarmed sheet. `steps` in `weapons` (`src/entities.js`) lists the ticks at which an attack moves to its next frame.
 
-The three raw sheets per hero and weapon are described at the top of `assets/generate_armed.py`. For the walk and movement sheets, give the generator the existing frames enlarged five times and ask only for the weapon to be added, so the frames line up. Then run `python3 assets/generate_armed.py`.
+The three raw sheets per hero and weapon are described at the top of `assets/generate_armed.py`. For the walk and movement sheets, give the generator the existing frames enlarged five times and ask only for the weapon to be added, so the frames line up. Then run `python3 assets/generate_armed.py`. Poses without a raw sheet keep their packed frames.
 
 ## Stage landmarks
 

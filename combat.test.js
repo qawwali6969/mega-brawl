@@ -28,15 +28,15 @@ function heroFrames(world, frames, taps = new Map(), held = nobody) {
   }
 }
 
-test('buffered jab and cross flow into a hitstop and knockdown finisher', () => {
+test('buffered light hits flow into a hitstop and knockdown finisher', () => {
   const enemy = makeEnemy('heavy', 121, 184, 0, -1);
   const world = recording(arena([enemy]));
-  heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
-  assert.equal(world.hero.chain, 3);
-  assert.equal(enemy.hp, 66 - 9 - 12 - 23);
+  heroFrames(world, 58, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack'], [42, 'attack']]));
+  assert.equal(world.hero.chain, 4);
+  assert.equal(enemy.hp, 66 - 9 - 12 - 13 - 23);
   assert.ok(enemy.down && enemy.vx > 0 && enemy.vz > 0);
-  assert.deepEqual(world.impacts, [['spark', 3], ['spark', 3], ['spark', 5]]);
-  assert.deepEqual(world.sounds, ['whoosh', 'punch', 'whoosh', 'cross', 'swing', 'finish']);
+  assert.deepEqual(world.impacts, [['spark', 3], ['spark', 3], ['spark', 3], ['spark', 5]]);
+  assert.deepEqual(world.sounds, ['whoosh', 'punch', 'whoosh', 'cross', 'whoosh', 'cross', 'swing', 'finish']);
 });
 
 test('swing whiffs on a different lane, high target, and target behind the hitbox', () => {
@@ -50,13 +50,13 @@ test('swing whiffs on a different lane, high target, and target behind the hitbo
   assert.deepEqual(world.impacts, []);
 });
 
-test('frontal shield blocks both light hits but breaks on the finisher', () => {
+test('frontal shield blocks every light hit but breaks on the finisher', () => {
   const shield = makeEnemy('blocker', 122, 184, 0, -1);
   const world = arena([shield]);
-  heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
+  heroFrames(world, 58, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack'], [42, 'attack']]));
   assert.equal(shield.hp, 42 - 23);
   assert.ok(shield.down);
-  assert.deepEqual(world.impacts.map(impact => impact[0]), ['block', 'block', 'spark']);
+  assert.deepEqual(world.impacts.map(impact => impact[0]), ['block', 'block', 'block', 'spark']);
 });
 
 test('dive stays active on descent and connects only once per foe', () => {
@@ -92,7 +92,7 @@ test('three taps 50ms apart are retained and a queued cross honors held directio
   heroFrames(world, 9, new Map([[0, 'attack'], [3, 'attack'], [6, 'attack']]));
   heroFrames(world, 34, new Map(), key => key === 'left');
   assert.equal(right.hp, 66 - 9);
-  assert.equal(left.hp, 66 - 12 - 23);
+  assert.equal(left.hp, 66 - 12 - 13);
   assert.equal(world.hero.chain, 3);
   assert.equal(world.hero.queued, 0);
 });
@@ -342,7 +342,7 @@ test('every hero has drawn frames for each weapon attack and carried pose', () =
       for (const attack of [move, move.next, move.close].filter(Boolean)) {
         assert.equal(frames[attack.pose].length, attack.steps.length + 1, `${hero}/${attack.pose}`);
       }
-      for (const [pose, count] of Object.entries({ idle: 2, walk: 6, jump: 2, dodge: 2, land: 1, dive: 1 })) {
+      for (const [pose, count] of Object.entries({ idle: 2, walk: 6, jump: 3, dodge: 3, land: 1, dive: 1 })) {
         assert.equal(frames[kind + '_' + pose].length, count, `${hero}/${kind}_${pose}`);
       }
     }
@@ -457,21 +457,21 @@ const right = key => key === 'right';
 
 test('three heroes have distinct combos, jump attacks, throws and specials', () => {
   assert.deepEqual(roster, ['rivet', 'nika', 'goran']);
-  for (const part of ['combo', 'air', 'throw', 'special']) {
+  for (const part of ['combo', 'air', 'blitz', 'knee', 'throw', 'special']) {
     assert.equal(new Set(roster.map(kind => JSON.stringify(heroes[kind][part]))).size, 3, part);
   }
 });
 
-test('every hero lands a three-hit combo and jump attack with their own damage', () => {
+test('every hero lands a four-hit combo and jump attack with their own damage', () => {
   for (const kind of roster) {
     const { combo, air } = heroes[kind];
-    const foe = makeEnemy('heavy', 122, 184, 0, -1);
+    const foe = Object.assign(makeEnemy('heavy', 122, 184, 0, -1), { hp: 90 });
     const world = duel(kind, [foe]);
-    for (let tick = 0; tick < 90; tick++) {
+    for (let tick = 0; tick < 110; tick++) {
       world.tick++;
-      updateHero(world, nobody, key => key === 'attack' && tick < 3);
+      updateHero(world, nobody, key => key === 'attack' && (tick < 3 || tick === 30));
     }
-    assert.equal(foe.hp, 66 - combo.reduce((sum, hit) => sum + hit.damage, 0), kind);
+    assert.equal(foe.hp, 90 - combo.reduce((sum, hit) => sum + hit.damage, 0), kind);
     assert.ok(foe.down, kind);
 
     const target = makeEnemy('heavy', 134, 184, 0, -1);
@@ -502,6 +502,95 @@ test('walking into a foe grabs it and attack throws it to the hero-specific side
     heroFrames(world, move.duration);
     assert.equal(world.hero.attack, null);
     assert.equal(world.hero.grab, null);
+  }
+});
+
+test('holding toward a grabbed foe strikes twice in the clinch, then throws', () => {
+  for (const kind of roster) {
+    const { knee, throw: toss } = heroes[kind];
+    const foe = Object.assign(makeEnemy('blocker', 118, 184, 0, -1), { mode: 'approach', hp: 80 });
+    const world = duel(kind, [foe]);
+    heroFrames(world, 1, new Map(), right);
+    for (let hit = 1; hit <= 2; hit++) {
+      heroFrames(world, knee.duration, new Map([[0, 'attack']]), right);
+      assert.equal(foe.hp, 80 - hit * knee.damage, kind);
+      assert.ok(foe.held && world.hero.grab, kind);
+    }
+    heroFrames(world, toss.frame, new Map([[0, 'attack']]), right);
+    assert.equal(foe.hp, 80 - 2 * knee.damage - toss.damage, kind);
+    assert.ok(!foe.held && foe.down && foe.z < 6, kind);
+  }
+});
+
+test('the third combo hit keeps a foe within reach of the finisher', () => {
+  for (const kind of roster) {
+    for (const gap of [14, 18, 22]) {
+      const foe = Object.assign(makeEnemy('heavy', 100 + gap, 184, 0, -1), { hp: 100 });
+      const world = duel(kind, [foe]);
+      for (let tick = 0; tick < 110; tick++) {
+        world.tick++;
+        updateHero(world, nobody, key => key === 'attack' && (tick < 3 || tick === 30));
+        if (!foe.down) updateEnemy(world, Object.assign(foe, { cooldown: 99, stun: 12 }), 0);
+      }
+      assert.equal(foe.hp, 100 - heroes[kind].combo.reduce((sum, hit) => sum + hit.damage, 0), `${kind} from ${gap}`);
+    }
+  }
+});
+
+test('hits mashed during the first clinch strike carry on to the throw', () => {
+  const { knee, throw: toss } = heroes.rivet;
+  const foe = Object.assign(makeEnemy('blocker', 118, 184, 0, -1), { mode: 'approach', hp: 80 });
+  const world = duel('rivet', [foe]);
+  heroFrames(world, 1, new Map(), right);
+  heroFrames(world, 2 * knee.duration + toss.frame + 2, new Map([[0, 'attack'], [3, 'attack'], [6, 'attack']]), right);
+  assert.equal(foe.hp, 80 - 2 * knee.damage - toss.damage);
+  assert.ok(!foe.held && foe.down);
+});
+
+test('a dash attack stops at a boss instead of passing through', () => {
+  for (const kind of roster) {
+    for (const gap of [17, 24, 40]) {
+      const boss = Object.assign(makeEnemy('boss', 100 + gap, 184, 0, -1), { mode: 'recover', timer: 99 });
+      const { hp } = boss;
+      const world = duel(kind, [boss]);
+      Object.assign(world.hero, { dashTimer: 5, tapDir: 1 });
+      heroFrames(world, heroes[kind].blitz.duration, new Map([[0, 'attack']]));
+      assert.equal(boss.hp, hp - heroes[kind].blitz.damage, `${kind} from ${gap}`);
+    }
+  }
+});
+
+test('a lethal clinch strike drops the foe and frees the hero', () => {
+  const foe = Object.assign(makeEnemy('brawler', 116, 184, 0, -1), { mode: 'approach', hp: 3 });
+  const world = duel('nika', [foe]);
+  heroFrames(world, 1, new Map(), right);
+  heroFrames(world, heroes.nika.knee.duration, new Map([[0, 'attack']]), right);
+  assert.deepEqual(world.kills, [foe]);
+  assert.ok(!foe.held && foe.down);
+  assert.equal(world.hero.grab, null);
+  assert.equal(world.hero.attack, null);
+});
+
+test('a double tap then attack lunges with the dash move; one tap or a slow second tap does not', () => {
+  const run = (kind, steps) => {
+    const foe = makeEnemy('heavy', 165, 184, 0, -1);
+    const world = duel(kind, [foe]);
+    for (let tick = 0; tick < 60; tick++) {
+      world.tick++;
+      updateHero(world, key => key === 'right' && steps.includes(tick), key => key === 'attack' && tick === steps.at(-1) + 1);
+      if (tick === steps.at(-1) + 1) world.first = world.hero.attack?.move;
+    }
+    return { world, foe };
+  };
+  for (const kind of roster) {
+    const { blitz, combo } = heroes[kind];
+    const { world, foe } = run(kind, [0, 1, 5, 6]);
+    assert.equal(world.first, blitz, kind);
+    assert.equal(foe.hp, 66 - blitz.damage, kind);
+    assert.ok(foe.down, kind);
+    assert.equal(run(kind, [0, 1, 18, 19]).world.first, blitz, kind);
+    assert.equal(run(kind, [0, 1]).world.first, combo[0], kind);
+    assert.equal(run(kind, [0, 1, 30, 31]).world.first, combo[0], kind);
   }
 });
 
@@ -732,7 +821,7 @@ test('a partially charged special keeps its HP cost and charges normally on a hi
 test('each hero sheet has every move frame and a portrait', () => {
   const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
   for (const kind of roster) {
-    for (const pose of ['idle', 'walk', 'jab', 'cross', 'finish', 'dive', 'grab', 'throw', 'special', 'hurt', 'down']) {
+    for (const pose of ['idle', 'walk', 'jab', 'cross', 'hook', 'finish', 'blitz', 'knee', 'dive', 'grab', 'throw', 'special', 'hurt', 'down']) {
       assert.ok(manifest[kind][pose], kind + ' ' + pose);
     }
     assert.ok(manifest.portraits[kind] && manifest.portraits[kind + '_hud']);
@@ -834,18 +923,18 @@ test('holding toward an expired grab cannot recapture until releasing or leaving
   }
 });
 
-test('Goran lands all three buffered hits from 22px against a moving heavy', () => {
+test('Goran lands all four buffered hits from 22px against a moving heavy', () => {
   for (const coordinated of [false, true]) {
     const foe = makeEnemy('heavy', 122, 184, 0, -1);
-    foe.mode = 'approach';
+    Object.assign(foe, { mode: 'approach', hp: 90 });
     const world = duel('goran', [foe]);
-    for (let tick = 0; tick < 73; tick++) {
+    for (let tick = 0; tick < 95; tick++) {
       world.tick++;
-      updateHero(world, nobody, key => key === 'attack' && tick < 3);
+      updateHero(world, nobody, key => key === 'attack' && (tick < 3 || tick === 30));
       if (coordinated) coordinateEnemies(world);
       updateEnemy(world, foe, 0);
     }
-    assert.equal(foe.hp, 9, `coordinated=${coordinated}`);
+    assert.equal(foe.hp, 90 - 12 - 15 - 16 - 30, `coordinated=${coordinated}`);
     assert.ok(foe.down);
   }
 });
@@ -1075,14 +1164,13 @@ test('each hero has dedicated rising, falling, dodge and landing cels', () => {
     const png = readFileSync(new URL(sprite + '.png', root));
     const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
     const frame = (pose, tick, vz) => frameFor({ sprite, pose, vz }, tick);
-    assert.deepEqual([frame('air', 0, 2), frame('air', 0, 1), frame('air', 0, -2)],
-      [['jump', 0], ['jump', 1], ['jump', 1]]);
-    assert.deepEqual([0, 3, 4, 7, 8].map(tick => frame('dodge', tick)),
-      [['dodge', 0], ['dodge', 0], ['dodge', 1], ['dodge', 1], ['dodge', 0]]);
+    assert.deepEqual([frame('air', 0, 3), frame('air', 0, 1), frame('air', 0, -3)],
+      [['jump', 0], ['jump', 1], ['jump', 2]]);
+    assert.deepEqual([15, 11, 5, 0].map(dodge => frameFor({ sprite, pose: 'dodge', dodge }, 0)[1]), [0, 1, 2, 2]);
     assert.deepEqual(frame('land', 0), ['land', 0]);
-    assert.deepEqual(frame('dive', 0), ['dive', 0]);
+    assert.deepEqual(frame('dive', 0), ['dive', 1]);
     assert.deepEqual(frame('breath', 0), ['idle', 1]);
-    for (const [animation, count] of Object.entries({ jump: 2, dodge: 2, land: 1 })) {
+    for (const [animation, count] of Object.entries({ jump: 3, dive: 3, dodge: 3, throw: 4, hook: 4, blitz: 4, knee: 3, land: 1 })) {
       const frames = manifest[sprite][animation];
       assert.equal(frames.length, count, `${sprite}/${animation}`);
       assert.equal(new Set(frames.map(([x, y]) => `${x},${y}`)).size, count);
@@ -1183,7 +1271,7 @@ test('every frame the game can ask for exists in its sheet', () => {
     assert.ok(manifest[name][anim]?.[index], `${name} ${entity.pose} ${entity.mode ?? ''} -> ${anim}[${index}]`);
   };
   for (const kind of roster) {
-    for (const move of [...heroes[kind].combo, heroes[kind].air, heroes[kind].throw, heroes[kind].special]) {
+    for (const move of [...heroes[kind].combo, heroes[kind].air, heroes[kind].blitz, heroes[kind].knee, heroes[kind].throw, heroes[kind].special]) {
       for (let tick = 0; tick <= move.duration; tick++) {
         check(kind, { hero: true, sprite: kind, pose: move.pose, attack: { move, tick } });
       }
@@ -1555,7 +1643,7 @@ test('ronin parry counters a light hit but breaks on a finisher or a grab', () =
 
   const broken = parrying();
   const finisher = arena([broken]);
-  finisher.hero.attack = { move: heroes.rivet.combo[2], tick: 6, hit: new Set() };
+  finisher.hero.attack = { move: heroes.rivet.combo[3], tick: 6, hit: new Set() };
   heroFrames(finisher, 1);
   assert.equal(broken.hp, 48 - 23);
   assert.ok(broken.down);
@@ -1679,7 +1767,7 @@ test('knockdowns fly, thud on the floor, lie flat and rise facing the blow', () 
   const world = recording(arena([enemy]));
   let thuds = 0;
   world.thud = () => { thuds++; };
-  heroFrames(world, 41, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack']]));
+  heroFrames(world, 58, new Map([[0, 'attack'], [9, 'attack'], [25, 'attack'], [42, 'attack']]));
   assert.ok(enemy.down);
   assert.equal(enemy.facing, -1);
   const seen = [];
@@ -1803,10 +1891,12 @@ test("a held foe hangs from the hero's fists until the heave", async () => {
     heroFrames(world, 1, undefined, key => key === 'right');
     assert.equal(foe.x - world.hero.x, hold);
     assert.ok(foe.y < world.hero.y, 'the fists are drawn over the foe');
-    heroFrames(world, toss.frame - 5, new Map([[0, 'attack']]));
+    heroFrames(world, Math.floor(toss.frame / 3), new Map([[0, 'attack']]));
     assert.deepEqual(frameFor(world.hero, 0), ['grab', 0]);
-    heroFrames(world, 1);
+    heroFrames(world, Math.floor(toss.frame / 2) - Math.floor(toss.frame / 3));
     assert.deepEqual(frameFor(world.hero, 0), ['throw', 0]);
+    heroFrames(world, toss.frame - 1 - Math.floor(toss.frame / 2));
+    assert.deepEqual(frameFor(world.hero, 0), ['throw', 1]);
   }
 });
 

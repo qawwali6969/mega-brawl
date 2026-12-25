@@ -62,39 +62,48 @@ export const heroes = {
   rivet: {
     name: 'RIVET',
     hold: 20,
-    moves: ['GAUNTLET · ELBOW · HAMMER', 'DIVING GAUNTLET', 'PISTON SHOVE', 'GAUNTLET SWEEP'],
+    moves: ['JAB · STEEL · PISTON · HAMMER', 'GAUNTLET RAM / STEEL DIVE', 'RIB PISTON / PISTON SHOVE', 'ROCKET UPPERCUT'],
     combo: [
       { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab' },
       { damage: 12, range: 27, depth: 11, height: 13, frame: 5, duration: 17, pose: 'cross' },
+      { damage: 13, range: 32, depth: 11, height: 20, frame: 5, duration: 17, pose: 'hook', push: 0 },
       { damage: 23, range: 32, depth: 13, height: 17, frame: 7, duration: 25, pose: 'finish', launch: 3.4 },
     ],
     air: { damage: 17, reach: 18, range: 33, depth: 13, height: 19, frame: 2, duration: 26, pose: 'dive', launch: 2.7, air: true, vz: -1.65, vx: 2.55 },
+    blitz: { damage: 20, range: 34, depth: 12, height: 15, frame: 7, active: 5, duration: 27, pose: 'blitz', launch: 3.6, dash: 5.2 },
+    knee: { damage: 7, frame: 6, duration: 15, pose: 'knee', hold: true },
     throw: { damage: 22, frame: 12, duration: 26, pose: 'throw', side: 1, toss: 4.6, lift: 3 },
     special: { damage: 24, range: 38, depth: 18, height: 26, frame: 8, duration: 30, pose: 'special', launch: 3.8, bothSides: true, immune: true, cost: 10 },
   },
   nika: {
     name: 'NIKA',
     hold: 19,
-    moves: ['SNAP · SPIN · HANDSTAND', 'FLYING HEEL', 'MONKEY FLIP', 'WINDMILL'],
+    moves: ['SNAP · KICK · SWEEP · FLIP', 'CARTWHEEL / FLYING HEEL', 'SPRING KNEE / MONKEY FLIP', 'WINDMILL'],
     combo: [
       { damage: 7, range: 29, depth: 9, height: 12, frame: 3, duration: 12, pose: 'jab' },
       { damage: 10, range: 31, depth: 14, height: 13, frame: 4, duration: 15, pose: 'cross' },
-      { damage: 20, range: 30, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', launch: 2.8 },
+      { damage: 13, range: 34, depth: 15, height: 12, frame: 4, duration: 16, pose: 'hook', gut: true, push: 0 },
+      { damage: 20, range: 33, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', launch: 2.8 },
     ],
     air: { damage: 13, reach: 8, range: 36, depth: 12, height: 19, frame: 2, duration: 30, pose: 'dive', launch: 2.5, air: true, vz: -.9, vx: 3.7 },
+    blitz: { damage: 16, range: 36, depth: 14, height: 24, frame: 8, active: 5, duration: 27, pose: 'blitz', launch: 3, dash: 6 },
+    knee: { damage: 6, frame: 5, duration: 12, pose: 'knee', hold: true },
     throw: { damage: 18, frame: 9, duration: 21, pose: 'throw', side: -1, toss: 3.6, lift: 4.6 },
     special: { damage: 9, range: 34, depth: 22, height: 20, frame: 6, frames: [6, 14, 22], duration: 30, pose: 'special', finalLaunch: 3.2, bothSides: true, immune: true, cost: 8 },
   },
   goran: {
     name: 'GORAN',
     hold: 26,
-    moves: ['SLAP · HEADBUTT · SLAM', 'BODY SPLASH', 'SUPLEX', 'SPINNING LARIAT'],
+    moves: ['JAB · CROSS · HEADBUTT · SLAM', 'BELLY BUMP / BODY SPLASH', 'BEAR HUG / SUPLEX', 'SPINNING LARIAT'],
     combo: [
       { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab', push: 0 },
       { damage: 15, range: 27, depth: 11, height: 14, frame: 7, duration: 21, pose: 'cross', push: .45 },
-      { damage: 30, range: 31, depth: 16, height: 18, frame: 11, duration: 33, pose: 'finish', launch: 4 },
+      { damage: 16, range: 30, depth: 14, height: 15, frame: 7, duration: 20, pose: 'hook', push: 0 },
+      { damage: 30, range: 33, depth: 16, height: 18, frame: 11, duration: 33, pose: 'finish', launch: 4 },
     ],
     air: { damage: 24, reach: -10, range: 34, depth: 18, height: 21, frame: 2, duration: 30, pose: 'dive', launch: 3, air: true, vz: -2.6, vx: 1.7 },
+    blitz: { damage: 26, range: 29, depth: 15, height: 18, frame: 9, active: 5, duration: 33, pose: 'blitz', launch: 4.4, dash: 4.6 },
+    knee: { damage: 10, frame: 8, duration: 20, pose: 'knee', hold: true },
     throw: { damage: 34, frame: 18, duration: 36, pose: 'throw', side: -1, toss: 3, lift: 4 },
     special: { damage: 30, range: 43, depth: 20, height: 26, frame: 12, duration: 38, pose: 'special', launch: 4.4, bothSides: true, immune: true, cost: 14, drift: 1.1 },
   },
@@ -148,7 +157,7 @@ export function makeHero(x, y, kind = 'rivet') {
   return {
     ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
     jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Set(),
-    dodge: 0, dodgeCooldown: 0, dodgeDir: 1, weapon: null, superMeter: 0, maxSuper: SUPER_MAX,
+    dodge: 0, dodgeCooldown: 0, dodgeDir: 1, steer: 0, tapDir: 0, tapTimer: 0, dashTimer: 0, weapon: null, superMeter: 0, maxSuper: SUPER_MAX,
     reviveTimer: 0, reviveProgress: 0,
   };
 }
@@ -326,7 +335,7 @@ export function dropWeapon(world, hero) {
   (world.drops ??= []).push({ x: limitX(world, hero, hero.x - hero.facing * 16), y: hero.y, sprite: kind, age: 0, uses });
 }
 
-const hitSounds = { cross: 'cross', finish: 'finish', pipe: 'pipe', pipe_smash: 'pipeSmash', bat: 'bat', knife: 'blade', knife_stab: 'blade' };
+const hitSounds = { cross: 'cross', hook: 'cross', finish: 'finish', pipe: 'pipe', pipe_smash: 'pipeSmash', bat: 'bat', knife: 'blade', knife_stab: 'blade' };
 function hitSound(move, target) {
   if (move === strikes.body) return 'crash';
   if (move === strikes.knife || move === strikes.shuriken) return 'blade';
@@ -596,7 +605,7 @@ function throwKnife(world, hero, move) {
 }
 
 function startAttack(world, hero) {
-  const { combo, air } = heroes[hero.sprite];
+  const { combo, air, blitz } = heroes[hero.sprite];
   if (hero.z > 0 || hero.vz > 0) {
     if (hero.airUsed) return;
     hero.airUsed = true;
@@ -609,8 +618,13 @@ function startAttack(world, hero) {
     hero.chain = Number(Boolean(move.next));
     hero.chainTimer = hero.chain * 30;
     hero.attack = { move, tick: 0, hit: new Set() };
+  } else if (hero.dashTimer && hero.facing === hero.tapDir) {
+    hero.chain = hero.chainTimer = hero.dashTimer = 0;
+    hero.vx = hero.facing * blitz.dash;
+    hero.attack = { move: blitz, tick: 0, hit: new Set() };
+    world.particle('dust', hero.x, hero.y, 1);
   } else {
-    hero.chain = hero.chainTimer ? hero.chain % 3 + 1 : 1;
+    hero.chain = hero.chainTimer ? hero.chain % combo.length + 1 : 1;
     hero.chainTimer = 36;
     hero.attack = { move: combo[hero.chain - 1], tick: 0, hit: new Set() };
   }
@@ -731,7 +745,7 @@ function tryGrab(world, hero, x, y) {
   if (!target) return;
   hero.facing = Math.sign(target.x - hero.x) || hero.facing;
   Object.assign(target, { held: true, telegraph: false, mode: 'approach', stun: 0, vx: 0, pose: 'hurt', reaction: 'hurt' });
-  hero.grab = { target, timer: 70 };
+  hero.grab = { target, timer: 70, hits: 0 };
   hero.chain = hero.chainTimer = 0;
   hero.pose = 'grab';
   holdTarget(world, hero);
@@ -745,9 +759,37 @@ function holdTarget(world, hero) {
   target.facing = -hero.facing;
 }
 
+// A throw that ends behind the hero carries its victim over in an arc.
+function liftTarget(hero, move, tick) {
+  if (move.side > 0) return;
+  const { target } = hero.grab;
+  const swing = clamp((tick / move.frame - .55) / .45, 0, 1) * Math.PI;
+  const across = Math.cos(swing);
+  target.x = hero.x + hero.facing * across * (across > 0 ? heroes[hero.sprite].hold : GRAB_RANGE);
+  target.z = 34 * Math.sin(swing);
+}
+
+const GRAB_HITS = 2;
+// Struck in the clinch: the foe stays held unless the blow finishes them.
+function strikeHeld(world, hero, move) {
+  const { target } = hero.grab;
+  target.hp = Math.max(0, target.hp - move.damage);
+  Object.assign(target, { hitFlash: 5, reaction: 'gut' });
+  hero.grab.hits++;
+  hero.grab.timer = Math.max(hero.grab.timer, 45);
+  world.focusOn?.(target);
+  world.registerHit(hero);
+  chargeSuper(world, hero);
+  world.impact(target.x, target.y, 20, 'spark', 3, 'punch', hero.facing, 0, 'cross');
+  if (target.hp) return;
+  releaseGrab(hero);
+  Object.assign(target, { down: 45, vx: hero.facing * 2.4, vz: 2.2, facing: -hero.facing, bounce: true, pose: 'down' });
+  world.defeat(target, hero.facing);
+}
+
 export function releaseGrab(hero) {
   if (!hero.grab) return;
-  Object.assign(hero.grab.target, { held: false, cooldown: 30 });
+  Object.assign(hero.grab.target, { held: false, cooldown: 30, reaction: 'hurt' });
   hero.grab = null;
 }
 
@@ -757,6 +799,7 @@ function throwTarget(world, hero, move) {
   releaseGrab(hero);
   // A suplex lands the body close behind the hero, so it can't skip a foe standing there.
   target.x = limitX(world, target, hero.x + way * (move.side < 0 ? GRAB_RANGE : heroes[hero.sprite].hold));
+  target.z = 0;
   target.hp = Math.max(0, target.hp - move.damage);
   Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down', thrownBy: hero, bowled: new Set() });
   world.focusOn?.(target);
@@ -828,12 +871,27 @@ function updateDrop(world, hero) {
   }
 }
 
+// Wide enough for two thumb flicks on the touch stick, which are slower than key presses.
+const DOUBLE_TAP_TICKS = 22, DASH_TICKS = 22;
+// Two quick taps in one direction arm the dash attack.
+function readDoubleTap(hero, x) {
+  if (hero.tapTimer) hero.tapTimer--;
+  if (hero.dashTimer) hero.dashTimer--;
+  if (x && x !== hero.steer) {
+    hero.dashTimer = hero.tapTimer && x === hero.tapDir ? DASH_TICKS : 0;
+    hero.tapDir = x;
+    hero.tapTimer = DOUBLE_TAP_TICKS;
+  }
+  hero.steer = x;
+}
+
 export function updateHero(world, held, tap, hero = world.hero) {
   if (hero.dropping) return updateDrop(world, hero);
   const startX = hero.x, startY = hero.y;
   const x = Number(held('right')) - Number(held('left'));
   const y = Number(held('down')) - Number(held('up'));
   let freeMovement = false;
+  readDoubleTap(hero, x);
   if (hero.invuln) hero.invuln--;
   if (hero.hitFlash) hero.hitFlash--;
   if (hero.dodgeCooldown) hero.dodgeCooldown--;
@@ -863,7 +921,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
     hero.stun--;
     hero.pose = 'hurt';
   } else {
-    const lateRecovery = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss
+    const lateRecovery = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss && !hero.attack.move.hold
       && hero.attack.move.duration - hero.attack.tick <= 5;
     if (tap('dodge') && !hero.dodge && !hero.dodgeCooldown && !hero.grab && !hero.z && !hero.vz && (!hero.attack || lateRecovery)) {
       startDodge(world, hero, x);
@@ -883,8 +941,11 @@ export function updateHero(world, held, tap, hero = world.hero) {
     if (hero.grab && !hero.attack) {
       if (hero.jumpBuffer) releaseGrab(hero);
       else if (hero.queued) {
-        hero.queued = 0;
-        hero.attack = { move: heroes[hero.sprite].throw, tick: 0, hit: new Set() };
+        // Holding toward the foe strikes in the clinch; otherwise, or after two strikes, throw.
+        const { knee, throw: toss } = heroes[hero.sprite];
+        const move = x === hero.facing && hero.grab.hits < GRAB_HITS ? knee : toss;
+        hero.queued = move === knee ? hero.queued - 1 : 0;
+        hero.attack = { move, tick: 0, hit: new Set() };
       } else if (!--hero.grab.timer) {
         hero.expiredGrabs.add(hero.grab.target);
         releaseGrab(hero);
@@ -914,7 +975,16 @@ export function updateHero(world, held, tap, hero = world.hero) {
       if (move.toss) {
         if (hero.grab) {
           if (attack.tick === move.frame) throwTarget(world, hero, move);
-          else holdTarget(world, hero);
+          else {
+            holdTarget(world, hero);
+            liftTarget(hero, move, attack.tick);
+          }
+        }
+      } else if (move.hold) {
+        if (hero.grab) {
+          holdTarget(world, hero);
+          if (attack.tick === move.frame) strikeHeld(world, hero, move);
+          else if (attack.tick > move.frame + 6) hero.grab.target.reaction = 'hurt';
         }
       } else if (move.kind === 'throw') {
         if (attack.tick === move.frame) throwKnife(world, hero, move);
@@ -923,7 +993,8 @@ export function updateHero(world, held, tap, hero = world.hero) {
           attack.hit.clear();
           heroAttack(world, hero, attack.tick === move.frames.at(-1) ? { ...move, launch: move.finalLaunch } : move, attack.hit);
         }
-      } else if (attack.tick === move.frame || (move.air && attack.tick > move.frame && hero.z)) {
+      } else if (attack.tick === move.frame || (move.air && attack.tick > move.frame && hero.z)
+        || (attack.tick > move.frame && attack.tick <= move.frame + move.active)) {
         if (heroAttack(world, hero, move, attack.hit) && move.kind === 'melee') spendSwing(world, hero, attack);
       }
       if (move.reflect && Math.abs(attack.tick - move.frame) <= move.reflect && reflectShots(world, hero, move)) spendSwing(world, hero, attack);
@@ -941,7 +1012,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
       hero.y += y * (x ? .94 : 1.27);
     }
   }
-  if (freeMovement && !hero.z && !hero.vz) slidePastEnemies(world, hero, startX, startY);
+  if ((freeMovement || hero.attack?.move.dash) && !hero.z && !hero.vz) slidePastEnemies(world, hero, startX, startY);
   slidePastProps(world, hero, startX, startY);
   for (const target of hero.expiredGrabs) {
     if (!target.hp || !walksInto(hero, target, x, y, heroes[hero.sprite].hold + 1)) hero.expiredGrabs.delete(target);

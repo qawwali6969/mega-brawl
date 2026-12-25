@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { inflateSync } from 'node:zlib';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot } from './src/boot.js';
 import { drawCombo } from './src/combo.js';
 
@@ -15,7 +16,123 @@ const { atlas, ATLAS_WIDTH } = await import('./src/atlas.js');
 const { landmarks } = await import('./src/landmarks.js');
 const { BOTTOM, stages, GROUND, TOP, VIEW_H, VIEW_W } = await import('./src/levels.js');
 
-const comboFrames = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url), 'utf8')).combo;
+const spriteRoot = new URL('./assets/sprites/', import.meta.url);
+const spriteManifest = JSON.parse(readFileSync(new URL('manifest.json', spriteRoot), 'utf8'));
+const comboFrames = spriteManifest.combo;
+
+function paeth(left, above, corner) {
+  const prediction = left + above - corner;
+  const l = Math.abs(prediction - left), a = Math.abs(prediction - above), c = Math.abs(prediction - corner);
+  return l <= a && l <= c ? left : a <= c ? above : corner;
+}
+
+function spriteOpacity(name) {
+  const png = readFileSync(new URL(name + '.png', spriteRoot));
+  assert.equal(png.toString('ascii', 12, 16), 'IHDR', name);
+  assert.deepEqual([...png.subarray(24, 29)], [8, 6, 0, 0, 0], name); // Non-interlaced 8-bit RGBA.
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20), chunks = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at), start = at + 8;
+    if (png.toString('ascii', at + 4, start) === 'IDAT') chunks.push(png.subarray(start, start + length));
+    at = start + length + 4;
+  }
+  const raw = inflateSync(Buffer.concat(chunks)), stride = 4 * width + 1;
+  assert.equal(raw.length, stride * height, name);
+  const opaque = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const start = y * stride, filter = raw[start];
+    assert.ok(filter <= 4, name);
+    for (let x = 0; x < width; x++) {
+      const at = start + 4 * x + 4;
+      const left = x ? raw[at - 4] : 0, above = y ? raw[at - stride] : 0;
+      const corner = x && y ? raw[at - stride - 4] : 0;
+      raw[at] += filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? above
+        : filter === 3 ? (left + above) >> 1 : paeth(left, above, corner);
+      opaque[y * width + x] = Number(raw[at] !== 0);
+    }
+  }
+  return { width, height, opaque };
+}
+
+function mainSilhouette(cel, width, height) {
+  let total = 0, largest = 0, bottom = -1;
+  for (let start = 0; start < cel.length; start++) {
+    if (!cel[start]) continue;
+    const pixels = [start];
+    cel[start] = 0;
+    let lowest = -1;
+    for (const index of pixels) {
+      const x = index % width, y = Math.floor(index / width);
+      lowest = Math.max(lowest, y);
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(height - 1, y + 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(width - 1, x + 1); xx++) {
+          const next = yy * width + xx;
+          if (cel[next]) {
+            cel[next] = 0;
+            pixels.push(next);
+          }
+        }
+      }
+    }
+    total += pixels.length;
+    if (pixels.length > largest) {
+      largest = pixels.length;
+      bottom = lowest;
+    }
+  }
+  return { total, largest, bottom };
+}
+
+function stanceCenter({ width, opaque }, [x, y, w, h, ax]) {
+  let left = w, right = -1;
+  for (let row = h - 6; row < h; row++) {
+    for (let col = 0; col < w; col++) {
+      if (!opaque[(y + row) * width + x + col]) continue;
+      left = Math.min(left, col);
+      right = Math.max(right, col);
+    }
+  }
+  return (left + right) / 2 - ax;
+}
+
+test('armed cels are bounded, isolated, intact and planted outside aerial and dodge poses', () => {
+  const nika = spriteOpacity('nika');
+  for (const hero of Object.keys(heroes)) {
+    const sheet = spriteOpacity(hero + '_armed');
+    const { width, height, opaque } = sheet;
+    const occupied = new Uint8Array(opaque.length);
+    for (const [pose, frames] of Object.entries(spriteManifest[hero + '_armed'])) {
+      for (const [index, rect] of frames.entries()) {
+        const label = `${hero}/${pose}/${index}`;
+        const [x, y, w, h, ax] = rect;
+        assert.ok(rect.every(Number.isInteger) && x > 0 && y > 0 && w > 0 && h > 0
+          && x + w < width && y + h < height && ax >= 0 && ax < w, label);
+        const cel = new Uint8Array(w * h);
+        for (let row = -1; row <= h; row++) for (let col = -1; col <= w; col++) {
+          const at = (y + row) * width + x + col;
+          if (row < 0 || row >= h || col < 0 || col >= w) {
+            assert.equal(opaque[at], 0, `${label} has no transparent gutter`);
+          } else {
+            assert.equal(occupied[at], 0, `${label} overlaps another cel`);
+            occupied[at] = 1;
+            cel[row * w + col] = opaque[at];
+          }
+        }
+        const { total, largest, bottom } = mainSilhouette(cel, w, h);
+        assert.ok(total > 0, `${label} is empty`);
+        assert.ok(largest >= total * .9, `${label} contains a split silhouette`);
+        if (!/_(jump|dive|dodge)$/.test(pose)) {
+          assert.equal(bottom, h - 1, `${label} does not reach its ground baseline`);
+        }
+        if (hero === 'nika' && pose.endsWith('_idle')) {
+          assert.ok(Math.abs(stanceCenter(sheet, rect) - stanceCenter(nika, spriteManifest.nika.idle[index])) <= 1,
+            `${label} shifts from the unarmed stance`);
+        }
+      }
+    }
+    assert.ok(opaque.every((pixel, at) => !pixel || occupied[at]), `${hero} has stray pixels between cels`);
+  }
+});
 
 test('boot sweeps the SEGA wordmark, then animates the QAWWALI splash and fades out', () => {
   const sheets = { sega: [184 * 24, 48], logo: [166 * 12, 103], keyart: [320, 224] };

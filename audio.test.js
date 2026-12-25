@@ -35,6 +35,11 @@ async function audioHarness() {
       return gain;
     },
     createStereoPanner: () => ({ pan: parameter(), connect }),
+    createDelay: () => ({ delayTime: parameter(), connect }),
+    createPeriodicWave(real, imag) {
+      assert.equal(real.length, imag.length);
+      return { real, imag };
+    },
     sampleRate: 100,
     createBuffer(_, length, sampleRate) {
       const samples = new Float32Array(length);
@@ -45,11 +50,12 @@ async function audioHarness() {
       sources.push(source);
       return source;
     },
-    createBiquadFilter: () => ({ frequency: parameter(), connect }),
+    createBiquadFilter: () => ({ frequency: parameter(), Q: parameter(), connect }),
     createOscillator() {
       const frequency = parameter();
       return {
         frequency, connect,
+        setPeriodicWave(wave) { assert.ok(wave); },
         start(time) { notes.push({ time, start: frequency.value, end: frequency.ramp }); },
         stop() {},
       };
@@ -123,11 +129,15 @@ test('menu actions each have their own bleep', async () => {
   assert.deepEqual(notes.map(({ start }) => start), [1319, 1568, 440, 156, 1568]);
 });
 
-const themes = stages.flatMap((stage, index) => [
-  { index, boss: false, label: stage.name }, { index, boss: true, label: stage.boss },
-]);
+const themes = [
+  { index: 'title', label: 'Title' },
+  { index: 'select', label: 'Character select' },
+  ...stages.flatMap((stage, index) => [
+    { index, boss: false, label: stage.name }, { index, boss: true, label: stage.boss },
+  ]),
+];
 
-test('every stage and boss has its own 40-60 second loop', async () => {
+test('both menus and every stage and boss have their own 40-60 second loop', async () => {
   const { audio } = await audioHarness();
   const melodies = new Set();
   for (const { index, boss, label } of themes) {
@@ -143,21 +153,25 @@ test('every stage and boss has its own 40-60 second loop', async () => {
     assert.equal(melodies.has(intervals), false, label);
     melodies.add(intervals);
   }
-  assert.equal(melodies.size, 16);
+  assert.equal(melodies.size, 18);
 });
 
 test('every score fills its bars exactly', async () => {
   const { audio } = await audioHarness();
-  for (const song of [...audio.stageSongs, ...audio.bossSongs]) {
-    const bar = song.bar ?? (song.beat ?? 4) * 4;
-    for (const { chords, lead, bass, comp, drums } of Object.values(song.sections)) {
+  for (const song of [...Object.values(audio.menuSongs), ...audio.stageSongs, ...audio.bossSongs]) {
+    for (const { chords, lead, bass, turn, comp, drums } of Object.values(song.sections)) {
       const bars = lead.split('|');
       assert.equal(bars.length, chords.split(' ').length, lead);
       for (const text of bars) {
+        assert.match(text, /^(?:[<>]|~?[a-gr][+-]?\d+)+$/);
         const length = [...text.matchAll(/[a-gr][+-]?(\d+)/g)].reduce((sum, [, steps]) => sum + +steps, 0);
-        assert.equal(length, bar, text);
+        assert.equal(length, 16, text);
       }
-      for (const pattern of [bass, comp, ...drums.split('/')]) assert.equal(pattern.length, bar, pattern);
+      for (const pattern of [bass, turn, comp, ...drums.split('/')]) assert.equal(pattern.length, 16, pattern);
+      assert.notEqual(bass, turn);
+      for (const pattern of [bass, turn]) assert.match(pattern, /^[R8g357p<>_-]+$/);
+      assert.match(comp, /^[x1-6_-]+$/);
+      assert.match(drums, /^[k-]+\/[scgtT-]+\/[hox-]+$/);
     }
   }
 });
@@ -179,6 +193,31 @@ test('all tracks play through and repeat from the top', async () => {
     assert.deepEqual(pitches(again), pitches(0), label);
     assert.equal(intervals.size, 1, label);
   }
+});
+
+test('menu changes replace one another without stage noise or stacked schedulers', async () => {
+  const { audio, notes, gains, intervals, sources, advance, flushTails } = await audioHarness();
+  audio.unlockAudio();
+  audio.startMusic('title');
+  const title = gains[1];
+  advance(.25);
+  const count = notes.length;
+  assert.ok(count > 0);
+  audio.startMusic('title');
+  assert.equal(notes.length, count);
+  audio.startMusic('select');
+  assert.equal(title.gain.target, 0);
+  assert.ok(notes.length > count);
+  advance(.35);
+  assert.ok(!sources.some(source => source.loop));
+  audio.startMusic(0);
+  flushTails();
+  assert.ok(title.disconnected);
+  assert.equal(intervals.size, 1);
+  assert.equal(sources.filter(source => source.loop && source.playing).length, 1);
+  audio.startMusic('select');
+  flushTails();
+  assert.ok(!sources.some(source => source.loop && source.playing));
 });
 
 test('stage and boss changes fade old notes and stopping music leaves effects active', async () => {
@@ -248,6 +287,9 @@ test('missing audio and unknown stages do not start a timer', async () => {
   audio.unlockAudio();
   audio.startMusic(stages.length);
   audio.startMusic(-1, true);
+  audio.startMusic('title', true);
+  audio.startMusic('unknown');
+  audio.startMusic('constructor');
   assert.equal(intervals.size, 0);
   assert.equal(notes.length, 0);
 });

@@ -1,12 +1,13 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
 import { muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
-import { comboSheet, drawActor, drawBossPortrait, drawEnemyFx, drawPortrait, drawSheetFrame, enemyFaces, enemyNames, spritesReady, TELL_FLASH } from './actors.js';
+import { comboSheet, drawActor, drawBossPortrait, drawContinueArt, drawEnemyFx, drawPortrait, drawSheetFrame, enemyFaces, enemyNames, spritesReady, TELL_FLASH } from './actors.js';
 import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootLogo } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
+import { hurryCount, insertCoin, makeCoinSlot, spendCredit, startCountdown, updateCountdown } from './continue.js';
 import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld, removePlayer, unpackWorld, MIN_PLAYERS, MAX_PLAYERS } from './coop.js';
-import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weaponMoves, weapons } from './entities.js';
+import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, dropIn, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weaponMoves, weapons } from './entities.js';
 import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, drawHazardWarnings, isHazardEffect, makeStageHazards, pitFallClip, updateHazards } from './hazards.js';
 import { bindInput } from './input.js';
 import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
@@ -82,6 +83,10 @@ let notice = '';
 let nudge = false;
 let attempt = 0;
 let track = null;
+const coinSlot = makeCoinSlot();
+// The current playthrough: continues used, and the best score made on a single credit.
+let run = { continues: 0, best: 0 };
+let lostTrack = null;
 const outbox = [];
 const playerColors = ['#ffd272', '#8cf1bb', '#ff9aad'];
 const nobody = () => false;
@@ -108,8 +113,66 @@ function score(amount) {
   world.score += amount;
 }
 
+// The whole team is out of lives.
+function wipeOut() {
+  lostTrack = track;
+  hush();
+  startCountdown(coinSlot);
+  world.coinSlot = coinSlot;
+  mode = 'continue';
+  reset();
+  coop?.session?.clearTaps();
+}
+
+function addCoin() {
+  if (insertCoin(coinSlot)) cue('coin');
+}
+
+function continueRun() {
+  if (!spendCredit(coinSlot)) return;
+  run.continues++;
+  run.best = Math.max(run.best, world.score);
+  world.score = 0;
+  world.continues = run.continues;
+  for (const hero of [...team()]) {
+    // Someone who fell long ago would otherwise drag the camera back to them.
+    hero.x = clamp(hero.x, world.camera + 24, world.camera + VIEW_W - 24);
+    respawn(hero, 3);
+  }
+  world.projectiles = world.projectiles.filter(projectile => projectile.owner === 'hero');
+  world.particles = world.particles.filter(particle => particle.sprite !== 'shock');
+  Object.assign(world, { freeze: 0, slowMo: 0, shake: 0, shakeX: 0, shakeY: 0, flash: finisherFlashTicks });
+  world.resetCombo();
+  reset();
+  coop?.session?.clearTaps();
+  mode = 'play';
+  if (lostTrack) music(lostTrack.stage, lostTrack.boss);
+  cue('continue');
+}
+
+const pressCoinSlot = () => coinSlot.credits ? continueRun() : addCoin();
+
+function continueStep() {
+  const inputs = coop ? team().map(controls) : [{ tap }];
+  const tapped = (...actions) => inputs.some(input => actions.some(action => input?.tap(action)));
+  const pressed = tapped('attack', 'jump', 'special');
+  const hurried = tapped('dodge', 'back');
+  clearTaps();
+  coop?.session?.clearTaps();
+  if (pressed) {
+    pressCoinSlot();
+    if (mode !== 'continue') return;
+  }
+  const change = (hurried && hurryCount(coinSlot)) || updateCountdown(coinSlot);
+  if (change === 'over') {
+    finish(false);
+    cue('ko');
+  } else if (change) cue('count');
+}
+
 function finish(victory) {
   hush();
+  world.score = Math.max(world.score, run.best);
   if (world.arena?.mode === 'bossRush') return showEnding(victory);
   if (world.arena?.mode === 'survival') {
     survivalScores = loadSurvivalScores(storage);
@@ -154,7 +217,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
   });
   world = {
     hero: fighters[0], ...(fighters.length > 1 ? { heroes: fighters } : {}),
-    stage, stageIndex, arena, difficulty, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
+    stage, stageIndex, arena, difficulty, continues: run.continues, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
     intro: arena ? 0 : stageIntroTicks, bossIntro: 0, lock: arena ? {} : null, goFrom: null, enemies: [],
     props: arena ? [] : stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
     hazards: arena ? [] : makeStageHazards(stage),
@@ -235,19 +298,23 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       if (!--hero.lives) {
         hero.out = true;
         if (team().every(other => !other.lives)) {
-          finish(false);
+          wipeOut();
           cue('ko');
         }
         return;
       }
-      const { x, y, sprite, id, slot, lives } = hero;
-      const next = Object.assign(makeHero(x, y, sprite), { id, slot, lives, invuln: 150 });
-      if (world.heroes) world.heroes[world.heroes.indexOf(hero)] = next;
-      world.hero = world.heroes?.[0] ?? next;
+      respawn(hero, hero.lives);
       world.resetCombo();
     },
   };
   music(stageIndex);
+}
+
+function respawn(hero, lives) {
+  const { x, y, sprite, id, slot } = hero;
+  const next = dropIn(Object.assign(makeHero(x, y, sprite), { id, slot, lives }));
+  if (world.heroes) world.heroes[world.heroes.indexOf(hero)] = next;
+  world.hero = world.heroes?.[0] ?? next;
 }
 
 function kick(x, y, duration) {
@@ -286,6 +353,12 @@ function command(action, from) {
     applyCrt();
   } else if (action === 'leave') {
     leave();
+  } else if (mode === 'continue') {
+    const coin = action === 'coin' || (action === 'pause' && from?.startsWith('pad:'));
+    if (portrait || (!coin && action !== 'start')) return;
+    if (coop?.type === 'guest') nudge = true;
+    else if (coin) addCoin();
+    else pressCoinSlot();
   } else if (mode === 'options' && action === 'pause') {
     backToFighters();
   } else if (mode === 'stage' && action === 'pause') {
@@ -361,6 +434,7 @@ function confirmOptions() {
   const selected = gameModes[modePick];
   if (selected === 'story') return openStageSelect();
   const fight = arenaFight(selected, 1);
+  run = { continues: 0, best: 0 };
   load(fight.stage, [freshHero({ id: 'solo', pick })], 0, 0, 0, difficulties[difficultyPick], { mode: selected, round: 1 });
   spawnArena(fight);
   reset();
@@ -388,6 +462,7 @@ function play() {
   if (portrait) return;
   unlockedStages = Math.max(unlockedStages, loadUnlockedStages(storage));
   if (!canStartStage(stagePick, unlockedStages)) return;
+  run = { continues: 0, best: 0 };
   load(stagePick, [freshHero({ id: 'solo', pick })], 0, 0, 0, difficulties[difficultyPick]);
   reset();
   mode = 'play';
@@ -431,6 +506,7 @@ function startLocal(joining) {
 function startCoop() {
   if (portrait || coop.players.length < MIN_PLAYERS) return;
   if (coop.type === 'host' && !coop.session.start()) return;
+  run = { continues: 0, best: 0 };
   load(0, coop.players.map(freshHero));
   reset();
   outbox.length = 0;
@@ -447,7 +523,7 @@ function backToLobby() {
 
 // Heroes of players who disconnected leave the fight.
 function prune(players) {
-  if (!world?.heroes || !['play', 'pause', 'clear', 'bonus'].includes(mode)) return;
+  if (!world?.heroes || !['play', 'pause', 'clear', 'bonus', 'continue'].includes(mode)) return;
   const stays = hero => players.some(player => player.id === hero.id);
   for (const hero of world.heroes) {
     if (!stays(hero) && hero.grab) hero.grab.target.held = false;
@@ -455,7 +531,7 @@ function prune(players) {
   world.heroes = world.heroes.filter(stays);
   world.hero = world.heroes[0];
   if (world.bonus) world.bonus.players = world.bonus.players.filter(stays);
-  if (world.heroes.every(hero => !hero.lives)) finish(false);
+  if (mode !== 'continue' && world.heroes.every(hero => !hero.lives)) wipeOut();
 }
 
 async function connect(open) {
@@ -540,7 +616,7 @@ function guestStep() {
     const move = (tap('right') > 0) - (tap('left') > 0);
     if (move) coop.session.send({ t: 'pick', step: move });
   } else {
-    const playing = mode === 'bonus' || (mode === 'play' && !world.bossIntro);
+    const playing = ['bonus', 'continue'].includes(mode) || (mode === 'play' && !world.bossIntro);
     const taps = action => tap(action) + (nudge && action === 'attack');
     const message = coop.sender(playing ? held : nobody, playing ? taps : noTaps);
     nudge = false;
@@ -698,9 +774,15 @@ syncOrientation();
 canvas.addEventListener('click', event => {
   if (portrait) return;
   if (['boot', 'title', 'over', 'victory', 'pause'].includes(mode) || (mode === 'play' && world.dialogue)) return command('start');
-  if (!['select', 'options', 'stage', 'initials'].includes(mode) || coop?.type === 'guest') return;
+  if (!['select', 'options', 'stage', 'initials', 'continue'].includes(mode)
+      || (coop?.type === 'guest' && mode !== 'continue')) return;
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
+  if (mode === 'continue') {
+    if (contains(startButton, x, y)) command('start');
+    else if (contains(coinButton, x, y) || contains(coinDoor, x, y)) command('coin');
+    return;
+  }
   unlockAudio();
   if (mode === 'options') {
     if (contains(optionsBack, x, y)) return backToFighters();
@@ -904,6 +986,7 @@ function step() {
   if (mode === 'options') return chooseOptions();
   if (mode === 'stage') return chooseStage();
   if (mode === 'initials') return chooseInitials();
+  if (mode === 'continue') return continueStep();
   if (mode === 'clear') {
     if (!--world.clearTimer) {
       if (world.stageIndex + 1 >= stages.length) finish(true);
@@ -1743,6 +1826,36 @@ function scorePanel(x, y, width, count, survival = false) {
   });
 }
 
+const coinButton = [12, 157, 145, 27];
+const startButton = [163, 157, 145, 27];
+const coinDoor = [214, 62, 98, 90];
+function continueScreen() {
+  const { credits, count, tick, coin } = world.coinSlot;
+  scene();
+  wash(.72);
+  marquee();
+  drawContinueArt(ctx, 'title', 162, 57);
+  const mine = team().find(member => member.id === coop?.you) ?? world.hero;
+  plate(12, 60, 84, 93, '#b46781');
+  drawContinueArt(ctx, 'beaten_' + mine.sprite, 54, 151);
+  const urgent = count <= 3 && tick < 24;
+  // Each number slams down, and the last three rattle.
+  drawContinueArt(ctx, 'digit_' + count, 157 + (urgent ? tick % 4 < 2 ? -1 : 1 : 0), 147 - Math.max(0, 5 - tick) * 3);
+  drawContinueArt(ctx, 'door', 263, 152);
+  // The coin spins above the slot, then drops in edge-on.
+  if (coin) drawContinueArt(ctx, 'coin_3', 263, 125 - Math.max(0, coin - 8), { below: 116 });
+  else drawContinueArt(ctx, 'coin_' + Math.floor(clock / 6) % 6, 263, 87);
+  const lit = clock % 32 < 20;
+  const button = ([x, y, w, h], label, on) => {
+    plate(x, y, w, h, on ? gold : '#806884');
+    text(label, x + (w >> 1), y + 7, { size: 14, align: 'center', color: on ? lit ? gold : '#c17660' : '#8b7f9c' });
+  };
+  button(coinButton, 'INSERT COIN', !credits);
+  button(startButton, 'CONTINUE', credits);
+  centered(credits ? 'HIT / ENTER / START TO FIGHT ON' : 'HIT / ENTER / SELECT TO INSERT COIN', 190, 8, mint);
+  centered('CREDITS ' + credits, 204, 8, coin ? cream : gold);
+}
+
 function ending(victory) {
   const arenaMode = world.arena?.mode;
   if (victory) drawDawn(ctx, clock);
@@ -1765,7 +1878,7 @@ function ending(victory) {
     shadow(ctx, 108, 192, 0, 17);
     drawActor(ctx, { sprite: hero, pose: beat < 61 ? 'idle' : 'special', facing: 1,
       z: Math.round(Math.max(0, Math.sin((beat - 61) * Math.PI / 35)) * (beat < 61 ? 0 : 8)) }, 108, 192, clock);
-    const grade = mine.lives === 3 ? (mine.hp >= 65 ? 'S' : 'A') : mine.lives === 2 ? 'B' : 'C';
+    const grade = world.continues ? 'C' : mine.lives === 3 ? (mine.hp >= 65 ? 'S' : 'A') : mine.lives === 2 ? 'B' : 'C';
     panel(ctx, 'panel_dim', 155, 70, 151, 49);
     text(heroes[hero].name + '  /  GRADE ' + grade, 162, 75, { color: gold });
     text('FINAL SCORE ' + world.score, 162, 86);
@@ -1834,6 +1947,7 @@ function render() {
   if (mode === 'stage') return stageSelect();
   if (mode === 'initials') return initialsScreen();
   if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
+  if (mode === 'continue') return continueScreen();
   if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
   if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor);
   else scene();

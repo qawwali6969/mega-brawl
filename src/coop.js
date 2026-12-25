@@ -88,7 +88,7 @@ export function inputSender() {
 const heroFields = [
   'x', 'y', 'z', 'vz', 'facing', 'pose', 'sprite', 'hero', 'hp', 'maxHP', 'invuln', 'hitFlash', 'stun', 'down',
   'superMeter', 'maxSuper', 'weapon', 'dodgeDir', 'id', 'slot', 'lives', 'out', 'ghost',
-  'reviveTimer', 'reviveProgress', 'reaction',
+  'reviveTimer', 'reviveProgress', 'reaction', 'dropping',
 ];
 const enemyFields = [
   'x', 'y', 'z', 'vz', 'facing', 'pose', 'sprite', 'kind', 'boss', 'hp', 'maxHP', 'invuln', 'hitFlash', 'stun',
@@ -100,6 +100,7 @@ const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label
 const worldFields = [
   'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'comboSlot', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',
   'flash', 'shakeX', 'shakeY', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'spawnPoints', 'freeze', 'focus',
+  'continues', 'coinSlot',
 ];
 
 function pluck(source, fields) {

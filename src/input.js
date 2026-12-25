@@ -4,8 +4,9 @@ const mappings = {
   ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyU: 'dodge',
   Backspace: 'back',
   KeyL: 'special', KeyV: 'special', Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'crt',
+  Digit5: 'coin', Numpad5: 'coin',
 };
-const commands = new Set(['start', 'pause', 'mute', 'crt']);
+const commands = new Set(['start', 'pause', 'mute', 'crt', 'coin']);
 const deadZone = .3;
 const gamepadButtons = {
   left: [14], right: [15], up: [12], down: [13], attack: [0, 2], jump: [1, 3],

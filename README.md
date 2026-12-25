@@ -11,6 +11,10 @@ Break crates and barrels for weapons. HIT swings the one you hold; a knockdown m
 - **Baseball bat:** slow, but it breaks guards, sends foes flying into each other and knocks thrown weapons back.
 - **Knives:** thrown at a distance; close up, HIT stabs for more damage and ignores guards. Pick a missed knife up again.
 
+Each new life drops in from above: the landing knocks down every enemy on screen, and you can't be hurt for three seconds after it.
+
+Lost all three lives? A **CONTINUE?** countdown runs from 9. Hit, Jump, Special, Enter or Start drops in a coin, and the same button again puts you back in the fight with three fresh lives. You can also tap or click INSERT COIN and CONTINUE, or add coins with 5 or gamepad Select. Dodge or Backspace skips a number. Continuing resets the score; the high-score table counts your best single credit.
+
 Four enemies need their own answer:
 
 - **Scarlet (lasher):** her chain drags you in for a kick. Sidestep it, get close, or dodge before the kick.

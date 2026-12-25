@@ -40,6 +40,10 @@ The three raw sheets per hero and weapon are described at the top of `assets/gen
 
 Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Generate them with the stage's `near.png` as the style reference: one object in side view, base flat, no lettering (the game writes it on blank plates with `pixelText`), on flat magenta. Save as `assets/raw/landmark_<stage>_<0|1>.png` (not committed), then run `python3 assets/generate_landmarks.py` and `python3 assets/gen_art.py`. The first keys, scales and animates the raw art into `assets/sprites/landmarks/`; its crop boxes are in raw or output pixels, so check them after replacing an image.
 
+## Continue screen
+
+`assets/sprites/continue.png` holds the countdown digits, title, coin, coin door and a beaten portrait per fighter. Save raw sheets on flat magenta as `assets/raw/continue_<logo|digits|portraits|coin>.png` (not committed), then run `python3 assets/generate_continue.py`. A new fighter needs a `beaten_<name>` portrait; use the healthy portrait as the reference.
+
 ## Next art worth making
 
 - A second impact frame for each finisher, so the held hit is not a still.
@@ -53,3 +57,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 - Draw recolored effects in the five flat tones listed there; `gen_fx.py` swaps them for each palette.
 - Never scale an effect at run time. Add a `_large` or `_small` strip instead, or its pixels stop matching the fighters.
 - Every combat word is its own sprite. A new callout needs a `call_<word>.png`; a status word without a `label_<word>.png` falls back to the pixel font.
+
+## Touch controls
+
+`assets/sprites/touch` holds the on-screen buttons and joystick, laid out by `style.css`. To redo them, save transparent sheets as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row) and `assets/raw/touch_stick.png` (base, then ball; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.

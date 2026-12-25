@@ -87,7 +87,7 @@ export function inputSender() {
 
 const heroFields = [
   'x', 'y', 'z', 'vz', 'facing', 'pose', 'sprite', 'hero', 'hp', 'maxHP', 'invuln', 'hitFlash', 'stun', 'down',
-  'superMeter', 'maxSuper', 'weapon', 'dodgeDir', 'id', 'slot', 'lives', 'out', 'ghost',
+  'superMeter', 'maxSuper', 'weapon', 'dodge', 'dodgeDir', 'id', 'slot', 'lives', 'out', 'ghost',
   'reviveTimer', 'reviveProgress', 'reaction', 'dropping',
 ];
 const enemyFields = [

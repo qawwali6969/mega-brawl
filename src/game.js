@@ -1727,14 +1727,14 @@ function select() {
     }
     spr(ctx, 'platform', x + 48, 173, { index: chosen ? 0 : 1 });
     shadow(ctx, x + 48, 173, 0, 14);
-    const poses = chosen ? ['idle', 'jab', 'cross', 'finish', 'idle', 'special'] : ['idle'];
+    const poses = chosen ? ['idle', 'jab', 'cross', 'hook', 'finish', 'idle', 'blitz', 'throw', 'special'] : ['idle'];
     const pose = poses[Math.floor(clock / 24) % poses.length];
     drawActor(ctx, { sprite: name, z: 0, facing: 1, pose }, x + 48, 173, clock);
   });
   const name = roster[pick];
   const { moves, special } = heroes[name];
   plate(6, 179, 308, 36, '#b46781');
-  ['COMBO', 'JUMP', 'THROW', 'SPECIAL'].forEach((label, i) => {
+  ['COMBO', 'RUN/AIR', 'GRAB', 'SPECIAL'].forEach((label, i) => {
     text(label, 12, 182 + i * 8, { color: gold });
     text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 60, 182 + i * 8);
   });

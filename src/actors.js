@@ -24,7 +24,7 @@ export const enemyFaces = {
   heavy: [12, 0], thrower: [10, 0], grappler: [12, 0], spinner: [12, 0],
   lasher: [12, 0], bomber: [15, 0], skater: [18, 0], ronin: [29, 1],
 };
-const swings = ['jab', 'cross', 'finish', 'special'];
+const swings = ['jab', 'cross', 'hook', 'finish', 'blitz', 'throw', 'special'];
 
 // Swing sheets hold windup, mid-swing, impact and follow-through.
 function swingFrame(move, tick) {
@@ -47,10 +47,10 @@ function heroFrame(entity, tick) {
     if (move) return [pose, swingFrame(move, entity.attack.tick)];
     return [pose, entity.hero ? 3 : Math.floor(tick / 6) % 4];
   }
-  if (pose === 'throw') return [pose, move && entity.attack.tick < move.frame ? 0 : 1];
-  if (pose === 'air') return ['jump', entity.vz > 1 ? 0 : 1];
-  if (pose === 'dodge') return ['dodge', Math.floor(tick / 4) % 2];
-  if (pose === 'dive') return ['dive', 0];
+  if (pose === 'knee') return [pose, !move || entity.attack.tick < move.frame ? 0 : entity.attack.tick < move.frame + 5 ? 1 : 2];
+  if (pose === 'air') return ['jump', entity.vz > 2 ? 0 : entity.vz > -2 ? 1 : 2];
+  if (pose === 'dodge') return ['dodge', entity.dodge === undefined ? Math.floor(tick / 5) % 3 : entity.dodge > 11 ? 0 : entity.dodge > 5 ? 1 : 2];
+  if (pose === 'dive') return ['dive', !move ? 1 : entity.attack.tick < move.frame + 2 ? 0 : entity.attack.tick > move.duration - 5 ? 2 : 1];
   if (pose === 'land') return ['land', 0];
   if (pose === 'grab') return [pose, 0];
   return ['idle', pose === 'breath' ? 1 : 0];
@@ -180,7 +180,7 @@ function armedFrame(entity, anim, index) {
   if (!entity.hero) return null;
   const sheet = sheets.get(entity.sprite + '_armed');
   const name = anim in weaponMoves ? anim : entity.weapon && `${entity.weapon.kind}_${anim}`;
-  return sheet?.frames[name] ? { image: sheet.image, rect: sheet.frames[name][index] } : null;
+  return sheet?.frames[name] ? { image: sheet.image, rect: sheet.frames[name][Math.min(index, sheet.frames[name].length - 1)] } : null;
 }
 
 export function drawSheetFrame(ctx, sprite, anim, index, x, y) {

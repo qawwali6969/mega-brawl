@@ -43,20 +43,25 @@ test('boot plays the SEGA sweep then the animated QAWWALI splash and fades out',
   assert.equal(ctx.globalAlpha, 1);
   assert.notDeepEqual(sega().slice(0, 2), first.slice(0, 2));
   assert.deepEqual(frames, []);
-  const poses = new Set();
+  const reflections = new Set();
   for (let age = 0; age < BOOT_TICKS - SEGA_TICKS; age++) {
     frames.length = 0;
     drawBoot(ctx, SEGA_TICKS + age, logo);
-    const pose = frames.find(([, y]) => y === 0);
-    poses.add(pose[0]);
-    if (age === 30) {
-      assert.deepEqual(frames.map(frame => frame.slice(0, 4)), [[0, 120, 240, 144], [480, 0, 160, 120]]);
+    if (age < 30) {
+      for (const [x, y, , h, dx, dy] of frames) {
+        assert.equal(h, 2);
+        assert.equal(dx - x, 100);
+        assert.equal(dy - y, 18);
+      }
+      if (age === 15) assert.ok(frames.length > 1);
+    } else {
+      assert.equal(frames.length, 1);
+      assert.deepEqual(frames[0].slice(1), [0, 120, 166, 100, 18, 120, 166]);
+      reflections.add(frames[0][0]);
     }
-    const word = frames.find(([x, y]) => x === 720 && y === 120);
-    if (age < 42) assert.equal(word, undefined);
-    if (age >= 55) assert.deepEqual(word.slice(4), [40, 113, 240, 72]);
   }
-  assert.deepEqual([...poses], [0, 160, 320, 480, 640, 800]);
+  assert.equal(reflections.size, 41);
+  assert.equal(frames[0][0], 0);
   frames.length = 0;
   const before = sprites.length;
   drawBoot(ctx, SEGA_TICKS + 28, undefined);

@@ -1,52 +1,42 @@
-"""Pack the transparent QAWWALI boxer, impact and type artwork at game resolution."""
+"""Build the boot strip from the original black-and-gold QAWWALI cup."""
 
+import argparse
 from pathlib import Path
 
 from PIL import Image
 
-ASSETS = Path(__file__).parent
-RAW = ASSETS / "raw"
 
+def make_sheet(source):
+    # Keep the sleeve lettering on the same pixel grid as the rest of the cup.
+    cup = source.convert("RGB").crop((500, 420, 1100, 1250))
+    cup = cup.resize((120, 166), Image.Resampling.NEAREST)
+    width, height = cup.size
+    frames = 40
+    sheet = Image.new("RGB", (width * (frames + 1), height))
+    sheet.paste(cup)
 
-def cut(image, box, size):
-    sprite = image.crop(box).resize(size, Image.Resampling.BOX)
-    sprite.putalpha(sprite.getchannel("A").point(lambda a: 255 if a >= 128 else 0))
-    return sprite
-
-
-def make_sheet():
-    sheet = Image.new("RGBA", (960, 264))
-    boxer = Image.open(RAW / "qawwali_boxer.png")
-    # Guard, windup, jab, impact, recoil, wink. The punch extends past its cell.
-    boxes = [
-        (42, 85, 484, 393), (535, 92, 1009, 404), (1065, 78, 1517, 389),
-        (19, 532, 526, 928), (562, 567, 983, 904), (1054, 578, 1489, 899),
-    ]
-    for i, box in enumerate(boxes):
-        w, h = (round((box[j + 2] - box[j]) * .3) for j in (0, 1))
-        pose = cut(boxer, box, (w, h))
-        sheet.paste(pose, (160 * i + (160 - w) // 2, (120 - h) // 2))
-
-    impact = Image.open(RAW / "qawwali_impact.png")
-    bursts = [(23, 297, 455, 709), (498, 289, 1042, 719), (1079, 302, 1512, 715)]
-    for i, box in enumerate(bursts):
-        sheet.paste(cut(impact, box, (240, 144)), (240 * i, 120))
-
-    word = cut(Image.open(RAW / "qawwali_type.png"), (33, 276, 1504, 719), (240, 72))
-    sheet.paste(word, (720, 120))
-    shine = word.point([min(255, v * 2) for v in range(256)] * 4)
-    sheet.paste(shine, (720, 192))
-
-    # One shared palette, reserving index 63 for the transparent background.
-    rgb = sheet.convert("RGB")
-    poses = rgb.crop((0, 0, 960, 120)).quantize(colors=30)
-    effects = rgb.crop((0, 120, 960, 264)).quantize(colors=33)
+    # A diagonal light pass over the original pixels. Leave black ink untouched.
+    lit = cup.point(lambda v: min(255, max(v, 2 * v - 24)))
+    soft = Image.blend(cup, lit, .45)
+    for i in range(frames):
+        frame = cup.copy()
+        for y in range(height):
+            x = 4 * i - y // 5
+            for start, end, light in [(-11, -8, soft), (-5, 0, soft), (0, 6, lit), (6, 9, soft)]:
+                box = (x + start, y, x + end, y + 1)
+                frame.paste(light.crop(box), box)
+        sheet.paste(frame, ((i + 1) * width, 0))
+    # Reserve half the palette for the unlit artwork.
     palette = Image.new("P", (1, 1))
-    palette.putpalette(poses.getpalette()[:90] + effects.getpalette()[:99] + [0, 255, 0])
-    indexed = rgb.quantize(palette=palette, dither=Image.Dither.NONE)
-    indexed.paste(63, mask=sheet.getchannel("A").point(lambda a: 255 - a))
-    return indexed
+    palette.putpalette(cup.quantize(32).getpalette()[:96]
+                       + soft.quantize(16).getpalette()[:48]
+                       + lit.quantize(12).getpalette()[:36]
+                       + [160, 150, 148, 186, 177, 175, 216, 210, 208, 255, 255, 255])
+    return sheet.quantize(palette=palette, dither=Image.Dither.NONE)
 
 
 if __name__ == "__main__":
-    make_sheet().save(ASSETS / "sprites" / "qawwali_logo.png", transparency=63)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="Original 1600x1600 QAWWALI artwork")
+    args = parser.parse_args()
+    make_sheet(Image.open(args.source)).save(Path(__file__).parent / "sprites" / "qawwali_logo.png")

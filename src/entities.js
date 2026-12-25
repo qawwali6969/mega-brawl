@@ -763,7 +763,7 @@ function holdTarget(world, hero) {
 function liftTarget(hero, move, tick) {
   if (move.side > 0) return;
   const { target } = hero.grab;
-  const swing = clamp((tick / move.frame - .4) / .6, 0, 1) * Math.PI;
+  const swing = clamp((tick / move.frame - .55) / .45, 0, 1) * Math.PI;
   const across = Math.cos(swing);
   target.x = hero.x + hero.facing * across * (across > 0 ? heroes[hero.sprite].hold : GRAB_RANGE);
   target.z = 34 * Math.sin(swing);

@@ -1800,3 +1800,21 @@ test("a held foe hangs from the hero's fists until the heave", async () => {
     assert.deepEqual(frameFor(world.hero, 0), ['throw', 0]);
   }
 });
+
+test('a suplexed body still bowls over a foe standing close behind the hero', () => {
+  for (const kind of ['nika', 'goran']) for (const gap of [4, 8, 17, 30]) {
+    const thrown = makeEnemy('brawler', 116, 184, 0, -1);
+    const behind = makeEnemy('heavy', 100 - gap, 184, 0, 1);
+    for (const enemy of [thrown, behind]) enemy.mode = 'approach';
+    const world = arena([thrown, behind]);
+    world.hero = makeHero(100, 184, kind);
+    thrown.held = true;
+    world.hero.grab = { target: thrown, timer: 70 };
+    heroFrames(world, 1, new Map([[0, 'attack']]));
+    for (let tick = 0; tick < 60; tick++) {
+      heroFrames(world, 1);
+      updateEnemy(world, thrown, 0);
+    }
+    assert.ok(behind.hp < behind.maxHP, `${kind} hits a foe ${gap} px behind`);
+  }
+});

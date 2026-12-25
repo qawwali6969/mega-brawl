@@ -735,7 +735,8 @@ function throwTarget(world, hero, move) {
   const { target } = hero.grab;
   const way = hero.facing * move.side;
   releaseGrab(hero);
-  target.x = limitX(world, target, hero.x + way * heroes[hero.sprite].hold);
+  // A suplex lands the body close behind the hero, so it can't skip a foe standing there.
+  target.x = limitX(world, target, hero.x + way * (move.side < 0 ? GRAB_RANGE : heroes[hero.sprite].hold));
   target.hp = Math.max(0, target.hp - move.damage);
   Object.assign(target, { hitFlash: 5, down: target.hp ? 34 : 45, vx: way * move.toss, vz: move.lift, facing: -way, bounce: true, pose: 'down', thrownBy: hero, bowled: new Set() });
   world.focusOn?.(target);

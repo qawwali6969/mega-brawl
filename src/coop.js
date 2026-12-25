@@ -99,7 +99,7 @@ const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age', 'ttl', 'landingX',
 const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label', 'color', 'size', 'harmless'];
 const worldFields = [
   'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'comboSlot', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',
-  'flash', 'shakeX', 'shakeY', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'spawnPoints', 'freeze', 'focus',
+  'flash', 'shake', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'spawnPoints', 'freeze', 'focus',
   'continues', 'coinSlot',
 ];
 

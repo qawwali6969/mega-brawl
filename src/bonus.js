@@ -1,6 +1,7 @@
 import { VIEW_H, VIEW_W } from './levels.js';
 import { artReady, frame, image, meter, panel, spr, tile, veil } from './art.js';
 import { pixelText } from './pixels.js';
+import { fillShakeGap, makeShake, startShake, updateShake } from './shake.js';
 
 const CAR_X = 160;
 const CAR_Y = 147;
@@ -40,7 +41,7 @@ export function createBonus(kind, fighters) {
   }));
   return {
     kind, players, phase: 'intro', timer: INTRO, tick: 0, points: 0, tally: [],
-    hp: CAR_HP, damage: 0, remaining: CAR_TIME, freeze: 0, shake: 0, particles: [],
+    hp: CAR_HP, damage: 0, remaining: CAR_TIME, freeze: 0, shake: 0, quake: makeShake(), particles: [],
     distance: 0, speed: 0, next: 0, obstacles: [],
   };
 }
@@ -91,6 +92,7 @@ function updateEffects(bonus) {
     p.vy *= .6;
   }
   if (bonus.shake) bonus.shake--;
+  updateShake(bonus.quake);
 }
 
 function updateCar(bonus, inputs, cue) {
@@ -140,6 +142,7 @@ function updateCar(bonus, inputs, cue) {
     popup(bonus, hitX, CAR_Y - 56, '+' + damage * 10);
     bonus.freeze = special ? 5 : 3;
     bonus.shake = special ? 10 : 6;
+    startShake(bonus.quake, bonus.damage === 4 ? 'quake' : bonus.damage !== before ? 'slam' : special || airborne ? 'thud' : null);
     cue(bonus.damage !== before ? 'glass' : 'crunch');
     if (!bonus.hp) {
       cue('clear');
@@ -217,7 +220,7 @@ function updateBike(bonus, inputs, cue) {
       if (p.iframes || p.boost || (obstacle.kind === 'low' && p.z >= 13)) continue;
       p.shields--;
       p.iframes = 54;
-      bonus.shake = 9;
+      startShake(bonus.quake, 'slam');
       spray(bonus, p.x, p.y, p.z + 5, 'spark', 13, -1);
       cue('armor');
     }
@@ -381,11 +384,12 @@ export function drawBonus(ctx, bonus, fighter) {
   ctx.imageSmoothingEnabled = false;
   veil(ctx, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
-  if (bonus.shake) ctx.translate(bonus.tick % 2 ? -2 : 2, bonus.tick % 3 - 1);
+  ctx.translate(0, bonus.quake.y);
   if (bonus.kind === 'car') drawCar(ctx, bonus, fighter);
   else drawBike(ctx, bonus);
   drawEffects(ctx, bonus);
   ctx.restore();
+  fillShakeGap(ctx, bonus.quake.y, VIEW_W, VIEW_H);
   // A rider jumping behind the top bar stays visible through it.
   hud(ctx, bonus, bonus.kind === 'hoverbike' && bonus.players.some(p => p.shields && p.y - p.z < 110) ? .55 : 1);
   if (bonus.phase === 'intro' || bonus.phase === 'result') {

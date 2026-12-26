@@ -140,6 +140,7 @@ button b { color: #f6c475; }
   .actions button[data-action="jump"] { --left: 1; --column: calc(100% / 3); }
   .actions button[data-action="special"] { --up: 1; --column: calc(200% / 3); }
   .actions button[data-action="dodge"] { --left: .7071; --up: .7071; --column: 100%; }
+  .arcade[data-bonus="hoverbike"] .actions { --small: var(--big); }
   .arcade[data-bonus="hoverbike"] .actions button:is([data-action="special"], [data-action="dodge"]) { display: none; }
   .actions button:is([data-active], :active) { background-position-y: 100%; transform: none; opacity: .75; }
   /* Menus keep the controls small enough to leave their text readable. */

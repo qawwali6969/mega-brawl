@@ -111,6 +111,7 @@ def bonus_art():
     centre = lambda im: (im, im.width // 2, im.height // 2)
     stand = lambda im, ax, ay: (im, ax, ay)
     sky, far, rail, road, near = bonus.highway_layers()
+    gap = Image.open(ROOT / 'sprites' / 'bonus_gap.png').convert('RGBA')
     return {
         'car': vehicle('bonus_car', 20, lambda width: width // 2),
         'car_debris': [centre(bonus.debris(i)) for i in range(5)],
@@ -123,7 +124,7 @@ def bonus_art():
         'barrier_low': vehicle('bonus_wall_low', 1, lambda width: width // 2),
         'barrier_tall': vehicle('bonus_wall_tall', 1, lambda width: width // 2),
         'turbo_ramp': vehicle('bonus_ramp', 1, lambda width: width // 2),
-        'road_gap': [centre(Image.open(ROOT / 'sprites' / 'bonus_gap.png').convert('RGBA'))],
+        'road_gap': [stand(gap, gap.width // 2, 0)],
         **{f'warn_{kind}': [centre(Image.open(ROOT / 'sprites' / f'bonus_warn_{kind}.png').convert('RGBA'))]
            for kind in ('wall', 'low', 'ramp')},
         'boost_ring': [stand(bonus.boost_ring(), 22, 44)],

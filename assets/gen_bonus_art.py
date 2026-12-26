@@ -1,8 +1,8 @@
-"""Car Smash and Hoverbike Run art: debris, obstacles and backdrops."""
+"""Car Smash and Turbo Tunnel art: debris, props and backdrops."""
 import numpy as np
 from PIL import Image, ImageDraw
 
-from px import Mat, box, cyl, image, noise, prism, render, rgb, tube
+from px import Mat, box, cyl, noise, prism, render, rgb, tube
 
 def debris(kind):
     paint, chrome = Mat('#8e1420', 'paint'), Mat('#b8c4d4', 'metal')
@@ -98,82 +98,52 @@ def garage():
 
 
 def highway_layers():
-    """Sky, tileable far skyline, tileable barrier and tileable road."""
-    rng = np.random.default_rng(7)
-    w, h = 320, 90
-    yy, xx = np.mgrid[0:h, 0:w]
-    stops = [rgb(x) for x in ('#0b0a24', '#161243', '#32175c', '#5e1e66', '#9c2f68')]
-    t = np.clip(yy / 82, 0, .999) * 4
-    sky = np.array(stops)[t.astype(int)] + (np.array(stops)[t.astype(int) + 1] - np.array(stops)[t.astype(int)]) * (t % 1)[..., None]
-    sky += np.clip(noise(w, h, 16, 8) * noise(w, h, 64, 9) * 2.4 - .7, 0, 1)[..., None] * np.array([70, 20, 80])
-    for _ in range(70):
-        sky[rng.integers(0, 40), rng.integers(0, w)] = (210, 220, 255)
-    moon = np.hypot(xx - 258, yy - 46) < 13
-    sky[moon] = rgb('#f3d7c4') * (.75 + noise(w, h, 4, 10)[moon][:, None] * .3)
-    sky = dithered(sky, 40).convert('RGBA')
+    back = Image.new('RGBA', (320, 100), '#19152d')
+    draw = ImageDraw.Draw(back)
+    for y, color in ((40, '#211a35'), (49, '#292040'), (61, '#382b4b'), (78, '#2b223f')):
+        draw.rectangle((0, y, 319, 99), fill=color)
 
-    def skyline(width, height, seed, body, lit, tall, step):
-        r = np.random.default_rng(seed)
-        a = np.zeros((height, width, 4))
-        x = 0
-        while x < width:
-            bw = int(min(r.integers(*step), width - x))
-            bh = int(r.integers(*tall))
-            top = height - bh
-            a[top:, x:x + bw] = (*rgb(body), 255)
-            a[top:, x:x + 2] = (*(rgb(body) * 1.6), 255)
-            a[top, x:x + bw] = (*(rgb(body) * 2.1), 255)
-            if r.random() < .4:
-                a[top - 9:top, x + bw // 2] = (*(rgb(body) * 1.8), 255)
-                a[top - 9, x + bw // 2] = (255, 70, 90, 255)
-            for wy in range(top + 4, height - 3, 5):
-                for wx in range(x + 4, x + bw - 3, 4):
-                    if r.random() < .34:
-                        a[wy:wy + 2, wx:wx + 2] = (*rgb(lit[r.integers(len(lit))]), 255)
-            if bw > 24 and bh > 30 and r.random() < .55:
-                neon = rgb(('#ff3fa4', '#2ff3ff', '#ffb12e')[r.integers(3)])
-                a[top + 7:top + 22, x + 6:x + bw - 6] = (*(neon * .25), 255)
-                a[top + 9:top + 20:4, x + 8:x + bw - 8] = (*neon, 255)
-            x += bw
-        return image(a)
+    rock = Image.new('RGBA', (256, 64))
+    draw = ImageDraw.Draw(rock)
+    outline = [(0, 20), (25, 20), (34, 24), (68, 24), (82, 14), (111, 14),
+               (129, 7), (150, 7), (172, 17), (195, 17), (213, 12), (236, 12), (250, 20), (255, 20)]
+    draw.polygon(outline + [(255, 63), (0, 63)], fill='#493055')
+    draw.line(outline, fill='#65476d', width=2)
+    for x in range(8, 240, 32):
+        y = 28 + x % 7
+        draw.polygon([(x, y), (x + 5, y - 5), (x + 14, y - 5), (x + 22, y + 2),
+                      (x + 17, y + 2), (x + 12, y + 9), (x + 14, 63), (x + 3, 63)], fill='#392744')
+        draw.line([(x, y), (x + 5, y - 5), (x + 14, y - 5)], fill='#583d63', width=2)
 
-    far = skyline(512, 78, 21, '#1a1440', ('#7fd8ff', '#ff7bc8', '#ffd98a'), (22, 66), (18, 46))
-    rail = np.zeros((34, 512, 4))
-    rail[14:34] = (*rgb('#2a2a46'), 255)
-    rail[14:34, :, :3] *= (.7 + noise(512, 20, 4, 3) * .5)[..., None]
-    rail[12:15] = (*rgb('#aeb6d6'), 255)
-    rail[15:17] = (*rgb('#4d567c'), 255)
-    for x in range(0, 512, 64):
-        rail[2:34, x:x + 6] = (*rgb('#4a5074'), 255)
-        rail[2:34, x:x + 2] = (*rgb('#9aa4c8'), 255)
-        rail[0:5, x - 0:x + 6] = (*rgb('#ff4fb4'), 255)
-        rail[21:27, x + 14:x + 46] = (*rgb('#0f3b52'), 255)
-        for k in range(3):
-            for j in range(6):
-                rail[21 + j, x + 18 + k * 10 + 3 - abs(j - 3): x + 22 + k * 10 + 3 - abs(j - 3)] = (*rgb('#3ef2ff'), 255)
-    rail[31:34] = (*rgb('#0c0b18'), 255)
-    road = np.zeros((124, 512, 3))
-    yy, xx = np.mgrid[0:124, 0:512]
-    road[:] = rgb('#211d33')
-    road *= (.72 + noise(512, 124, 2, 4) * .34 + noise(512, 124, 16, 5) * .26)[..., None]
-    # streaks of reflected neon on wet asphalt
-    for _ in range(150):
-        x, y, n = rng.integers(0, 512), rng.integers(4, 118), rng.integers(8, 56)
-        tint = rgb(('#ff3fa4', '#2ff3ff', '#8b7cff', '#ffb12e')[rng.integers(4)])
-        cols = (np.arange(n) + x) % 512
-        road[y, cols] += (tint - road[y, cols]) * (np.sin(np.linspace(0, np.pi, n)) * .42)[:, None]
-    for y in (2, 40, 76, 116):
-        solid = y in (2, 116)
-        dash = np.ones(512, bool) if solid else (np.arange(512) % 64) < 36
-        glow = rgb('#2ff3ff') if solid else rgb('#e8e2d0')
-        road[y - 2:y + 4, dash] = road[y - 2:y + 4, dash] * .6 + glow * (.32 if solid else .1)
-        road[y:y + 2, dash] = glow
-    near = np.zeros((24, 512, 4))
-    near[10:24] = (*rgb('#16132a'), 255)
-    near[8:11] = (*rgb('#ff4fb4'), 255)
-    near[11:13] = (*rgb('#7a2166'), 255)
-    for x in range(0, 512, 32):
-        near[2:24, x:x + 5] = (*rgb('#3b3a58'), 255)
-        near[2:24, x] = (*rgb('#8a8fb8'), 255)
-        near[2:5, x:x + 5] = (*rgb('#ffe27a'), 255)
-    return sky, far, image(rail), dithered(road, 40).convert('RGBA'), image(near)
+    rail = Image.new('RGBA', (256, 32))
+    draw = ImageDraw.Draw(rail)
+    draw.rectangle((0, 10, 255, 31), fill='#252537')
+    for y, color in ((10, '#80778a'), (12, '#46445c'), (20, '#302d44'), (27, '#161622')):
+        draw.line((0, y, 255, y), fill=color, width=2)
+    for x in range(0, 256, 64):
+        draw.rectangle((x + 8, 5, x + 14, 30), fill='#59516a')
+        draw.rectangle((x + 8, 5, x + 9, 29), fill='#8c7994')
+        draw.rectangle((x + 27, 14, x + 50, 20), fill='#141525')
+        draw.line((x + 29, 16, x + 48, 16), fill='#c18c50')
+        draw.line((x + 29, 17, x + 48, 17), fill='#ffcf77')
+
+    road = Image.new('RGBA', (256, 112), '#1d192e')
+    draw = ImageDraw.Draw(road)
+    for y, color in ((0, '#343047'), (34, '#302c43'), (68, '#29263d')):
+        draw.rectangle((0, y + 2, 255, y + 33), fill=color)
+        draw.line((0, y + 3, 255, y + 3), fill='#27243a')
+        for x in range(0, 256, 32):
+            px = x + (y * 7 + x // 4) % 24
+            draw.line((px, y + 17, min(px + 6, 255), y + 17), fill='#3b354d')
+    for y in (0, 102):
+        draw.line((0, y, 255, y), fill='#ce8c50', width=2)
+    for y in (34, 68):
+        for x in range(0, 256, 32):
+            draw.line((x, y, x + 17, y), fill='#928397', width=2)
+
+    near = Image.new('RGBA', (128, 14), '#1d192d')
+    draw = ImageDraw.Draw(near)
+    draw.line((0, 0, 127, 0), fill='#564055', width=2)
+    for x in range(0, 128, 16):
+        draw.polygon([(x, 2), (x + 7, 2), (x + 13, 8), (x + 6, 8)], fill='#6e4d43')
+    return back, rock, rail, road, near

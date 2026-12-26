@@ -18,6 +18,9 @@ const bleeps = {
   back: [[880, 659, 440], .05, .12],
   deny: [[156, 0, 156], .07, .14],
   start: [[523, 659, 784, 1047, 784, 1047, 1319, 1568], .055, .13],
+  warn: [[660, 0, 660], .043, .08],
+  wave: [[392, 523, 784], .065, .11],
+  ramp: [[523, 784, 1047, 1568], .044, .11],
 };
 const bank = new Map();
 const varyPitch = new Set(['punch', 'cross', 'heavy', 'hurt', 'thud', 'whoosh', 'swing', 'crash', 'explosion']);

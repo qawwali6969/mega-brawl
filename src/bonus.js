@@ -10,22 +10,33 @@ const LANES = [115, 149, 183];
 const CAR_HP = 120;
 const CAR_TIME = 30 * 60;
 const COURSE_LENGTH = 3600;
+const BIKE_X = 69;
+const WARNING_X = 304;
+const SPAWN_X = 511;
+const WAVE_LENGTH = COURSE_LENGTH / 4;
+const WAVE_SPEEDS = [3.3, 4.1, 4.9, 6.1];
+const GAP_LEAD = 84;
+const GAP_HALF = 24;
 const SHIELDS = 3;
 const INTRO = 105;
 const RESULTS = 165;
-const title = { car: 'CAR SMASH', hoverbike: 'HOVERBIKE RUN' };
+const title = { car: 'CAR SMASH', hoverbike: 'TURBO TUNNEL' };
 const cream = '#fff6d4';
 const gold = '#ffd272';
 const mint = '#99ffe7';
 const colors = [gold, mint, '#ff9aad'];
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const warningSprites = { tall: 'warn_wall', low: 'warn_low', ramp: 'warn_ramp' };
+const obstacleSprites = { tall: 'barrier_tall', low: 'barrier_low', ramp: 'turbo_ramp', ring: 'boost_ring' };
+const courseWave = distance => Math.min(WAVE_SPEEDS.length, Math.floor(distance / WAVE_LENGTH) + 1);
+// Distance at which each obstacle meets a bike in the default riding position.
 const course = [
-  ['low', 1], ['rival', 1], ['tall', 1, 1], ['ring', 0], ['low', 0],
-  ['rival', 2], ['tall', 0, 1], ['ring', 2], ['low', 2], ['tall', 2, -1],
-  ['rival', 0], ['low', 1, 1], ['ring', 1], ['rival', 1], ['tall', 0, 1],
-  ['low', 2], ['tall', 2, -1], ['ring', 0], ['rival', 0], ['low', 0, 1],
-  ['tall', 2, -1], ['rival', 1], ['ring', 2], ['low', 2], ['tall', 0, 1],
-  ['rival', 2], ['low', 1, 1], ['ring', 0],
+  [455, 'tall', 1], [570, 'ring', 0], [690, 'low', 0], [830, 'tall', 2],
+  [970, 'tall', 0, 1], [1110, 'rival', 2], [1260, 'tall', 1, 2],
+  [1450, 'tall', 0, 2], [1620, 'rival', 1], [1750, 'tall', 0, 1],
+  [1950, 'ramp', 2], [2200, 'low', 1], [2380, 'ramp', 0], [2610, 'ring', 0],
+  [2730, 'tall', 0, 1], [2870, 'tall', 0, 2], [3010, 'tall', 1, 2],
+  [3135, 'low', 0], [3135, 'rival', 2], [3320, 'ramp', 1],
 ];
 
 export function nextBonusAfterStage(stageIndex) {
@@ -34,7 +45,7 @@ export function nextBonusAfterStage(stageIndex) {
 
 export function createBonus(kind, fighters) {
   const players = fighters.map(({ id, sprite, slot }, i) => ({
-    id, sprite, slot: slot ?? i, x: kind === 'car' ? [62, 258, 141][i] : 69,
+    id, sprite, slot: slot ?? i, x: kind === 'car' ? [62, 258, 141][i] : BIKE_X,
     y: kind === 'car' ? [147, 147, 171][i] : LANES[[1, 0, 2][i]],
     lane: [1, 0, 2][i], z: 0, vz: 0, facing: kind === 'car' && i === 1 ? -1 : 1,
     pose: 'idle', shields: SHIELDS, iframes: 0, swing: 0, cooldown: 0, boost: 0, boostCooldown: 0,
@@ -43,6 +54,7 @@ export function createBonus(kind, fighters) {
     kind, players, phase: 'intro', timer: INTRO, tick: 0, points: 0, tally: [],
     hp: CAR_HP, damage: 0, remaining: CAR_TIME, freeze: 0, shake: 0, quake: makeShake(), particles: [],
     distance: 0, speed: 0, next: 0, obstacles: [],
+    ...(kind === 'hoverbike' && { wave: 1, waveTimer: 0, warnCooldown: 0 }),
   };
 }
 
@@ -157,16 +169,45 @@ function updateCar(bonus, inputs, cue) {
   if (!bonus.remaining) end(bonus, 'TIME UP', [['DAMAGE BONUS', (CAR_HP - bonus.hp) * 20]]);
 }
 
-function spawnWave(bonus) {
-  const [kind, lane, pair] = course[bonus.next++];
-  bonus.obstacles.push({ kind, lane, x: 511 });
-  if (pair) bonus.obstacles.push({ kind, lane: lane + pair, x: 511 });
+function spawnObstacles(bonus, cue) {
+  while (bonus.next < course.length) {
+    const [distance, kind, ...lanes] = course[bonus.next];
+    const x = BIKE_X + distance - bonus.distance;
+    if (x > SPAWN_X) break;
+    bonus.next++;
+    if (x < -GAP_LEAD - 34) continue;
+    for (const lane of lanes) bonus.obstacles.push({ kind, lane, x });
+    if (kind === 'ramp') bonus.obstacles.push({ kind: 'gap', x: x + GAP_LEAD });
+    if (x > 316 && (warningSprites[kind] || kind === 'rival') && !bonus.warnCooldown) {
+      cue('warn');
+      bonus.warnCooldown = 24;
+    }
+  }
+}
+
+function bikeHit(bonus, p, cue) {
+  if (p.iframes) return;
+  p.shields--;
+  p.iframes = 54;
+  startShake(bonus.quake, 'slam');
+  spray(bonus, p.x, p.y, p.z + 5, 'spark', 13, -1);
+  cue('armor');
 }
 
 function updateBike(bonus, inputs, cue) {
-  bonus.speed = 3.25 + 1.55 * Math.min(1, bonus.distance / COURSE_LENGTH);
-  bonus.distance = Math.min(COURSE_LENGTH, bonus.distance + bonus.speed);
-  if (bonus.next < course.length && bonus.distance >= bonus.next * 117) spawnWave(bonus);
+  const previous = bonus.distance;
+  bonus.distance = Math.min(COURSE_LENGTH, previous + WAVE_SPEEDS[courseWave(previous) - 1]);
+  const wave = courseWave(bonus.distance);
+  bonus.speed = WAVE_SPEEDS[wave - 1];
+  if (bonus.waveTimer) bonus.waveTimer--;
+  if (bonus.warnCooldown) bonus.warnCooldown--;
+  if (!previous || wave !== bonus.wave) {
+    bonus.wave = wave;
+    bonus.waveTimer = 62;
+    cue('wave');
+  }
+  for (const o of bonus.obstacles) o.x -= bonus.distance - previous;
+  spawnObstacles(bonus, cue);
   for (const p of bonus.players) {
     if (!p.shields) continue;
     const input = inputs(p);
@@ -186,7 +227,7 @@ function updateBike(bonus, inputs, cue) {
       p.boostCooldown = 85;
       cue('boost');
     }
-    p.x = clamp(p.x + dx * 2.05 + (p.boost ? 2.2 : p.x > 69 && !dx ? -.35 : 0), 42, 135);
+    p.x = clamp(p.x + dx * 2.05 + (p.boost ? 2.2 : p.x > BIKE_X && !dx ? -.35 : 0), 42, 135);
     if (!p.cooldown && input?.tap('attack')) {
       p.swing = 12;
       p.cooldown = 22;
@@ -194,11 +235,15 @@ function updateBike(bonus, inputs, cue) {
     }
   }
   for (const obstacle of bonus.obstacles) {
-    obstacle.x -= obstacle.kind === 'rival' ? bonus.speed * .87 : bonus.speed;
     const y = LANES[obstacle.lane];
     for (const p of bonus.players) {
-      if (!p.shields || Math.abs(p.y - y) > 12) continue;
+      if (!p.shields) continue;
       const dx = obstacle.x - p.x;
+      if (obstacle.kind === 'gap') {
+        if (Math.abs(dx) <= GAP_HALF && p.z < 6) bikeHit(bonus, p, cue);
+        continue;
+      }
+      if (Math.abs(p.y - y) > (obstacle.kind === 'tall' ? 17 : 12)) continue;
       const rival = obstacle.kind === 'rival';
       if (rival && (p.swing || p.boost) && dx >= -16 && dx <= 38 && p.z < 23) {
         obstacle.spent = true;
@@ -217,12 +262,15 @@ function updateBike(bonus, inputs, cue) {
         cue('points');
         break;
       }
-      if (p.iframes || p.boost || (obstacle.kind === 'low' && p.z >= 13)) continue;
-      p.shields--;
-      p.iframes = 54;
-      startShake(bonus.quake, 'slam');
-      spray(bonus, p.x, p.y, p.z + 5, 'spark', 13, -1);
-      cue('armor');
+      if (obstacle.kind === 'ramp') {
+        if (p.z || p.vz) continue;
+        p.vz = 7.2;
+        bonus.points += 300;
+        popup(bonus, p.x, p.y - 28, '+300');
+        cue('ramp');
+      } else if (!p.boost && (obstacle.kind !== 'low' || p.z < 13)) {
+        bikeHit(bonus, p, cue);
+      }
     }
   }
   bonus.obstacles = bonus.obstacles.filter(o => !o.spent && o.x > -32);
@@ -272,7 +320,7 @@ function highway(ctx, bonus) {
   spr(ctx, 'highway_sky', 0, 0);
   tile(ctx, 'highway_far', 0, 12, VIEW_W, scroll * .25);
   tile(ctx, 'highway_rail', 0, 66, VIEW_W, scroll * .8);
-  tile(ctx, 'highway_road', 0, 100, VIEW_W, scroll * 1.45);
+  tile(ctx, 'highway_road', 0, 98, VIEW_W, scroll);
 }
 
 function drawCar(ctx, bonus, fighter) {
@@ -288,30 +336,53 @@ function drawCar(ctx, bonus, fighter) {
   }
 }
 
+function drawWarnings(ctx, bonus) {
+  const warnings = new Set();
+  for (const o of bonus.obstacles) {
+    const icon = warningSprites[o.kind];
+    if (o.x <= 316 || (!icon && o.kind !== 'gap' && o.kind !== 'rival') || warnings.has(o.lane)) continue;
+    warnings.add(o.lane);
+    const cycle = o.x < 392 ? 10 : 20;
+    ctx.globalAlpha = bonus.tick % cycle < cycle * .7 ? 1 : .55;
+    if (o.kind === 'gap') {
+      panel(ctx, 'panel', WARNING_X - 29, 73, 43, 15);
+      const [sx, sy, w, h] = frame('road_gap');
+      ctx.drawImage(image, sx, sy, w, h, WARNING_X - 26, 76, 15, 9);
+      label(ctx, 'GAP', WARNING_X - 8, 77, '#ffc378');
+    } else if (o.kind === 'rival') {
+      const y = LANES[o.lane] - 12;
+      panel(ctx, 'panel', WARNING_X - 18, y - 8, 32, 16);
+      label(ctx, 'BIKE', WARNING_X - 2, y - 3, gold, 1, 'center');
+    } else {
+      spr(ctx, icon, WARNING_X, LANES[o.lane] - 12);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
 function drawBike(ctx, bonus) {
   highway(ctx, bonus);
-  const actors = [...bonus.obstacles.map(o => ({ ...o, y: LANES[o.lane] })),
+  const gaps = bonus.obstacles.filter(o => o.kind === 'gap');
+  const [sx, sy, w, h, ax] = frame('road_gap');
+  for (const gap of gaps) {
+    if (gap.x > 316) continue;
+    ctx.drawImage(image, sx, sy, w, h, Math.round(gap.x) - ax, 98, w, 102);
+  }
+  const actors = [...bonus.obstacles.filter(o => o.kind !== 'gap' && o.x <= 316)
+    .map(o => ({ ...o, y: LANES[o.lane] })),
     ...bonus.players.filter(p => p.shields)].sort((a, b) => a.y - b.y);
-  const warnings = new Set();
   for (const p of actors) {
     if (p.kind) {
-      if (p.x > 345) {
-        if (p.kind === 'ring' || warnings.has(p.lane)) continue;
-        warnings.add(p.lane);
-        if (bonus.tick % 14 < 10) {
-          panel(ctx, 'panel', 290, p.y - 22, 28, 24);
-          label(ctx, '!', 299, p.y - 17, gold, 2);
-        }
-      } else if (p.kind === 'rival') {
+      if (p.kind === 'rival') {
         shadow(ctx, p.x, p.y + 2, 86);
         spr(ctx, 'bike', p.x, p.y + 2, { index: 8 + (bonus.tick >> 2) % 4 });
       } else {
         shadow(ctx, p.x, p.y + 2, p.kind === 'ring' ? 24 : 46);
-        spr(ctx, p.kind === 'ring' ? 'boost_ring' : 'barrier_' + p.kind, p.x, p.y + 2);
+        spr(ctx, obstacleSprites[p.kind], p.x, p.y + 2);
       }
       continue;
     }
-    shadow(ctx, p.x, p.y + 3, 86);
+    if (!gaps.some(gap => Math.abs(gap.x - p.x) <= GAP_HALF)) shadow(ctx, p.x, p.y + 3, 86);
     const altitude = Math.round(p.z) + (bonus.tick % 12 < 6 ? 1 : 0);
     if (p.iframes > 40 && bonus.tick % 6 < 3) ctx.filter = 'brightness(2.4)';
     else if (p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
@@ -324,7 +395,8 @@ function drawBike(ctx, bonus) {
     spr(ctx, 'arrow', p.x - 30, Math.max(47, p.y - 72 - altitude), { tint: colors[p.slot] });
     if (p.swing) spr(ctx, 'fx_sweep_gold', p.x + 34, p.y - 30 - altitude, { index: Math.floor((12 - p.swing) / 3) });
   }
-  tile(ctx, 'highway_near', 0, 192, VIEW_W, bonus.distance * 2.2);
+  tile(ctx, 'highway_near', 0, 200, VIEW_W, bonus.distance);
+  drawWarnings(ctx, bonus);
 }
 
 function drawEffects(ctx, bonus) {
@@ -369,6 +441,7 @@ function hud(ctx, bonus, fade) {
     center(ctx, Math.floor(progress * 100) + '/100', 8, mint, 2);
     panel(ctx, 'gauge', 114, 26, 92, 12);
     meter(ctx, 116, 29, 88, progress, mint);
+    label(ctx, 'W' + bonus.wave, 216, 9, gold);
     for (const p of bonus.players) {
       const x = 253 + 20 * p.slot;
       for (let i = 0; i < SHIELDS; i++) {
@@ -399,7 +472,7 @@ export function drawBonus(ctx, bonus, fighter, paused = false) {
     center(ctx, intro ? 'BONUS STAGE' : 'RESULTS', 76, gold);
     center(ctx, intro ? title[bonus.kind] : bonus.outcome, 89, cream, 2);
     if (intro) {
-      center(ctx, bonus.kind === 'car' ? 'TRASH THE CAR BEFORE TIME EXPIRES' : 'DODGE BARRIERS. TAKE OUT RIVALS.', 118, mint);
+      center(ctx, bonus.kind === 'car' ? 'TRASH THE CAR BEFORE TIME EXPIRES' : 'DODGE WALLS. JUMP HURDLES. HIT RAMPS.', 118, mint);
     } else {
       bonus.tally.forEach(([name, points], i) => {
         label(ctx, name, 57, 114 + i * 13);
@@ -407,6 +480,10 @@ export function drawBonus(ctx, bonus, fighter, paused = false) {
       });
       center(ctx, 'TOTAL +' + bonus.points, 146, gold, 2);
     }
+  } else if (bonus.kind === 'hoverbike' && bonus.phase === 'play' && bonus.waveTimer) {
+    panel(ctx, 'panel', 81, 47, 158, 31);
+    center(ctx, 'WAVE ' + bonus.wave, 52, gold);
+    center(ctx, ['WARM-UP', 'WALL SLALOM', 'RAMP / CHASM', 'TURBO SPEED'][bonus.wave - 1], 64, mint);
   }
   ctx.restore();
 }

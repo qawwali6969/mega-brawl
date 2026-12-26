@@ -167,6 +167,82 @@ test('the finish line awards a course and surviving shield bonus', () => {
   assert.equal(bonus.points, 3900);
 });
 
+test('four progress quartiles increase speed and call out each wave once', () => {
+  const bonus = start('hoverbike');
+  const cues = [];
+  const speeds = [];
+  for (const distance of [0, 900, 1800, 2700]) {
+    bonus.distance = distance;
+    updateBonus(bonus, undefined, cue => cues.push(cue));
+    speeds.push(bonus.speed);
+    assert.equal(bonus.wave, speeds.length);
+    assert.ok(bonus.waveTimer > 0);
+    const timer = bonus.waveTimer;
+    updateBonus(bonus, undefined, cue => cues.push(cue));
+    assert.equal(bonus.waveTimer, timer - 1);
+  }
+  assert.ok(speeds.every((speed, i) => i === 0 || speed > speeds[i - 1]));
+  assert.equal(cues.filter(cue => cue === 'wave').length, 4);
+});
+
+test('offscreen hazards draw distinct warnings at the edge, not in the road', () => {
+  const bonus = start('hoverbike');
+  bonus.obstacles.push(
+    { kind: 'tall', lane: 0, x: 399 }, { kind: 'low', lane: 1, x: 390 },
+    { kind: 'ramp', lane: 2, x: 406 }, { kind: 'gap', x: 490 },
+  );
+  const calls = [];
+  const ctx = new Proxy({ drawImage: (...args) => calls.push(args) },
+    { get: (target, key) => target[key] ?? (() => {}) });
+  const drawn = name => calls.find(args => args.slice(1, 5).join() === frame(name).slice(0, 4).join());
+  drawBonus(ctx, bonus);
+  for (const [name, y] of [['warn_wall', 115], ['warn_low', 149], ['warn_ramp', 183]]) {
+    const [, , , , ax, ay] = frame(name);
+    assert.deepEqual(drawn(name).slice(5, 7), [304 - ax, y - 12 - ay]);
+  }
+  assert.ok(drawn('road_gap'));
+  assert.equal(drawn('barrier_tall'), undefined);
+  calls.length = 0;
+  bonus.obstacles[0].x = 316;
+  drawBonus(ctx, bonus);
+  assert.equal(drawn('warn_wall'), undefined);
+  assert.ok(drawn('barrier_tall'));
+});
+
+test('a course ramp launches once and carries the rider across the matching chasm', () => {
+  const bonus = start('hoverbike');
+  const p = bonus.players[0];
+  bonus.distance = 1915;
+  p.lane = 2;
+  p.y = 183;
+  const cues = [];
+  while (!p.vz && bonus.distance < 1950) updateBonus(bonus, undefined, cue => cues.push(cue));
+  assert.equal(p.vz, 7.2);
+  assert.equal(bonus.points, 300);
+  while (bonus.distance < 2070) updateBonus(bonus, undefined, cue => cues.push(cue));
+  assert.equal(p.shields, 3);
+  assert.deepEqual(cues.filter(cue => cue === 'ramp' || cue === 'armor'), ['ramp']);
+});
+
+test('a grounded chasm hit costs one shield in every lane even with boost active', () => {
+  const bonus = start('hoverbike', [...fighters, { id: 'three', sprite: 'goran' }]);
+  bonus.obstacles.push({ kind: 'gap', x: 80 });
+  frames(bonus, 1, press('dodge'));
+  assert.ok(bonus.players.every(p => p.shields === 2 && p.iframes > 0));
+  assert.equal(bonus.quake.kind, 'slam');
+  frames(bonus, 8);
+  assert.ok(bonus.players.every(p => p.shields === 2));
+});
+
+test('double walls leave exactly one open lane in the slalom waves', () => {
+  const bonus = start('hoverbike', [...fighters, { id: 'three', sprite: 'goran' }]);
+  bonus.distance = 966;
+  updateBonus(bonus);
+  const walls = bonus.obstacles.filter(o => o.kind === 'tall' && Math.abs(o.x - 69) <= 14);
+  assert.deepEqual(walls.map(o => o.lane), [0, 1]);
+  assert.deepEqual(bonus.players.map(p => p.shields), [2, 2, 3]);
+});
+
 test('empty teams and missing sprite assets do not break the bonus interlude', () => {
   const bonus = start('hoverbike', []);
   updateBonus(bonus);

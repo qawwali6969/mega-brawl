@@ -139,19 +139,22 @@ test('attacking knocks out a rival and rings score once in co-op', () => {
   assert.equal(bonus.points, 750);
 });
 
-test('boost avoids a hazard; zero durability ends the run without losing points', () => {
-  const bonus = start('hoverbike');
-  const p = bonus.players[0];
-  near(bonus, 'tall');
-  updateBonus(bonus, press('dodge'));
-  assert.equal(p.shields, 3);
-  assert.ok(p.boost > 0);
-  bonus.points = 500;
-  p.shields = 1;
-  frames(bonus, p.boost);
-  near(bonus, 'tall');
-  updateBonus(bonus);
-  assert.deepEqual([bonus.phase, bonus.outcome, bonus.points], ['result', 'BIKE DISABLED', 500]);
+test('dodge and special neither boost nor knock out rivals; zero shields preserves points', () => {
+  for (const action of ['dodge', 'special']) {
+    const bonus = start('hoverbike');
+    const p = bonus.players[0];
+    const x = p.x;
+    const cues = [];
+    bonus.points = 500;
+    p.shields = 1;
+    near(bonus, 'rival', 36);
+    near(bonus, 'tall');
+    updateBonus(bonus, press(action), cue => cues.push(cue));
+    assert.equal(p.x, x);
+    assert.ok(!cues.includes('boost'));
+    assert.ok(bonus.obstacles.some(o => o.kind === 'rival'));
+    assert.deepEqual([p.shields, bonus.phase, bonus.outcome, bonus.points], [0, 'result', 'BIKE DISABLED', 500]);
+  }
   assert.equal(fighters[0].lives, 2);
 });
 
@@ -248,10 +251,10 @@ test('the bridge gap draws at native size below the rider without a shadow on th
   assert.ok(drawn('shadow') > drawn('road_gap'));
 });
 
-test('a grounded chasm hit costs one shield in every lane even with boost active', () => {
+test('a grounded chasm hit costs one shield in every lane', () => {
   const bonus = start('hoverbike', [...fighters, { id: 'three', sprite: 'goran' }]);
   bonus.obstacles.push({ kind: 'gap', x: 80 });
-  frames(bonus, 1, press('dodge'));
+  frames(bonus, 1);
   assert.ok(bonus.players.every(p => p.shields === 2 && p.iframes > 0));
   assert.equal(bonus.quake.kind, 'slam');
   frames(bonus, 8);

@@ -50,7 +50,8 @@ export function createBonus(kind, fighters) {
     id, sprite, slot: slot ?? i, x: kind === 'car' ? [62, 258, 141][i] : BIKE_X,
     y: kind === 'car' ? [147, 147, 171][i] : LANES[[1, 0, 2][i]],
     lane: [1, 0, 2][i], z: 0, vz: 0, facing: kind === 'car' && i === 1 ? -1 : 1,
-    pose: 'idle', shields: SHIELDS, iframes: 0, swing: 0, cooldown: 0, boost: 0, boostCooldown: 0,
+    pose: 'idle', shields: SHIELDS, iframes: 0, swing: 0, cooldown: 0,
+    ...(kind === 'car' && { boostCooldown: 0 }),
   }));
   return {
     kind, players, phase: 'intro', timer: INTRO, tick: 0, points: 0, tally: [],
@@ -219,17 +220,10 @@ function updateBike(bonus, inputs, cue) {
     const dx = Number(!!input?.held('right')) - Number(!!input?.held('left'));
     if (p.iframes) p.iframes--;
     if (p.cooldown) p.cooldown--;
-    if (p.boostCooldown) p.boostCooldown--;
-    if (p.boost) p.boost--;
     if (p.swing) p.swing--;
     if (!p.z && input?.tap('jump')) { p.vz = 5.4; cue('jump'); }
     motion(p);
-    if (!p.boostCooldown && (input?.tap('dodge') || input?.tap('special'))) {
-      p.boost = 16;
-      p.boostCooldown = 85;
-      cue('boost');
-    }
-    p.x = clamp(p.x + dx * 2.05 + (p.boost ? 2.2 : p.x > BIKE_X && !dx ? -.35 : 0), 42, 135);
+    p.x = clamp(p.x + dx * 2.05 - (p.x > BIKE_X && !dx ? .35 : 0), 42, 135);
     if (!p.cooldown && input?.tap('attack')) {
       p.swing = 12;
       p.cooldown = 22;
@@ -247,7 +241,7 @@ function updateBike(bonus, inputs, cue) {
       }
       if (Math.abs(p.y - y) > (obstacle.kind === 'tall' ? 17 : 12)) continue;
       const rival = obstacle.kind === 'rival';
-      if (rival && (p.swing || p.boost) && dx >= -16 && dx <= 38 && p.z < 23) {
+      if (rival && p.swing && dx >= -16 && dx <= 38 && p.z < 23) {
         obstacle.spent = true;
         bonus.points += 500;
         spray(bonus, obstacle.x, y, 8, 'spark', 16);
@@ -270,7 +264,7 @@ function updateBike(bonus, inputs, cue) {
         bonus.points += 300;
         popup(bonus, p.x, p.y - 28, '+300');
         cue('ramp');
-      } else if (!p.boost && (obstacle.kind !== 'low' || p.z < 13)) {
+      } else if (obstacle.kind !== 'low' || p.z < 13) {
         bikeHit(bonus, p, cue);
       }
     }
@@ -393,7 +387,7 @@ function drawBike(ctx, bonus) {
     else if (p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
     const step = (bonus.tick >> 2) % 4;
     const changing = p.y !== LANES[p.lane];
-    spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: p.boost ? 4 + step : changing ? 12 : step });
+    spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: changing ? 12 : step });
     spr(ctx, 'rider_' + p.sprite, p.x, p.y + 2 - altitude);
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
@@ -429,7 +423,7 @@ function drawEffects(ctx, bonus) {
 function hud(ctx, bonus, fade) {
   panel(ctx, 'panel', 0, 207, 320, 17);
   if (bonus.kind === 'car') center(ctx, 'ATTACK / JUMP ATTACK / SPECIAL', 212, '#d4b3c9');
-  else center(ctx, 'CHANGE LANES / JUMP / ATTACK / BOOST', 212, '#c0b8de');
+  else center(ctx, 'CHANGE LANES / JUMP / ATTACK', 212, '#c0b8de');
   ctx.globalAlpha = fade;
   panel(ctx, 'panel', 0, 0, 320, 40);
   label(ctx, 'BONUS STAGE', 10, 8, gold);

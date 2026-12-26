@@ -2041,12 +2041,14 @@ function lobbyModel() {
   };
 }
 function render() {
-  const key = mode + (coop?.type ?? '');
+  const bonusKind = mode === 'bonus' || mode === 'pause' ? world?.bonus?.kind : undefined;
+  const key = mode + (coop?.type ?? '') + (bonusKind ?? '');
   if (screen.dataset.view !== key) {
     screen.dataset.view = key;
     screen.dataset.mode = mode;
     screen.dataset.coop = coop?.type ?? '';
-    screen.toggleAttribute('data-bonus', Boolean(world?.bonus && (mode === 'bonus' || mode === 'pause')));
+    if (bonusKind) screen.dataset.bonus = bonusKind;
+    else screen.removeAttribute('data-bonus');
     pauseButton.hidden = !['play', 'pause', 'bonus'].includes(mode);
     pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
     leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';

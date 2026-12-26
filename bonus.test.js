@@ -217,11 +217,35 @@ test('a course ramp launches once and carries the rider across the matching chas
   p.y = 183;
   const cues = [];
   while (!p.vz && bonus.distance < 1950) updateBonus(bonus, undefined, cue => cues.push(cue));
-  assert.equal(p.vz, 7.2);
+  assert.equal(p.vz, 8.4);
   assert.equal(bonus.points, 300);
+  while (bonus.distance < 2034) updateBonus(bonus, undefined, cue => cues.push(cue));
+  assert.ok(p.z > 75);
   while (bonus.distance < 2070) updateBonus(bonus, undefined, cue => cues.push(cue));
   assert.equal(p.shields, 3);
   assert.deepEqual(cues.filter(cue => cue === 'ramp' || cue === 'armor'), ['ramp']);
+});
+
+test('the bridge gap draws at native size below the rider without a shadow on the broken deck', () => {
+  const bonus = start('hoverbike');
+  const p = bonus.players[0];
+  p.z = 80;
+  const gap = { kind: 'gap', x: p.x + 34 };
+  bonus.obstacles.push(gap);
+  const calls = [];
+  const ctx = new Proxy({ drawImage: (...args) => calls.push(args) },
+    { get: (target, key) => target[key] ?? (() => {}) });
+  const drawn = name => calls.findIndex(args => args.slice(1, 5).join() === frame(name).slice(0, 4).join());
+  drawBonus(ctx, bonus);
+  const bridge = drawn('road_gap');
+  const [, , w, h, ax] = frame('road_gap');
+  assert.ok(bridge >= 0 && bridge < drawn('rider_rivet'));
+  assert.deepEqual(calls[bridge].slice(5), [gap.x - ax, 98, w, h]);
+  assert.equal(drawn('shadow'), -1);
+  calls.length = 0;
+  gap.x = p.x + 40;
+  drawBonus(ctx, bonus);
+  assert.ok(drawn('shadow') > drawn('road_gap'));
 });
 
 test('a grounded chasm hit costs one shield in every lane even with boost active', () => {

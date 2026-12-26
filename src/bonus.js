@@ -17,6 +17,8 @@ const WAVE_LENGTH = COURSE_LENGTH / 4;
 const WAVE_SPEEDS = [3.3, 4.1, 4.9, 6.1];
 const GAP_LEAD = 84;
 const GAP_HALF = 24;
+const ROAD_TOP = 98;
+const GAP_SHADOW_HALF = 38;
 const SHIELDS = 3;
 const INTRO = 105;
 const RESULTS = 165;
@@ -264,7 +266,7 @@ function updateBike(bonus, inputs, cue) {
       }
       if (obstacle.kind === 'ramp') {
         if (p.z || p.vz) continue;
-        p.vz = 7.2;
+        p.vz = 8.4;
         bonus.points += 300;
         popup(bonus, p.x, p.y - 28, '+300');
         cue('ramp');
@@ -320,7 +322,7 @@ function highway(ctx, bonus) {
   spr(ctx, 'highway_sky', 0, 0);
   tile(ctx, 'highway_far', 0, 12, VIEW_W, scroll * .25);
   tile(ctx, 'highway_rail', 0, 66, VIEW_W, scroll * .8);
-  tile(ctx, 'highway_road', 0, 98, VIEW_W, scroll);
+  tile(ctx, 'highway_road', 0, ROAD_TOP, VIEW_W, scroll);
 }
 
 function drawCar(ctx, bonus, fighter) {
@@ -362,11 +364,14 @@ function drawWarnings(ctx, bonus) {
 
 function drawBike(ctx, bonus) {
   highway(ctx, bonus);
+  if (bonus.phase === 'play' && bonus.waveTimer) {
+    panel(ctx, 'panel', 81, 47, 158, 31);
+    center(ctx, 'WAVE ' + bonus.wave, 52, gold);
+    center(ctx, ['WARM-UP', 'WALL SLALOM', 'RAMP / CHASM', 'TURBO SPEED'][bonus.wave - 1], 64, mint);
+  }
   const gaps = bonus.obstacles.filter(o => o.kind === 'gap');
-  const [sx, sy, w, h, ax] = frame('road_gap');
   for (const gap of gaps) {
-    if (gap.x > 316) continue;
-    ctx.drawImage(image, sx, sy, w, h, Math.round(gap.x) - ax, 98, w, 102);
+    if (gap.x <= 316) spr(ctx, 'road_gap', gap.x, ROAD_TOP);
   }
   const actors = [...bonus.obstacles.filter(o => o.kind !== 'gap' && o.x <= 316)
     .map(o => ({ ...o, y: LANES[o.lane] })),
@@ -382,7 +387,7 @@ function drawBike(ctx, bonus) {
       }
       continue;
     }
-    if (!gaps.some(gap => Math.abs(gap.x - p.x) <= GAP_HALF)) shadow(ctx, p.x, p.y + 3, 86);
+    if (!gaps.some(gap => Math.abs(gap.x - p.x) < GAP_SHADOW_HALF)) shadow(ctx, p.x, p.y + 3, 86);
     const altitude = Math.round(p.z) + (bonus.tick % 12 < 6 ? 1 : 0);
     if (p.iframes > 40 && bonus.tick % 6 < 3) ctx.filter = 'brightness(2.4)';
     else if (p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
@@ -480,10 +485,6 @@ export function drawBonus(ctx, bonus, fighter, paused = false) {
       });
       center(ctx, 'TOTAL +' + bonus.points, 146, gold, 2);
     }
-  } else if (bonus.kind === 'hoverbike' && bonus.phase === 'play' && bonus.waveTimer) {
-    panel(ctx, 'panel', 81, 47, 158, 31);
-    center(ctx, 'WAVE ' + bonus.wave, 52, gold);
-    center(ctx, ['WARM-UP', 'WALL SLALOM', 'RAMP / CHASM', 'TURBO SPEED'][bonus.wave - 1], 64, mint);
   }
   ctx.restore();
 }

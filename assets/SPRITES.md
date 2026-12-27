@@ -17,10 +17,11 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 | Animation | Frames | Used for |
 | --- | --- | --- |
 | `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4; `lasher`, `bomber`, `skater` and `ronin` in 8) |
-| `attack` or `jab`, `cross`, `hook`, `finish`, `blitz`, `throw`, `special` | 4 each | windup, swing, impact, follow-through |
+| `attack` (standard enemies) | 4 | windup, swing, impact, follow-through |
+| `jab`, `cross`, `hook`, `finish`, `blitz`, `throw`, `special`, `upper`, `low`, `power` | 6 each | windup, swing, impact, overshoot, recoil, reset |
 | `attack` (`lasher`, `bomber`, `skater`, `ronin`) | 7 | timed per move by `attackFrames` in `src/actors.js` |
-| `jump`, `dive`, `dodge`, `land` (heroes) | 3, 3, 3, 1 | rise, tuck and fall; jump attack; roll; touching down |
-| `knee` (heroes) | 3 | striking a grabbed foe: grip, impact, recoil |
+| `jump`, `dive`, `dodge`, `land` (heroes) | 3, 6, 3, 1 | rise, tuck and fall; jump attack; roll; touching down |
+| `knee` (heroes) | 6 | striking a grabbed foe |
 | `hurt` / `gut` | 1 / 1 | head snap / body blow |
 | `fly`, `down`, `rise` | 1 each | airborne, flat on the floor, getting up |
 
@@ -32,6 +33,8 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 4. Run `node --test` and look at the frame in the game at 320x224, not at the generator's size.
 
 ## Hero moves
+
+Use the packed hero sheets and manifest as the source for six-cel attacks. The third cel lands on the damage tick; the first `power` cel doubles as the charging stance. Keep ribbon paths in `src/vfx.js` aligned with the moving limb. The older generator below builds shorter sequences, so do not run it over the finished sheets.
 
 `assets/generate_moves.py` packs `hook`, `blitz`, `knee`, `dive`, `throw`, `dodge`, `jump` and `land` from four 4x2 raw sheets per hero: `<hero>_strikes.png`, `_charge.png`, `_throws.png` and `_moves.png` in `assets/raw` (not committed). The first figure of each must be the neutral stance, because it sets the scale; a sheet without one makes the hero grow or shrink between poses. Run it after `generate_grabs.py` and before `generate_armed.py`, which lines its frames up with these.
 
@@ -55,7 +58,6 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 
 ## Next art worth making
 
-- A second impact frame for each finisher, so the held hit is not a still.
 - Reaction frames that keep the Blocker's shield and Kage Viper's blades; both vanish while they are hurt.
 - A two-frame turn for bosses, which currently flip instantly.
 

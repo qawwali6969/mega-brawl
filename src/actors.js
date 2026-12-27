@@ -24,20 +24,25 @@ export const enemyFaces = {
   heavy: [12, 0], thrower: [10, 0], grappler: [12, 0], spinner: [12, 0],
   lasher: [12, 0], bomber: [15, 0], skater: [18, 0], ronin: [29, 1],
 };
-const swings = ['jab', 'cross', 'hook', 'finish', 'blitz', 'throw', 'special'];
+const swings = ['jab', 'cross', 'hook', 'finish', 'blitz', 'throw', 'special', 'upper', 'low', 'power', 'knee', 'dive'];
 
-// Swing sheets hold windup, mid-swing, impact and follow-through.
+// Snap to cel 2 on contact; hold it through hit-stop, then overshoot, recoil and reset.
 function swingFrame(move, tick) {
-  if (move.frames) return tick > move.frames.at(-1) + 2 ? 3 : Math.floor((tick + 1) % 8 * 3 / 8);
-  if (tick < move.frame / 2) return 0;
-  if (tick < move.frame && !move.drift) return 1;
-  const tail = (move.duration - move.frame) / 2;
-  if (move.drift) return tick < move.frame + tail ? 2 - Math.floor(Math.abs(tick - move.frame) / 4) % 2 : 3;
-  return tick < move.frame + tail ? 2 : 3;
+  if (!move.frame) return Math.min(5, Math.floor(tick * 6 / move.duration)); // Team super
+  if (tick < move.frame) return tick <= move.frame / 2 ? 0 : 1;
+  if (move.frames && tick < move.frames.at(-1)) {
+    const spin = (tick - move.frame) % 8;
+    return [2, 2, 3, 3, 4, 4, 0, 1][spin];
+  }
+  const contact = move.frames?.at(-1) ?? move.frame;
+  const recovery = (tick - contact) / (move.duration - contact);
+  if (move.drift && recovery < .75) return 2 + Math.floor((tick - contact) / 4) % 3;
+  return recovery < .24 ? 2 : recovery < .48 ? 3 : recovery < .73 ? 4 : 5;
 }
 
 function heroFrame(entity, tick) {
   const { pose } = entity;
+  if (pose === 'charge') return ['power', 0];
   const move = entity.attack?.move.pose === pose ? entity.attack.move : null;
   if (pose in weaponMoves) {
     return [pose, weaponMoves[pose].steps.filter(step => (entity.attack?.tick ?? 0) >= step).length];
@@ -50,12 +55,12 @@ function heroFrame(entity, tick) {
   if (swings.includes(pose)) {
     // Menu previews have no attack state, so they play the swing on the clock.
     if (move) return [pose, swingFrame(move, entity.attack.tick)];
-    return [pose, entity.hero ? 3 : Math.floor(tick / 6) % 4];
+    if (entity.swing) return [pose, 2 + Math.floor((12 - entity.swing) / 3)];
+    if (pose === 'dive') return [pose, 1];
+    return [pose, entity.hero ? 5 : Math.floor(tick / 4) % 6];
   }
-  if (pose === 'knee') return [pose, !move || entity.attack.tick < move.frame ? 0 : entity.attack.tick < move.frame + 5 ? 1 : 2];
   if (pose === 'air') return ['jump', entity.vz > 2 ? 0 : entity.vz > -2 ? 1 : 2];
   if (pose === 'dodge') return ['dodge', entity.dodge === undefined ? Math.floor(tick / 5) % 3 : entity.dodge > 11 ? 0 : entity.dodge > 5 ? 1 : 2];
-  if (pose === 'dive') return ['dive', !move ? 1 : entity.attack.tick < move.frame + 2 ? 0 : entity.attack.tick > move.duration - 5 ? 2 : 1];
   if (pose === 'land') return ['land', 0];
   if (pose === 'grab') return [pose, 0];
   return ['idle', pose === 'breath' ? 1 : 0];

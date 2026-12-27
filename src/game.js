@@ -20,7 +20,7 @@ import { availableSpawnPoints, drawDawn, drawStage, initialStageReady, stageSpaw
 import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBest, loadScores, loadSurvivalBest, loadSurvivalScores, moveInitialSlot, normalizeInitials, recordScore, recordSurvivalScore } from './scores.js';
 import { fillShakeGap, impactShake, landingShake, makeShake, startShake, updateShake } from './shake.js';
 import { items, shadow } from './sprites.js';
-import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawHit, drawTeamSuper, labelSprite, palettes, vfxFrames } from './vfx.js';
+import { actorVfx, strikeColors, addCallout, bossPalettes, drawCallout, drawEffect, drawHit, drawTeamSuper, labelSprite, palettes, vfxFrames } from './vfx.js';
 import { voiceCues } from './voices.js';
 import { loadLayout, nextLayout, saveLayout } from './layout.js';
 
@@ -268,14 +268,14 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       cue(actor.thrownBy ? 'crash' : 'thud');
     },
     callout(word, x, y, z) { addCallout(world.particles, word, x, y, z); },
-    impact(x, y, z, sprite, freeze, effect, way, sound = effect) {
+    impact(x, y, z, sprite, freeze, effect, way, sound = effect, fighter) {
       world.freeze = Math.max(world.freeze, freeze);
       startShake(world.shake, impactShake(freeze, sound));
       world.particle(sprite, x, y, z, '', effect === 'heavy' || effect === 'break' || freeze >= 5 ? 2 : 1);
       if (effect === 'break' || (sprite === 'spark' && effect === 'heavy')) {
         world.callout(effect === 'break' || freeze >= 6 ? 'BAM!' : 'POW!', x, y, z + 14);
       }
-      const colors = sprite === 'block' ? ['#fffbe8', '#89eaff', '#6799fa'] : sprite === 'dust'
+      const colors = fighter ? strikeColors[fighter] : sprite === 'block' ? ['#fffbe8', '#89eaff', '#6799fa'] : sprite === 'dust'
         ? ['#fff0c8', '#cc9368', '#c56843'] : ['#fffbe8', '#ffd272', '#ff7947'];
       burst(x, y, z, way, freeze > 3 ? 12 : 7, colors);
       cue(sound);

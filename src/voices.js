@@ -17,6 +17,7 @@ function cueFor(fighter, before, chance) {
   if (fighter.hero) {
     if (!attack || attack === before.attack) return null;
     const { move } = attack;
+    if (move.pose === 'charge') return null;
     if (move.cost) return 'special';
     if (move.launch || move.toss) return 'strong';
     return chance < .55 ? 'attack' : null;

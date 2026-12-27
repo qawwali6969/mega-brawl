@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
-const { SHOCK_TICKS, SUPER_MAX, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
+const { CHARGE_TICKS, SHOCK_TICKS, SUPER_MAX, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
 const { stages, GROUND, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
 
 const nobody = () => false;
@@ -37,6 +37,104 @@ test('buffered light hits flow into a hitstop and knockdown finisher', () => {
   assert.ok(enemy.down && enemy.vx > 0 && enemy.vz > 0);
   assert.deepEqual(world.impacts, [['spark', 4], ['spark', 5], ['spark', 6], ['spark', 8]]);
   assert.deepEqual(world.sounds, ['whoosh', 'punch', 'whoosh', 'cross', 'whoosh', 'cross', 'swing', 'finish']);
+});
+
+test('each combo steps into contact without pushing through a standing enemy', () => {
+  for (const [kind, { combo }] of Object.entries(heroes)) for (const facing of [-1, 1]) {
+    const world = arena();
+    world.hero = makeHero(100, 184, kind);
+    world.hero.facing = facing;
+    for (const move of combo) {
+      const from = world.hero.x;
+      heroFrames(world, move.duration, new Map([[0, 'attack']]));
+      assert.equal(world.hero.x, from + facing * move.step);
+    }
+    const foe = makeEnemy('heavy', world.hero.x + facing * 13, 184, 0, -facing);
+    foe.mode = 'approach';
+    world.enemies.push(foe);
+    heroFrames(world, combo[0].frame, new Map([[0, 'attack']]));
+    assert.equal((foe.x - world.hero.x) * facing, 12);
+  }
+});
+
+test('a charged step cannot cross a point-blank target in an adjacent lane', () => {
+  for (const facing of [1, -1]) {
+    const foe = makeEnemy('heavy', 100 + facing * 4, 192, 0, -facing);
+    foe.mode = 'approach';
+    const world = arena([foe]);
+    world.hero.facing = facing;
+    const { power } = heroes.rivet;
+    world.hero.attack = { move: power, tick: 0, hit: new Set() };
+    heroFrames(world, power.frame);
+    assert.equal(foe.hp, foe.maxHP - power.damage);
+    assert.ok(foe.vx * facing > 0);
+  }
+});
+
+test('a jumper above the hitbox does not stop a lunge short of a grounded foe', () => {
+  const jumper = makeEnemy('jumper', 104, 184, 0, -1);
+  Object.assign(jumper, { mode: 'leap', z: 40 });
+  const foe = makeEnemy('heavy', 148, 184, 0, -1);
+  const world = arena([jumper, foe]);
+  const { power } = heroes.rivet;
+  world.hero.attack = { move: power, tick: 0, hit: new Set() };
+  heroFrames(world, power.frame);
+  assert.equal(jumper.hp, jumper.maxHP);
+  assert.equal(foe.hp, foe.maxHP - power.damage);
+});
+
+test('up launches high and down sweeps a wider lane, with matching contact sparks', () => {
+  for (const [kind, { upper, low }] of Object.entries(heroes)) {
+    for (const [direction, move, height] of [['up', upper, 38], ['down', low, 8]]) {
+      const foe = makeEnemy('heavy', 125, direction === 'down' ? 200 : 184, 0, -1);
+      const world = arena([foe]);
+      world.hero = makeHero(100, 184, kind);
+      world.impact = (...args) => world.impacts.push([args[2], args[8]]);
+      heroFrames(world, move.duration, new Map([[0, 'attack']]), key => key === direction);
+      assert.equal(foe.hp, foe.maxHP - move.damage);
+      assert.equal(foe.vz, move.lift);
+      assert.deepEqual(world.impacts, [[height, kind]]);
+    }
+  }
+});
+
+test('holding a jab charges a second strike; releasing early or dodging cancels it', () => {
+  for (const [kind, { combo, power }] of Object.entries(heroes)) {
+    const hold = ticks => {
+      const foe = makeEnemy('heavy', 145, 184, 0, -1);
+      const world = recording(arena([foe]));
+      world.hero = makeHero(100, 184, kind);
+      heroFrames(world, combo[0].duration + ticks, new Map([[0, 'attack']]), key => key === 'attack');
+      assert.equal(world.hero.pose, 'charge');
+      assert.equal(foe.hp, foe.maxHP);
+      return world;
+    };
+    const early = hold(CHARGE_TICKS - 1);
+    heroFrames(early, 1);
+    assert.equal(early.hero.attack, null);
+    const cancel = hold(CHARGE_TICKS);
+    heroFrames(cancel, 1, new Map([[0, 'dodge']]));
+    assert.ok(cancel.hero.dodge);
+    assert.equal(cancel.hero.attack, null);
+    const ready = hold(CHARGE_TICKS + 15);
+    assert.equal(ready.sounds.filter(name => name === 'charge').length, 1);
+    heroFrames(ready, power.duration);
+    assert.equal(ready.enemies[0].hp, ready.enemies[0].maxHP - power.damage);
+    assert.equal(ready.impacts.length, 1);
+  }
+});
+
+test('a weapon pickup cancels an unarmed charge even on its release tick', () => {
+  for (const holding of [true, false]) {
+    const world = arena();
+    const press = new Map([[0, 'attack']]);
+    heroFrames(world, heroes.rivet.combo[0].duration + CHARGE_TICKS, press, key => key === 'attack');
+    world.hero.weapon = { kind: 'pipe', uses: 8 };
+    heroFrames(world, 1, undefined, key => holding && key === 'attack');
+    assert.equal(world.hero.attack, null);
+    heroFrames(world, 1, press);
+    assert.equal(world.hero.attack.move, weapons.pipe);
+  }
 });
 
 test('swing whiffs on a different lane, high target, and target behind the hitbox', () => {
@@ -194,7 +292,19 @@ test('three taps 50ms apart are retained and a queued cross honors held directio
   assert.equal(right.hp, 66 - 9);
   assert.equal(left.hp, 66 - 12 - 13);
   assert.equal(world.hero.chain, 3);
-  assert.equal(world.hero.queued, 0);
+  assert.equal(world.hero.queued.length, 0);
+});
+
+test('buffered up and down taps retain their own direction through recovery', () => {
+  const world = arena();
+  const press = new Map([[0, 'attack']]);
+  heroFrames(world, 8, press);
+  heroFrames(world, 1, press, key => key === 'up');
+  heroFrames(world, 1, press, key => key === 'down');
+  heroFrames(world, heroes.rivet.combo[0].duration - 9);
+  assert.equal(world.hero.pose, 'upper');
+  heroFrames(world, heroes.rivet.upper.duration);
+  assert.equal(world.hero.pose, 'low');
 });
 
 test('apex crossover misses the body and rear while connecting ahead of either foot', () => {
@@ -1270,7 +1380,8 @@ test('each hero has dedicated rising, falling, dodge and landing cels', () => {
     assert.deepEqual(frame('land', 0), ['land', 0]);
     assert.deepEqual(frame('dive', 0), ['dive', 1]);
     assert.deepEqual(frame('breath', 0), ['idle', 1]);
-    for (const [animation, count] of Object.entries({ jump: 3, dive: 3, dodge: 3, throw: 4, hook: 4, blitz: 4, knee: 3, land: 1 })) {
+    for (const [animation, count] of Object.entries({ jump: 3, dodge: 3, land: 1, dive: 6, throw: 6, hook: 6, blitz: 6, knee: 6,
+      jab: 6, cross: 6, finish: 6, special: 6, upper: 6, low: 6, power: 6 })) {
       const frames = manifest[sprite][animation];
       assert.equal(frames.length, count, `${sprite}/${animation}`);
       assert.equal(new Set(frames.map(([x, y]) => `${x},${y}`)).size, count);
@@ -1465,9 +1576,11 @@ test('walk cycles step through every frame and swings land on the impact frame',
     const walk = new Set();
     for (let tick = 0; tick < 48; tick++) walk.add(frameFor({ sprite: kind, pose: 'run1' }, tick)[1]);
     assert.equal(walk.size, 6, kind);
-    for (const move of heroes[kind].combo) {
+    const { combo, upper, low, power, blitz, knee, special } = heroes[kind];
+    for (const move of [...combo, upper, low, power, blitz, knee, special]) {
       const at = tick => frameFor({ hero: true, sprite: kind, pose: move.pose, attack: { move, tick } }, 0)[1];
-      assert.deepEqual([at(0), at(move.frame - 1), at(move.frame), at(move.duration - 1)], [0, 1, 2, 3], kind);
+      assert.deepEqual([at(0), at(move.frame - 1), at(move.frame), at(move.duration - 1)], [0, 1, 2, 5], kind);
+      assert.equal(new Set(Array.from({ length: move.duration - 1 }, (_, i) => at(i + 1))).size, 6);
     }
   }
 });

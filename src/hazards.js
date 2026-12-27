@@ -28,7 +28,7 @@ const trainHits = new WeakMap();
 function hurt(world, actor, damage, vx, vy, lift) {
   if (!actor?.hp || actor.out || actor.invuln || actor.dodge || actor.mode === 'spawn') return false;
   actor.hp = Math.max(0, actor.hp - damage);
-  Object.assign(actor, { vx, vy, hitFlash: 6, attack: null, queued: 0, telegraph: false, reaction: 'hurt' });
+  Object.assign(actor, { vx, vy, hitFlash: 6, attack: null, queued: [], telegraph: false, reaction: 'hurt' });
   if (lift || !actor.hp) {
     Object.assign(actor, { vz: lift || 2.2, bounce: true, down: actor.hp ? 23 : 45, pose: 'down' });
     if (vx) actor.facing = -Math.sign(vx);
@@ -166,7 +166,7 @@ function updatePits(world, pits, actors) {
       continue;
     }
     Object.assign(actor, ledge, { vx: 0, vy: 0, vz: 0, z: 0, down: 0, bounce: false,
-      attack: null, queued: 0, telegraph: false, hitFlash: 6 });
+      attack: null, queued: [], telegraph: false, hitFlash: 6 });
     actor.hp = Math.max(0, actor.hp - (actor.boss ? 52 : 24));
     if (actor.hero) {
       releaseGrab(actor);

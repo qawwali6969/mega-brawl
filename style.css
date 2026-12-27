@@ -17,6 +17,7 @@ input, .lobby-code { user-select: text; -webkit-user-select: text; -webkit-touch
 .arcade {
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  --pause-size: clamp(34px, 10dvh, 44px);
   position: relative;
   width: 100vw;
   height: 100vh;
@@ -57,7 +58,7 @@ button {
   box-shadow: inset 1px 1px 0 #ffd27270, inset -1px -1px 0 #5a3a5c, 0 2px 0 #07061980;
   text-shadow: 1px 1px 0 #100b24;
 }
-.toggles [data-key="pause"] { width: clamp(34px, 10dvh, 44px); height: clamp(34px, 10dvh, 44px); padding: 0; font-size: clamp(14px, 4.4dvh, 19px); }
+.toggles [data-key="pause"] { width: var(--pause-size); height: var(--pause-size); padding: 0; font-size: clamp(14px, 4.4dvh, 19px); }
 .toggles :is([data-key="layout"], [data-key="swap"]) { display: none; }
 /* A fight shows only the pause button; the settings wait behind it. */
 .arcade:is([data-mode="play"], [data-mode="bonus"], [data-mode="clear"], [data-mode="continue"]) .toggles :is([data-key="mute"], [data-key="crt"]) { display: none; }
@@ -129,7 +130,7 @@ button b { color: #f6c475; }
   }
   /* HIT fills the corner; the others sit on arcs around its centre, at the angle a resting thumb sweeps. */
   .actions {
-    --big: clamp(96px, 32dvh, 156px);
+    --big: min(clamp(96px, 32dvh, 156px), calc((var(--bonus-action-space, 100dvh) - 6px) / 1.66));
     --small: calc(var(--big) * .66);
     --spec: calc(var(--big) * .5);
     --reach: calc((var(--big) + var(--small)) / 2 + 6px);
@@ -170,7 +171,7 @@ button b { color: #f6c475; }
   .arcade[data-layout="classic"]:not([data-swapped]) .actions button[data-action="dodge"], .arcade[data-layout="classic"][data-swapped] .actions button[data-action="jump"] { --left: .7071; --up: .7071; }
   /* Diamond: four like-sized buttons placed as on a gamepad. */
   .arcade[data-layout="diamond"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions {
-    --big: clamp(72px, 23dvh, 112px);
+    --big: min(clamp(72px, 23dvh, 112px), calc(var(--bonus-action-space, 100dvh) / 2.45));
     --small: calc(var(--big) * .92);
     --spec: calc(var(--big) * .78);
     --reach: calc(var(--big) * .78);
@@ -181,7 +182,10 @@ button b { color: #f6c475; }
   .arcade[data-layout="diamond"]:not([data-swapped]) .actions button[data-action="jump"], .arcade[data-layout="diamond"][data-swapped] .actions button[data-action="dodge"] { --left: 0; --up: 1; }
   .arcade[data-layout="diamond"]:not([data-swapped]) .actions button[data-action="dodge"], .arcade[data-layout="diamond"][data-swapped] .actions button[data-action="jump"] { --left: 2; --up: 1; }
   .arcade[data-mode="pause"] .touch, .arcade[data-mode="pause"] .touch * { pointer-events: none; }
-  .arcade[data-bonus="hoverbike"] .actions { --small: var(--big); }
+  .arcade[data-bonus="hoverbike"] .actions {
+    --big: min(clamp(96px, 32dvh, 156px), var(--bonus-action-space));
+    --small: var(--big);
+  }
   .arcade[data-bonus="hoverbike"] .actions button:is([data-action="special"], [data-action="dodge"]) { display: none; }
   .actions button:is([data-active], :active) { background-position-y: 100%; transform: none; opacity: .75; }
   /* Menus keep the controls small enough to leave their text readable. */
@@ -202,7 +206,7 @@ button b { color: #f6c475; }
   .arcade[data-mode="initials"][data-coop="guest"] .touch { display: none; }
   .actions svg { display: none; }
   .arcade:is([data-layout="arc"], [data-layout="retro"]):is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions {
-    --big: clamp(88px, 27dvh, 126px);
+    --big: min(clamp(88px, 27dvh, 126px), calc(var(--bonus-action-space, 100dvh) / 2.06));
     --spec: calc(var(--big) * .52);
     --reach: var(--big);
     --low-size: calc(var(--big) * .64);
@@ -320,7 +324,12 @@ button b { color: #f6c475; }
 [hidden] { display: none !important; }
 .coop-open { display: none; position: absolute; right: 2%; bottom: 3%; }
 .arcade[data-mode="title"] .coop-open { display: block; }
-.arcade[data-bonus] .toggles { top: calc(18% + 3px); }
+.arcade[data-bonus] {
+  --bonus-pause-top: max(calc(18dvh + 3px), env(safe-area-inset-top));
+  /* Leave a gap between the pause target and the highest action in any preset. */
+  --bonus-action-space: calc(100dvh - max(8px, env(safe-area-inset-bottom)) - var(--bonus-pause-top) - var(--pause-size) - 4px);
+}
+.arcade[data-mode="bonus"] .toggles { top: var(--bonus-pause-top); z-index: 1; }
 .arcade[data-coop]:not([data-coop=""], [data-bonus]):is([data-mode="play"], [data-mode="pause"], [data-mode="clear"]) .toggles {
   top: auto;
   right: auto;

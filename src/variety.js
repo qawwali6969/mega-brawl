@@ -10,7 +10,8 @@ export const isRepeat = (hero, move, plain) => plain || Boolean(move.step) && mo
 
 // Any other attack that lands makes the hero hard to read again. One swing counts once however often it connects.
 export function noteSwing(hero, move, plain) {
-  if (!isRepeat(hero, move, plain)) hero.mash = 0;
+  // Going back to the plain combo starts its count afresh.
+  if (!isRepeat(hero, move, plain) || plain && hero.lastStrike) hero.mash = Number(plain);
   else if (hero.mashSwing !== hero.attack) hero.mash = (hero.mash ?? 0) + 1;
   hero.lastStrike = plain ? undefined : move.pose;
   hero.mashSwing = hero.attack;

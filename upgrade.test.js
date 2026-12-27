@@ -49,6 +49,8 @@ test('repeating one directional strike is read, alternating it is not', () => {
   assert.equal(readsCombo({}, hero, enemy, false), false);
   for (let i = 0; i < 3; i++) land(low, false);
   assert.equal(readsCombo({}, hero, enemy, false), true);
+  land(combo[0], true);
+  assert.equal(hero.mash, 1, 'the plain combo starts its own count');
 });
 
 test('one swing through a crowd counts once', () => {

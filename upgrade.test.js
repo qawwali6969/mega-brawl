@@ -18,6 +18,8 @@ test('the view takes the shape of the screen and keeps the arena clear of notch 
   assert.equal(levels.VIEW_W, levels.MAX_VIEW_W);
   levels.setView({ width: 299, safeLeft: 20, thumbs: 84 });
   assert.deepEqual([levels.VIEW_W, levels.ARENA_L, levels.ARENA_R], [320, 0, 0]);
+  levels.setView({ width: 484, safeLeft: 5, arena: [27, 111] });
+  assert.deepEqual([levels.SAFE_L, levels.ARENA_L, levels.ARENA_R], [5, 27, 111], 'a guest keeps its own notch but takes the host arena');
   levels.setView();
 });
 

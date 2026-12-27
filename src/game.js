@@ -641,7 +641,8 @@ function joinRoom(value) {
         mode = state.mode;
         world = unpackWorld(state.world);
         world.view = state.view;
-        if (state.view && state.view !== VIEW_W) layoutView();
+        world.edges = state.arena;
+        if (state.view !== VIEW_W || state.arena[0] !== ARENA_L || state.arena[1] !== ARENA_R) layoutView();
         if (cleared) unlockedStages = Math.max(unlockedStages, unlockNextStage(storage, world.stageIndex));
         scores = state.scores;
         for (const name of state.sfx) {
@@ -658,7 +659,7 @@ function joinRoom(value) {
 }
 
 function broadcast() {
-  coop.session.sendState({ mode, view: VIEW_W, world: packWorld(world), scores, sfx: outbox.splice(0), music: track });
+  coop.session.sendState({ mode, view: VIEW_W, arena: [ARENA_L, ARENA_R], world: packWorld(world), scores, sfx: outbox.splice(0), music: track });
 }
 
 function releaseGuest() {
@@ -860,11 +861,13 @@ function layoutView() {
   const scale = VIEW_H / height;
   const natural = width * scale;
   // A guest sees the host's picture, so it takes the host's shape.
-  const wanted = (coop?.type === 'guest' && world?.view) || natural;
+  const host = coop?.type === 'guest' && world?.view && world;
+  const wanted = host ? host.view : natural;
   setView({
     width: wanted, safeLeft: parseFloat(style.getPropertyValue('--safe-left')) * scale || 0,
     safeRight: parseFloat(style.getPropertyValue('--safe-right')) * scale || 0,
     thumbs: touchScreen.matches && !screen.hasAttribute('data-gamepad') ? 120 : 0,
+    arena: host ? host.edges : undefined,
   });
   pauseWidth = Math.ceil((Math.max(34, Math.min(44, height * .1)) + 8) * scale);
   boxed = Math.abs(VIEW_W - natural) > 3;

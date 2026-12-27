@@ -7,13 +7,14 @@ export let VIEW_W = MIN_VIEW_W;
 export let SAFE_L = 0, SAFE_R = 0;
 // Fighters in a locked arena keep this far from each side of the view, clear of the thumbs.
 export let ARENA_L = 0, ARENA_R = 0;
-export function setView({ width = MIN_VIEW_W, safeLeft = 0, safeRight = 0, thumbs = 0 } = {}) {
+export function setView({ width = MIN_VIEW_W, safeLeft = 0, safeRight = 0, thumbs = 0, arena } = {}) {
   VIEW_W = Math.max(MIN_VIEW_W, Math.min(MAX_VIEW_W, Math.round(width / 2) * 2));
   SAFE_L = Math.round(safeLeft);
   SAFE_R = Math.round(safeRight);
   const spare = VIEW_W - MIN_VIEW_W;
   ARENA_L = Math.min(SAFE_L, spare);
   ARENA_R = Math.min(SAFE_R + thumbs, spare - ARENA_L);
+  if (arena) [ARENA_L, ARENA_R] = arena;
 }
 // How far the leader walks into the view before the camera follows.
 export const cameraLead = () => 106 + Math.round((VIEW_W - MIN_VIEW_W) * .35);

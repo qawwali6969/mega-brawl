@@ -118,6 +118,12 @@ test('voices wait for their recording and unlocked audio, and one throat says on
   audio.sound('voice:rivet.death');
   assert.equal(started(), 3);
   assert.equal(audio.sound('voice:nobody.hurt'), false);
+  const [hurt, , death] = sources.filter(({ buffer }) => buffer?.bytes === recording.length);
+  assert.equal(hurt.playing, false, 'a death cuts the hurt cry short');
+  context.currentTime = 1.5;
+  audio.sound('voice:rivet.attack');
+  assert.equal(started(), 3, 'nothing talks over a death');
+  assert.equal(death.playing, true);
   audio.toggleMute();
   audio.sound('voice:goran.hurt');
   assert.equal(started(), 3);

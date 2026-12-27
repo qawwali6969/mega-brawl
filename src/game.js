@@ -1,8 +1,8 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
-import { loadVoice, muted, sound, speak, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
+import { loadVoices, muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { comboSheet, drawActor, drawBossPortrait, drawContinueArt, drawEnemyFx, drawPortrait, drawSheetFrame, enemyFaces, enemyNames, spritesReady, TELL_FLASH } from './actors.js';
-import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootArt } from './boot.js';
+import { BOOT_TICKS, drawBoot, loadBootArt } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
 import { hurryCount, insertCoin, makeCoinSlot, spendCredit, startCountdown, updateCountdown } from './continue.js';
@@ -10,7 +10,7 @@ import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld
 import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, dropIn, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weaponMoves, weapons } from './entities.js';
 import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, drawHazardWarnings, isHazardEffect, makeStageHazards, pitFallClip, updateHazards } from './hazards.js';
 import { bindInput } from './input.js';
-import { BOTTOM, TOP, VIEW_H, VIEW_W, stages } from './levels.js';
+import { ARENA_L, ARENA_R, BOTTOM, MIN_VIEW_W, SAFE_L, SAFE_R, TOP, VIEW_H, VIEW_W, cameraLead, setView, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
 import { advanceArena, arenaFight, BOSS_RUSH_STAGES, DIFFICULTIES, GAME_MODES } from './modes.js';
 import { guestSession, hostSession, loadPeer } from './net.js';
@@ -21,6 +21,8 @@ import { cycleInitial, defaultInitials, isHighScore, isSurvivalHighScore, loadBe
 import { fillShakeGap, impactShake, landingShake, makeShake, startShake, updateShake } from './shake.js';
 import { items, shadow } from './sprites.js';
 import { actorVfx, addCallout, bossPalettes, drawCallout, drawEffect, drawHit, drawTeamSuper, labelSprite, palettes, vfxFrames } from './vfx.js';
+import { voiceCues } from './voices.js';
+import { loadLayout, nextLayout, saveLayout } from './layout.js';
 
 const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -37,17 +39,14 @@ const stageIntroTicks = 105;
 const bossIntroTicks = 90;
 const finisherFlashTicks = 9;
 const focusTicks = 150;
-const voiceTick = 15;
 // Browsers keep audio locked until the first press, so the boot sequence waits for one to be heard.
 let mode = 'power';
 let bootTick = 0;
 let bootChimed = false;
-let hushVoice;
-let voiceWait = 150;
 let titleTick = 0;
 let bootArt;
 loadBootArt().then(art => { bootArt = art; }, error => console.warn('Boot sprites unavailable', error));
-loadVoice().catch(error => console.warn('Boot voice unavailable', error));
+loadVoices().catch(error => console.warn('Voices unavailable', error));
 let portrait = false;
 let portraitPaused = false;
 const roster = Object.keys(heroes);
@@ -79,6 +78,17 @@ function applyCrt() {
   crtButton.setAttribute('aria-pressed', String(crt));
 }
 applyCrt();
+const buttonLayout = loadLayout(storage);
+const layoutButton = document.querySelector('[data-key="layout"]');
+const swapButton = document.querySelector('[data-key="swap"]');
+function applyLayout() {
+  screen.dataset.layout = buttonLayout.name;
+  screen.toggleAttribute('data-swapped', buttonLayout.swapped);
+  layoutButton.querySelector('b').textContent = buttonLayout.name.toUpperCase();
+  swapButton.querySelector('b').textContent = buttonLayout.swapped ? 'SWAPPED' : 'NORMAL';
+  swapButton.setAttribute('aria-pressed', String(buttonLayout.swapped));
+}
+applyLayout();
 let scores = loadScores(storage);
 let survivalScores = loadSurvivalScores(storage);
 let clock = 0;
@@ -149,7 +159,7 @@ function continueRun() {
   world.continues = run.continues;
   for (const hero of [...team()]) {
     // Someone who fell long ago would otherwise drag the camera back to them.
-    hero.x = clamp(hero.x, world.camera + 24, world.camera + VIEW_W - 24);
+    hero.x = clamp(hero.x, world.camera + ARENA_L + 34, world.camera + VIEW_W - ARENA_R - 34);
     respawn(hero, 3);
   }
   world.projectiles = world.projectiles.filter(projectile => projectile.owner === 'hero');
@@ -186,6 +196,7 @@ function continueStep() {
 
 function finish(victory) {
   hush();
+  if (!victory) cue('voice:announcer.over');
   world.score = Math.max(world.score, run.best);
   if (world.arena?.mode === 'bossRush') return showEnding(victory);
   if (world.arena?.mode === 'survival') {
@@ -231,7 +242,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
   });
   world = {
     hero: fighters[0], ...(fighters.length > 1 ? { heroes: fighters } : {}),
-    stage, stageIndex, arena, difficulty, continues: run.continues, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0,
+    stage, stageIndex, arena, difficulty, continues: run.continues, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0, nextAmbush: 0, hint: null,
     intro: arena ? 0 : stageIntroTicks, bossIntro: 0, lock: arena ? {} : null, goFrom: null, enemies: [],
     props: arena ? [] : stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
     hazards: arena ? [] : makeStageHazards(stage),
@@ -239,11 +250,16 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     drops: [], particles: [], projectiles: [], freeze: 0, slowMo: 0, flash: 0, shake: makeShake(),
     combo: 0, comboTimer: 0, maxCombo, defeated: 0, dialogue: null, ghostHP: fighters[0].hp, ghostBoss: 0,
     focus: null, focusEnemy: null,
+    readCombo() {
+      if (world.warned) return;
+      world.warned = true;
+      hint('THEY READ YOUR COMBO: GRAB, JUMP OR DASH');
+    },
     focusOn(enemy) {
       if (enemy.boss) return;
       const ghost = world.focusEnemy === enemy && world.focus ? world.focus.ghost : enemy.maxHP;
       world.focusEnemy = enemy;
-      world.focus = { kind: enemy.kind, hp: enemy.hp, maxHP: enemy.maxHP, ghost, timer: focusTicks };
+      world.focus = { kind: enemy.kind, elite: enemy.elite, hp: enemy.hp, maxHP: enemy.maxHP, ghost, timer: focusTicks };
     },
     thud(actor) {
       world.particle('dust', actor.x - 9, actor.y, 2);
@@ -289,7 +305,8 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
     },
     defeat(enemy, way, lootSpot = enemy) {
       const points = { brawler: 150, dasher: 250, blocker: 300, jumper: 350, heavy: 500, thrower: 300, grappler: 450, spinner: 400, lasher: 400, bomber: 450, skater: 350, ronin: 550, boss: 1800 };
-      score(points[enemy.kind]);
+      score(points[enemy.kind] * (enemy.elite ? 3 : 1));
+      if (enemy.elite) drop(lootSpot.x, lootSpot.y, 'chicken');
       world.defeated++;
       world.totalDefeated++;
       if (!enemy.boss && world.defeated % 4 === 0) drop(lootSpot.x, lootSpot.y, world.defeated % 8 === 0 ? 'chicken' : 'pizza');
@@ -360,6 +377,12 @@ function command(action, from) {
     crt = !crt;
     storage.setItem(crtKey, crt ? 'on' : 'off');
     applyCrt();
+  } else if (action === 'layout' || action === 'swap') {
+    if (action === 'layout') nextLayout(buttonLayout);
+    else buttonLayout.swapped = !buttonLayout.swapped;
+    saveLayout(storage, buttonLayout);
+    applyLayout();
+    sound('move');
   } else if (action === 'leave') {
     leave();
   } else if (mode === 'continue') {
@@ -405,6 +428,7 @@ function command(action, from) {
       mode = 'select';
       music('select');
       sound('start');
+      sound('voice:announcer.choose');
     } else if (mode === 'select') {
       openOptions();
     } else if (mode === 'play' && world.dialogue) {
@@ -417,13 +441,10 @@ function command(action, from) {
 
 function powerOn() {
   clearTaps();
-  // Some browsers do not unlock audio on a gamepad press, so the logo should not wait for the voice.
-  if (navigator.userActivation?.hasBeenActive === false) voiceWait = 0;
   mode = 'boot';
 }
 
 function finishBoot() {
-  hushVoice?.();
   reset();
   openTitle();
 }
@@ -522,6 +543,7 @@ function leave() {
     scores = loadScores(storage);
     coop.session?.close();
     coop = null;
+    layoutView();
     enterLobby();
   } else openTitle();
   sound('back');
@@ -618,6 +640,8 @@ function joinRoom(value) {
         const cleared = mode !== 'clear' && state.mode === 'clear';
         mode = state.mode;
         world = unpackWorld(state.world);
+        world.view = state.view;
+        if (state.view && state.view !== VIEW_W) layoutView();
         if (cleared) unlockedStages = Math.max(unlockedStages, unlockNextStage(storage, world.stageIndex));
         scores = state.scores;
         for (const name of state.sfx) {
@@ -634,7 +658,7 @@ function joinRoom(value) {
 }
 
 function broadcast() {
-  coop.session.sendState({ mode, world: packWorld(world), scores, sfx: outbox.splice(0), music: track });
+  coop.session.sendState({ mode, view: VIEW_W, world: packWorld(world), scores, sfx: outbox.splice(0), music: track });
 }
 
 function releaseGuest() {
@@ -773,7 +797,11 @@ const { held, tap, clearTaps, reset, pollGamepad, device, gamepads, rumble } = b
   if (coop?.type === 'guest') releaseGuest();
   else if (coop?.type !== 'host' && (mode === 'play' || mode === 'bonus')) mode = 'pause';
 }, {
-  padInUse(active) { screen.toggleAttribute('data-gamepad', active); },
+  padInUse(active) {
+    if (screen.hasAttribute('data-gamepad') === active) return;
+    screen.toggleAttribute('data-gamepad', active);
+    layoutView();
+  },
   // A pad that drops out mid-fight should not leave its fighter standing there to be beaten.
   padLost(id, inUse) {
     const playing = coop?.type === 'local' ? coop.players.some(player => player.id === id) : inUse;
@@ -822,6 +850,33 @@ for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => { command(button.dataset.key); canvas.focus({ preventScroll: true }); });
 }
 
+const touchScreen = window.matchMedia('(any-pointer: coarse)');
+let boxed = false;
+// Gives the game as many columns as the screen's shape needs, so its pixels stay square.
+function layoutView() {
+  const { clientWidth: width, clientHeight: height } = screen;
+  if (!width || height > width) return;
+  const style = getComputedStyle(screen);
+  const scale = VIEW_H / height;
+  const natural = width * scale;
+  // A guest sees the host's picture, so it takes the host's shape.
+  const wanted = (coop?.type === 'guest' && world?.view) || natural;
+  setView({
+    width: wanted, safeLeft: parseFloat(style.getPropertyValue('--safe-left')) * scale || 0,
+    safeRight: parseFloat(style.getPropertyValue('--safe-right')) * scale || 0,
+    thumbs: touchScreen.matches && !screen.hasAttribute('data-gamepad') ? 120 : 0,
+  });
+  pauseWidth = Math.ceil((Math.max(34, Math.min(44, height * .1)) + 8) * scale);
+  boxed = Math.abs(VIEW_W - natural) > 3;
+  canvas.style.objectFit = boxed ? 'contain' : 'fill';
+  if (canvas.width === VIEW_W) return;
+  canvas.width = VIEW_W;
+  ctx.imageSmoothingEnabled = false;
+}
+let pauseWidth = 28;
+new ResizeObserver(layoutView).observe(screen);
+layoutView();
+
 function syncOrientation() {
   const next = window.innerHeight > window.innerWidth;
   if (next === portrait) return;
@@ -848,7 +903,8 @@ canvas.addEventListener('click', event => {
   if (!['select', 'options', 'stage', 'initials', 'continue'].includes(mode)
       || (coop?.type === 'guest' && mode !== 'continue')) return;
   const { left, top, width, height } = canvas.getBoundingClientRect();
-  const x = (event.clientX - left) * VIEW_W / width, y = (event.clientY - top) * VIEW_H / height;
+  const scaleX = boxed ? Math.min(width / VIEW_W, height / VIEW_H) : width / VIEW_W, scaleY = boxed ? scaleX : height / VIEW_H;
+  const x = (event.clientX - left - width / 2) / scaleX + MIN_VIEW_W / 2, y = (event.clientY - top - height / 2) / scaleY + VIEW_H / 2;
   if (mode === 'continue') {
     if (contains(startButton, x, y)) command('start');
     else if (contains(coinButton, x, y) || contains(coinDoor, x, y)) command('coin');
@@ -914,12 +970,27 @@ function shatterWindow(sp) {
   burst(sp.x, TOP, TOP - sp.y + 18, way, 8, ['#e3fff7', '#94d8e8', '#668bad']);
 }
 
+const lanes = [174, 200, 150];
+function hint(text) {
+  if (text) world.hint = { text, timer: 230 };
+}
+
 function spawnWave() {
   const { lock, camera, stageIndex } = world;
+  const { zone, wave } = lock;
   const points = availableSpawnPoints(world.spawnPoints, camera);
-  lock.zone.waves[lock.wave].forEach((kind, index) => {
-    const sp = kind !== 'boss' && index < points.length ? points[(index + lock.wave) % points.length] : null;
-    const y = kind === 'boss' ? 179 : [174, 200, 150][index];
+  // Whoever was outrun in the street walks back in.
+  for (const enemy of world.enemies) {
+    if (enemy.x < camera) Object.assign(enemy, { x: camera - 26, facing: 1, mode: 'entry', timer: 0 });
+  }
+  hint(zone.hints?.[wave]);
+  if (!wave && zone.rush) lock.rush = zone.rush * 60;
+  let captain = wave === zone.waves.length - 1 ? zone.elite : null;
+  zone.waves[wave].forEach((kind, index) => {
+    const elite = kind === captain;
+    if (elite) captain = null;
+    const sp = kind !== 'boss' && index < points.length ? points[(index + wave) % points.length] : null;
+    const y = kind === 'boss' ? 179 : lanes[index];
     if (sp) {
       const facing = world.hero.x < sp.x ? -1 : 1;
       const opening = triggerSpawnPoint(sp);
@@ -929,24 +1000,46 @@ function spawnWave() {
         world.particle('dust', sp.x, sp.y, 0);
         burst(sp.x, sp.y, 4, facing, 5, ['#ddd8c8', '#9fabc0', '#686a85']);
       }
-      world.enemies.push(makeEnemy(kind, sp.x, sp.y, stageIndex, facing, {
-        animKind: sp.animKind, targetY: y,
-      }, world.difficulty));
+      const enemy = makeEnemy(kind, sp.x, sp.y, stageIndex, facing, { animKind: sp.animKind, targetY: y }, world.difficulty);
+      world.enemies.push(elite ? promote(enemy) : enemy);
       return;
     }
-    const fromLeft = kind !== 'boss' && (index + lock.wave) % 2 === 1;
-    const x = fromLeft ? camera - 26 - index * 14 : camera + VIEW_W + 26 + index * 14;
-    const enemy = makeEnemy(kind, x, y, stageIndex, fromLeft ? 1 : -1, undefined, world.difficulty);
-    if (enemy.boss) enemy.x = camera + VIEW_W - spriteInset(enemy);
-    world.enemies.push(enemy);
+    const enemy = walkIn(kind, index, kind !== 'boss' && (index + wave) % 2 === 1);
+    if (elite) promote(enemy);
     if (enemy.boss) {
+      enemy.y = y;
+      enemy.x = camera + VIEW_W - ARENA_R - spriteInset(enemy);
       world.bossIntro = bossIntroTicks;
       world.intro = 0;
       world.ghostBoss = enemy.hp;
       music(stageIndex, true);
       cue('boss');
+      cue('voice:announcer.boss');
     }
   });
+}
+
+function walkIn(kind, index, fromLeft) {
+  const x = fromLeft ? world.camera - 26 - index * 14 : world.camera + VIEW_W + 26 + index * 14;
+  const enemy = makeEnemy(kind, x, lanes[index], world.stageIndex, fromLeft ? 1 : -1, undefined, world.difficulty);
+  world.enemies.push(enemy);
+  return enemy;
+}
+
+// A captain leads the last wave of some fights: tougher, worth more, and quick to read a repeated combo.
+function promote(enemy) {
+  enemy.elite = true;
+  enemy.hp = enemy.maxHP = Math.round(enemy.maxHP * 1.7);
+  return enemy;
+}
+
+function springAmbush(lead) {
+  const next = world.stage.ambushes?.[world.nextAmbush];
+  if (!next || lead < next.at) return;
+  world.nextAmbush++;
+  next.kinds.forEach((kind, i) => walkIn(kind, i, next.from === 'back' || (next.from === 'both' && i % 2 === 0)));
+  cue('alarm');
+  hint('AMBUSH!');
 }
 
 function spawnArena({ stage, kinds, health }) {
@@ -999,9 +1092,10 @@ function encounters() {
     const zone = stage.zones[world.nextZone];
     if (world.goFrom !== null && lead > world.goFrom + 116) world.goFrom = null;
     // The camera follows the leader without leaving the last teammate behind.
-    const follow = world.heroes ? Math.min(lead - 106, Math.min(...positions) - spriteInset(world.hero)) : lead - 106;
+    const follow = world.heroes ? Math.min(lead - cameraLead(), Math.min(...positions) - spriteInset(world.hero)) : lead - cameraLead();
     const target = clamp(follow, 0, stage.length - VIEW_W);
     world.camera += (target - world.camera) * .13;
+    springAmbush(lead);
     if (zone && lead >= zone.at) {
       world.goFrom = null;
       world.lock = { zone, wave: 0, delay: 0 };
@@ -1009,13 +1103,21 @@ function encounters() {
     }
     return;
   }
-  if (world.enemies.length) return;
+  if (lock.rush) lock.rush--;
   const nextWave = lock.wave + 1 < lock.zone.waves.length;
+  if (world.enemies.length > (nextWave && lock.zone.relay ? 1 : 0)) return;
   if (++lock.delay < (nextWave ? waveGap : 27)) return;
   if (++lock.wave < lock.zone.waves.length) {
     lock.delay = 0;
     spawnWave();
     return;
+  }
+  if (lock.rush) {
+    const { x, y } = team().find(hero => !hero.out) ?? world.hero;
+    score(1500);
+    world.particle('label', x, y, 58, '+1500 SPEED');
+    drop(clamp(x + 26, world.camera + 34, world.camera + VIEW_W - 34), y, 'gold');
+    cue('perfect');
   }
   world.lock = null;
   world.nextZone++;
@@ -1025,6 +1127,7 @@ function encounters() {
     score(1000);
     hush();
     cue('clear');
+    cue('voice:announcer.win');
     mode = 'clear';
   } else {
     world.goFrom = lead;
@@ -1069,9 +1172,8 @@ function step() {
   }
   if (mode === 'boot') {
     if (tap('attack') || tap('jump')) command('start');
-    else if (bootTick === voiceTick && !muted && !(hushVoice ??= speak()) && voiceWait-- > 0) return;
     else if (++bootTick === BOOT_TICKS) finishBoot();
-    else if (bootTick >= SEGA_TICKS + 14 && !bootChimed) bootChimed = sound('boot');
+    else if (bootTick >= 14 && !bootChimed) bootChimed = sound('boot');
     clearTaps();
     return;
   }
@@ -1141,7 +1243,8 @@ function step() {
     return true;
   });
   updateSpawnPoints(world.spawnPoints, shatterWindow);
-  if (world.intro) world.intro--;
+  if (world.intro && !--world.intro) cue('voice:announcer.fight');
+  if (world.hint && !--world.hint.timer) world.hint = null;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
   if (world.focus) {
     world.focus.hp = world.focusEnemy.hp;
@@ -1258,36 +1361,45 @@ function portraitBadge(hero, x, rim) {
   spr(ctx, 'badge', x, 4, { index: rim === mint ? 1 : 0 });
   drawPortrait(ctx, hero.sprite + '_hud', x + 2, 6);
 }
-function focusPanel({ kind, hp, maxHP, ghost }) {
-  plate(2, 39, 88, 21, '#fb866e');
+function focusPanel({ kind, elite, hp, maxHP, ghost }) {
+  plate(2, 43, 96, 25, elite ? gold : '#fb866e');
   const [fx, fy] = enemyFaces[kind];
   ctx.save();
   ctx.beginPath();
-  ctx.rect(5, 42, 16, 16);
+  ctx.rect(7, 48, 16, 16);
   ctx.clip();
-  drawSheetFrame(ctx, kind, 'idle', 0, 5 - fx, 42 - fy);
+  drawSheetFrame(ctx, kind, 'idle', 0, 7 - fx, 48 - fy);
   ctx.restore();
-  text(enemyNames[kind], 25, 41, { color: hp ? cream : gray });
-  bar(24, 50, 62, hp / maxHP, ['#fb866e'], ghost / maxHP);
+  text((elite ? 'CAPT. ' : '') + enemyNames[kind], 27, 47, { color: !hp ? gray : elite ? gold : cream });
+  bar(27, 57, 65, hp / maxHP, [elite ? gold : '#fb866e'], ghost / maxHP);
 }
 function soloPanel(hero) {
-  plate(2, 1, 152, 36);
-  portraitBadge(hero, 5, '#96d8eb');
-  text('1P', 33, 5, { color: gold });
-  text(heroes[hero.sprite].name, 50, 5);
-  bar(32, 17, 89, hero.hp / hero.maxHP, ['#fff688','#ccea53','#639e4d'], world.ghostHP / hero.maxHP);
-  superBar(32, 27, 56, hero.superMeter / hero.maxSuper);
-  if (hero.weapon) weaponMeter(hero.weapon, 92, 26);
-  text('×' + hero.lives, 125, 18, { color: gold });
-  const heading = world.arena?.mode === 'bossRush' ? 'BOSS ' + world.arena.round + '/' + BOSS_RUSH_STAGES.length
-    : world.arena ? 'WAVE ' + world.arena.round : 'STAGE 0' + (world.stageIndex + 1);
-  const detail = world.arena?.mode === 'survival' ? 'SURVIVAL' : world.stage.name;
-  const badge = world.difficulty === 'hard' || world.difficulty === 'mania' ? world.difficulty.toUpperCase() : '';
-  const width = Math.max(108, pixelWidth(detail) + 12, pixelWidth(heading) + pixelWidth(badge) + 24);
-  plate(158, 2, width, 26, mint);
-  text(heading, 164, 6, { color: gold });
-  text(detail, 164, 17, { color: gray });
-  if (badge) text(badge, 152 + width, 6, { align: 'right', color: '#ff987e' });
+  plate(2, 1, 152, 40);
+  portraitBadge(hero, 6, '#96d8eb');
+  text('1P', 36, 6, { color: gold });
+  text(heroes[hero.sprite].name, 52, 6);
+  bar(36, 17, 90, hero.hp / hero.maxHP, ['#fff688','#ccea53','#639e4d'], world.ghostHP / hero.maxHP);
+  superBar(33, 28, 58, hero.superMeter / hero.maxSuper);
+  if (hero.weapon) weaponMeter(hero.weapon, 94, 27);
+  text('×' + hero.lives, 131, 18, { color: gold });
+}
+// Stage and score share one plate beside the pause button.
+function stagePanel() {
+  const { arena } = world;
+  const heading = arena?.mode === 'bossRush' ? 'BOSS ' + arena.round + '/' + BOSS_RUSH_STAGES.length
+    : arena ? 'WAVE ' + arena.round : 'STAGE ' + (world.stageIndex + 1);
+  const detail = arena?.mode === 'survival' ? 'SURVIVAL' : world.stage.name;
+  const points = String(world.score).padStart(7, '0');
+  const width = Math.max(124, pixelWidth(detail) + 16, pixelWidth(heading) + pixelWidth(points) + 26);
+  const right = VIEW_W - Math.max(2, SAFE_R) - pauseWidth, x = right - width;
+  plate(x, 1, width, 31, mint);
+  text(heading, x + 8, 7, { color: gold });
+  text(points, right - 8, 7, { align: 'right' });
+  text(detail, x + 8, 19, { color: gray });
+  if (!['hard', 'mania'].includes(world.difficulty)) return;
+  const badge = world.difficulty.toUpperCase(), size = pixelWidth(badge) + 14;
+  plate(right - size, 32, size, 17, '#ff987e');
+  text(badge, right - 7, 37, { align: 'right', color: '#ff987e' });
 }
 function teamPanel(hero) {
   const x = 3 + hero.slot * 106, color = playerColors[hero.slot];
@@ -1309,29 +1421,48 @@ function teamPanel(hero) {
     text('×' + hero.weapon.uses, x + 101, 24, { align: 'right', color: gold });
   } else superBar(x + 27, 24, 74, hero.superMeter / hero.maxSuper);
 }
+function teamScore() {
+  const right = VIEW_W - Math.max(2, SAFE_R);
+  plate(right - 58, 37, 58, 31);
+  text('STAGE ' + (world.stageIndex + 1), right - 7, 43, { align: 'right', color: gold });
+  text(String(world.score).padStart(7, '0'), right - 7, 55, { align: 'right' });
+}
+function bossPanel(boss) {
+  plate(88, 43, 168, 29, '#f87559');
+  panel(ctx, 'gauge', 93, 47, 21, 21);
+  bossFace(boss.stage, 94, 48, 19);
+  text(stages[boss.stage].boss, 184, 48, { align: 'center', color: gold });
+  bar(119, 58, 130, boss.hp / boss.maxHP, ['#ffe49b','#f87559','#c3384d'], world.ghostBoss / boss.maxHP);
+  if (!boss.phase) return;
+  plate(148, 71, 72, 17, boss.phase === 3 ? '#ff987e' : gold);
+  text('PHASE ' + boss.phase + '/3', 184, 76, { align: 'center', color: boss.phase === 3 ? '#ff987e' : gold });
+}
+function hintPanel(label) {
+  const width = pixelWidth(label) + 20;
+  plate(160 - (width >> 1), 74, width, 19, mint);
+  centered(label, 80);
+}
 function hud() {
   const squad = Boolean(world.heroes);
-  if (squad) world.heroes.forEach(teamPanel);
-  else soloPanel(world.hero);
-  if (world.focus) focusPanel(world.focus);
-  const scoreY = squad ? 37 : 28;
-  plate(268, scoreY, 50, squad ? 30 : 20);
-  text('SCORE', 313, scoreY + 2, { align: 'right', color: gold });
-  text(String(world.score).padStart(7, '0'), 314, scoreY + 11, { align: 'right' });
-  if (squad) text('STAGE 0' + (world.stageIndex + 1), 313, scoreY + 20, { align: 'right', color: gray });
-  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, squad ? playerColors[world.comboSlot] : undefined);
+  shifted(SAFE_L, () => {
+    if (squad) world.heroes.forEach(teamPanel);
+    else soloPanel(world.hero);
+    if (world.focus) focusPanel(world.focus);
+  });
+  if (squad) teamScore();
+  else stagePanel();
+  drawCombo(ctx, comboSheet(), world.combo, world.comboTimer, squad ? playerColors[world.comboSlot] : undefined, SAFE_L);
+  if (world.bossIntro || world.dialogue) return;
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
-  if (boss && !world.bossIntro && !world.dialogue) {
-    plate(92, 39, 160, 25, '#f87559');
-    panel(ctx, 'gauge', 94, 41, 21, 21);
-    bossFace(boss.stage, 95, 42, 19);
-    text(stages[boss.stage].boss, 181, 43, { align: 'center', color: gold });
-    bar(119, 53, 126, boss.hp / boss.maxHP, ['#ffe49b','#f87559','#c3384d'], world.ghostBoss / boss.maxHP);
-    if (boss.phase) {
-      panel(ctx, 'panel_dim', 148, 63, 66, 14);
-      text('PHASE ' + boss.phase + '/3', 181, 67, { align: 'center', color: boss.phase === 3 ? '#ff987e' : gold });
+  centred(() => {
+    if (boss) bossPanel(boss);
+    else if (world.hint && !world.intro) hintPanel(world.hint.text);
+    if (world.lock?.rush) {
+      const left = Math.ceil(world.lock.rush / 60), color = left <= 5 ? '#ff987e' : gold;
+      plate(114, 43, 92, 19, color);
+      centered('SPEED BONUS ' + left, 49, 8, color);
     }
-  }
+  });
 }
 function dialogueBox() {
   const { dialogue } = world;
@@ -1374,7 +1505,7 @@ function drawParticle(obj, x, y) {
     const pad = Math.ceil((word ? artFrame(word)[2] : pixelWidth(obj.label)) / 2) + 4;
     const left = clamp(x, pad, VIEW_W - pad), top = clamp(y - obj.z - Math.floor(age / 3), 31, VIEW_H - 15);
     if (!word) text(obj.label, left, top, { color: obj.label.startsWith('+') ? mint : gold, size: 9, align: 'center' });
-    else if (obj.ttl > 8 || obj.ttl % 2) spr(ctx, word, left, Math.max(37, top - 14));
+    else if (obj.ttl > 8 || obj.ttl % 2) spr(ctx, word, left, Math.max(world.enemies.some(enemy => enemy.boss) ? 90 : 37, top - 14));
   } else if (obj.sprite === 'spark' && obj.color) {
     spr(ctx, 'ember', x, Math.round(y - obj.z), { index: obj.ttl < 5 ? 2 : obj.size > 1 ? 0 : 1, tint: obj.color });
   } else if (obj.sprite === 'shock') {
@@ -1390,9 +1521,24 @@ function ring(color, x, y, rx, ry) {
   const [sx, sy, w, h] = artFrame('ring_' + color, Math.max(0, Math.min(19, Math.round(rx / 8) - 1)));
   ctx.drawImage(image, sx, sy, w, h, x - rx - 1, y - ry - 1, rx * 2 + 2, ry * 2 + 2);
 }
+// Menus keep their 320-column layout in the middle of the view; `margin` is how far in they start.
+let margin = 0;
+function shifted(next, draw) {
+  const before = margin;
+  ctx.save();
+  ctx.translate(next - before, 0);
+  margin = next;
+  draw();
+  margin = before;
+  ctx.restore();
+}
+const centred = draw => shifted((VIEW_W - MIN_VIEW_W) >> 1, draw);
+const fullWidth = draw => shifted(0, draw);
+const cover = name => veil(ctx, -margin, 0, VIEW_W, VIEW_H, name);
+const backdrop = (stage, camera) => fullWidth(() => drawStage(ctx, stage, camera, clock));
 function wash(opacity) {
   ctx.globalAlpha = opacity;
-  veil(ctx, 0, 0, VIEW_W, VIEW_H);
+  cover();
   ctx.globalAlpha = 1;
 }
 function revivePrompt(hero, x, y) {
@@ -1440,6 +1586,7 @@ function groundRings() {
     }
   }
   for (const enemy of world.enemies) {
+    if (enemy.elite && enemy.hp && enemy.mode !== 'spawn') ring('gold', Math.round(enemy.x - world.camera), Math.round(enemy.y), world.tick % 30 < 15 ? 17 : 19, 6);
     if (enemy.mode === 'wind' && enemy.pattern === 'spin') ring('cyan', Math.round(enemy.x - world.camera), Math.round(enemy.y) + 2, 26, 10);
   }
 }
@@ -1455,21 +1602,22 @@ function actorGround(obj, x, y) {
   const dodge = obj.pose === 'dodge';
   if (dodge || (obj.kind === 'dasher' && obj.mode === 'rush') || obj.mode === 'dash' || (obj.mode === 'skate' && (obj.timer > 38 || obj.timer <= 26))) {
     const way = dodge ? obj.dodgeDir : obj.facing;
-    const tint = dodge ? 'brightness(0) invert(94%) sepia(70%) saturate(700%) hue-rotate(125deg)' : undefined;
+    const tint = dodge ? '#9dfbe0' : undefined;
     for (const [distance, opacity] of [[16,.18],[8,.32]]) {
       ctx.globalAlpha = opacity;
       drawActor(ctx, obj, x - way * distance, y, world.tick, tint);
     }
     ctx.globalAlpha = 1;
   } else if (obj.mode === 'spin' && obj.spinX !== undefined) {
-    const cyan = 'brightness(0) saturate(100%) invert(84%) sepia(47%) saturate(1234%) hue-rotate(133deg)';
+    const cyan = '#7fe6f5';
     for (const [delay, opacity] of [[6, .19], [3, .35]]) {
       ctx.globalAlpha = opacity;
       drawActor(ctx, obj, x - obj.spinX * delay, y - obj.spinY * delay, world.tick, cyan);
     }
     ctx.globalAlpha = 1;
   }
-  const effects = actorVfx(obj, world.tick);
+  // Boss effects are layered by the scene.
+  const effects = obj.boss ? { back: [], front: [] } : actorVfx(obj, world.tick);
   for (const effect of effects.back) drawEffect(ctx, effect, x, y - obj.z);
   drawActor(ctx, obj, x, y, world.tick);
   for (const effect of effects.front) drawEffect(ctx, effect, x, y - obj.z);
@@ -1508,7 +1656,7 @@ function introBanner(eyebrow, title, remaining, total) {
   const x = Math.round((1 - slide) ** 2 * VIEW_W) * (remaining < 13 ? 1 : -1);
   ctx.save();
   ctx.translate(x, 34);
-  panel(ctx, 'panel_dim', -6, 68, VIEW_W + 12, 39);
+  panel(ctx, 'panel_dim', -6 - margin, 68, VIEW_W + 12, 39);
   meter(ctx, 32, 70, 60, 1, mint, 2);
   meter(ctx, 228, 103, 60, 1, gold, 2);
   for (let i = 0; i < 3; i++) {
@@ -1528,21 +1676,30 @@ function bossEntrance() {
   const stage = world.stageIndex;
   ctx.save();
   ctx.globalAlpha = fade;
-  veil(ctx, 0, 0, VIEW_W, VIEW_H);
+  cover();
   drawBossPortrait(ctx, stage, 160 + Math.round((1 - ease) * 150), 182);
   spr(ctx, 'boss_name', 160 - Math.round((1 - ease) * 200), 187, { index: stage });
   if (age % 30 < 20) centered('WARNING // BOSS', 6, 8, '#ff625b');
   centered(stages[stage].district, 209, 8, '#c5e7ff');
   meter(ctx, 40, 204, 240, ease, '#ff625b', 1);
   ctx.globalAlpha = .6 * Math.max(0, 1 - age / 5);
-  veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
+  cover('white');
   ctx.restore();
 }
 
 // A swung weapon stays in front of the foe it hits.
-const depth = obj => obj.y + (obj.pose in weaponMoves ? 6 : 0);
+// Shock flames burn behind everyone, so they never hide the fighter they are chasing.
+const depth = obj => obj.sprite === 'shock' ? TOP - 1 : obj.y + (obj.pose in weaponMoves ? 6 : 0);
+// A boss's big effects also stay behind any hero they reach.
+function bossLayers(boss, fighters) {
+  const { back, front } = actorVfx(boss, world.tick);
+  const reached = fighters.filter(hero => Math.abs(hero.x - boss.x) < 90).map(hero => hero.y - .1);
+  return [[{ boss, x: boss.x, y: TOP - 1, effects: back }, 'bossfx'],
+    [{ boss, x: boss.x, y: Math.min(boss.y + .1, ...reached), effects: front }, 'bossfx']];
+}
 
-function scene() {
+const scene = () => fullWidth(drawScene);
+function drawScene() {
   // Pauses, dialogue and overlays stop the shake, so they show the picture level.
   const shakeY = mode === 'play' && !world.dialogue && !world.bossIntro ? world.shake.y : 0;
   const { lock } = world;
@@ -1570,6 +1727,7 @@ function scene() {
     ...(world.hazards ?? []).filter(hazard => hazard.type === 'train' || hazard.type === 'explosiveBarrel').map(obj => [obj, 'hazard']),
     ...world.projectiles.map(obj => [obj, 'projectile']),
     ...world.particles.filter(obj => !isHazardEffect(obj.sprite)).map(obj => [obj, 'fx']),
+    ...world.enemies.filter(enemy => enemy.boss && !enemy.pitFall).flatMap(boss => bossLayers(boss, fighters)),
   ].sort(([a], [b]) => depth(a) - depth(b));
   for (const [obj, kind] of drawables) {
     const x = Math.round(obj.x - world.camera), y = Math.round(obj.y);
@@ -1580,6 +1738,10 @@ function scene() {
   }
   groundRings();
   for (const [obj, kind] of drawables) {
+    if (kind === 'bossfx') {
+      for (const effect of obj.effects) drawEffect(ctx, effect, Math.round(obj.x - world.camera), Math.round(obj.boss.y) - obj.boss.z);
+      continue;
+    }
     if (kind === 'hazard') {
       drawHazardObject(ctx, obj, world);
       continue;
@@ -1638,7 +1800,7 @@ function scene() {
   }
   for (const particle of world.particles) {
     if (particle.sprite !== 'callout') continue;
-    drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W, Boolean(comboRank(world.combo)));
+    drawCallout(ctx, particle, Math.round(particle.x - world.camera), Math.round(particle.y) - particle.z, VIEW_W, Boolean(comboRank(world.combo)), SAFE_L);
   }
   ctx.restore();
   fillShakeGap(ctx, shakeY, VIEW_W, VIEW_H);
@@ -1649,30 +1811,35 @@ function scene() {
     ctx.globalAlpha = 1;
   }
   if (lock) {
-    for (const x of [8, VIEW_W - 9]) {
+    for (const x of [ARENA_L + 8, VIEW_W - ARENA_R - 9]) {
       for (let y = TOP - 3; y < BOTTOM; y += 11) spr(ctx, 'barrier_post', x, y);
     }
     if (incoming) {
-      plate(104, 101, 112, 28);
-      centered('WAVE ' + (lock.wave + 2), 105, 11, gold);
-      centered('INCOMING', 118, 7, cream);
+      centred(() => {
+        plate(104, 99, 112, 32);
+        centered('WAVE ' + (lock.wave + 2), 105, 8, gold);
+        centered('INCOMING', 117, 8, cream);
+      });
     }
   }
   hud();
   if (world.goFrom !== null && world.tick % 34 < 23) {
-    plate(248, 60, 68, 23);
-    text('GO', 253, 64, { size: 14, color: gold });
-    spr(ctx, 'arrow', 298 + (world.tick % 16 < 8 ? 0 : 2), 71);
+    const x = VIEW_W - SAFE_R - 72;
+    plate(x, 60, 68, 24);
+    text('GO', x + 8, 65, { size: 14, color: gold });
+    spr(ctx, 'arrow', x + 49 + (world.tick % 16 < 8 ? 0 : 2), 71);
   }
   if (mode !== 'play') return;
   if (world.arena?.next) {
-    plate(86, 94, 148, 33, '#b46781');
-    centered('HEAL UP · ' + Math.ceil(world.arena.remaining / 60), 99, 10, mint);
-    centered((world.arena.mode === 'bossRush' ? 'NEXT BOSS ' : 'NEXT WAVE ') + world.arena.next.round, 115, 8, gold);
+    centred(() => {
+      plate(86, 94, 148, 33, '#b46781');
+      centered('HEAL UP · ' + Math.ceil(world.arena.remaining / 60), 99, 10, mint);
+    centered((world.arena.mode === 'bossRush' ? 'NEXT BOSS ' : 'NEXT WAVE ') + world.arena.next.round, 113, 8, gold);
+    });
   }
-  if (world.bossIntro) bossEntrance();
-  else if (world.dialogue) dialogueBox();
-  else if (world.intro && !incoming) introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks);
+  if (world.bossIntro) centred(bossEntrance);
+  else if (world.dialogue) centred(dialogueBox);
+  else if (world.intro && !incoming) centred(() => introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks));
 }
 
 function chromeTitle(word, y) {
@@ -1687,30 +1854,53 @@ function sunburst(cx, cy, opacity) {
 function marquee() {
   const step = Math.floor(clock / 8);
   const bulbs = [];
-  for (let x = 4; x < 314; x += 10) bulbs.push([x, 3]);
-  for (let y = 13; y < 214; y += 10) bulbs.push([314, y]);
-  for (let x = 304; x > 4; x -= 10) bulbs.push([x, 218]);
-  for (let y = 208; y > 3; y -= 10) bulbs.push([4, y]);
+  const left = 4 - margin, right = left + Math.floor((VIEW_W - 10) / 10) * 10;
+  for (let x = left; x < right; x += 10) bulbs.push([x, 3]);
+  for (let y = 13; y < 214; y += 10) bulbs.push([right, y]);
+  for (let x = right - 10; x > left; x -= 10) bulbs.push([x, 218]);
+  for (let y = 208; y > 3; y -= 10) bulbs.push([left, y]);
   bulbs.forEach(([x, y], i) => spr(ctx, 'bulb', x + 1, y + 1, { index: (i + step) % 3 ? 1 : 0 }));
 }
 function powerScreen() {
-  veil(ctx, 0, 0, VIEW_W, VIEW_H);
+  cover();
   marquee();
   if (clock % 60 < 40) centered('PRESS START', 100, 14, gold);
   centered('TAP / ENTER / GAMEPAD', 124, 8, gray);
 }
 const titleSlam = 16, attractTicks = 960, attractScores = 600;
 const titleLogoWidth = 166, titleLogoHeight = 103, titleLogoFrames = 12;
+let titleSides;
+// The key art is 320 columns; on a wider view its own blurred, darkened copy carries on to the edges.
+function widerKeyart(keyart) {
+  if (titleSides?.width === VIEW_W) return titleSides;
+  const layer = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+  const small = layer(40, 19), front = layer(MIN_VIEW_W, VIEW_H);
+  small.getContext('2d').drawImage(keyart, 0, 50, MIN_VIEW_W, 150, 0, 0, 40, 19);
+  const face = front.getContext('2d'), fade = face.createLinearGradient(0, 0, MIN_VIEW_W, 0);
+  face.drawImage(keyart, 0, 0);
+  for (const [at, alpha] of [[0, 0], [.1, 1], [.9, 1], [1, 0]]) fade.addColorStop(at, `rgba(0,0,0,${alpha})`);
+  face.globalCompositeOperation = 'destination-in';
+  face.fillStyle = fade;
+  face.fillRect(0, 0, MIN_VIEW_W, VIEW_H);
+  titleSides = layer(VIEW_W, VIEW_H);
+  const paint = titleSides.getContext('2d');
+  paint.imageSmoothingQuality = 'high';
+  paint.drawImage(small, 0, 0, VIEW_W, VIEW_H);
+  paint.fillStyle = 'rgba(12,8,30,.45)';
+  paint.fillRect(0, 0, VIEW_W, VIEW_H);
+  paint.drawImage(front, (VIEW_W - MIN_VIEW_W) >> 1, 0);
+  return titleSides;
+}
 function title() {
   const { logo, keyart } = bootArt ?? {};
   const cycle = titleTick % attractTicks;
   const showScores = cycle >= attractScores;
   const shake = titleTick >= titleSlam && titleTick < titleSlam + 10 ? (titleTick % 4 < 2 ? 2 : -2) : 0;
-  veil(ctx, 0, 0, VIEW_W, VIEW_H);
-  if (keyart) ctx.drawImage(keyart, 0, shake);
-  for (let i = 0; i < 14; i++) {
+  cover();
+  if (keyart) ctx.drawImage(VIEW_W > MIN_VIEW_W ? widerKeyart(keyart) : keyart, -margin, shake);
+  for (let i = 0; i < 22; i++) {
     const rise = (clock * (.35 + i % 3 * .15) + i * 47) % 200;
-    spr(ctx, 'ember', (i * 73 + Math.sin((clock + i * 40) / 30) * 6 + 320) % VIEW_W, 214 - rise, { index: i + (clock >> 3) });
+    spr(ctx, 'ember', (i * 73 + Math.sin((clock + i * 40) / 30) * 6 + 320) % VIEW_W - margin, 214 - rise, { index: i + (clock >> 3) });
   }
   if (showScores) {
     wash(.55);
@@ -1721,16 +1911,16 @@ function title() {
     const shine = Math.floor((titleTick - titleSlam - 20) % 210 / 3);
     const index = shine > 0 && shine < titleLogoFrames ? shine : 0;
     ctx.drawImage(logo, index * titleLogoWidth, 0, titleLogoWidth, titleLogoHeight,
-      (VIEW_W - titleLogoWidth) >> 1, 7 - drop * 8 - shake, titleLogoWidth, titleLogoHeight);
+      (MIN_VIEW_W - titleLogoWidth) >> 1, 7 - drop * 8 - shake, titleLogoWidth, titleLogoHeight);
   }
   if (titleTick >= titleSlam && titleTick < titleSlam + 8) {
     ctx.globalAlpha = 1 - (titleTick - titleSlam) / 8;
-    veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
+    cover('white');
     ctx.globalAlpha = 1;
   }
   if (titleTick < titleSlam) return;
   ctx.globalAlpha = .6;
-  veil(ctx, 0, 184, VIEW_W, 40);
+  veil(ctx, -margin, 184, VIEW_W, 40);
   ctx.globalAlpha = 1;
   if (clock % 60 < 40) centered('PRESS START', 190, 14, gold);
   centered('TAP / ENTER / GAMEPAD', 210, 8, cream);
@@ -1746,12 +1936,12 @@ function stat(name, measure) {
   return 2 + Math.round(3 * (measure(heroes[name]) - Math.min(...values)) / (Math.max(...values) - Math.min(...values) || 1));
 }
 function select() {
-  drawStage(ctx, 0, 60, clock);
+  backdrop(0, 60);
   wash(.85);
-  for (let x = -224 + (clock >> 1) % 32; x < VIEW_W; x += 32) {
+  for (let x = -224 - margin + (clock >> 1) % 32; x < VIEW_W - margin; x += 32) {
     for (let y = 0; y < VIEW_H; y += 32) spr(ctx, 'stripes', x + y, y);
   }
-  plate(40, 1, 240, 19, gold);
+  plate(30, 0, 260, 22, gold);
   centered('SELECT YOUR FIGHTER', 4, 14, gold);
   roster.forEach((name, i) => {
     const x = 8 + i * 104, chosen = i === pick;
@@ -1781,7 +1971,7 @@ function select() {
   });
   const name = roster[pick];
   const { moves, special } = heroes[name];
-  plate(6, 179, 308, 36, '#b46781');
+  plate(6, 176, 308, 41, '#b46781');
   ['COMBO', 'RUN/AIR', 'GRAB', 'SPECIAL'].forEach((label, i) => {
     text(label, 12, 181 + i * 8, { color: gold });
     text(moves[i] + (i === 3 ? '  -' + special.cost + ' HP' : ''), 60, 181 + i * 8);
@@ -1793,7 +1983,7 @@ function select() {
       spr(ctx, on ? 'pip_on' : 'pip_off', 268 + pip * 8, 184 + i * 10, on ? { tint: gold } : {});
     }
   });
-  centered('TAP / STICK CHOOSE · HIT / ENTER NEXT', 216, 8, gray);
+  centered('TAP / STICK CHOOSE · HIT / ENTER NEXT', 217, 8, gray);
 }
 
 const optionCard = (row, i) => [12 + i * 100, 65 + row * 58, 96, 24];
@@ -1811,7 +2001,7 @@ function contains([left, top, w, h], x, y) {
 }
 
 function options() {
-  drawStage(ctx, 0, 72, clock);
+  backdrop(0, 72);
   wash(.8);
   sunburst(160, 102, .1);
   marquee();
@@ -1846,7 +2036,7 @@ function options() {
 }
 
 function stageSelect() {
-  drawStage(ctx, stagePick, 54, clock);
+  backdrop(stagePick, 54);
   wash(.74);
   chromeTitle('STAGE SELECT', 13);
   const stage = stages[stagePick];
@@ -1882,7 +2072,7 @@ function initialsScreen() {
     scene();
     return overlay('HIGH SCORE', 'HOST IS ENTERING INITIALS', 'WAITING FOR THE HOST');
   }
-  drawStage(ctx, world.stageIndex, 54, clock);
+  backdrop(world.stageIndex, 54);
   wash(.8);
   sunburst(160, 118, .1);
   marquee();
@@ -1905,16 +2095,21 @@ function initialsScreen() {
   centered('UP / DOWN CHANGE · LEFT / RIGHT MOVE', 210, 8, gray);
 }
 
-function overlay(heading, message, detail) {
+function overlay(...lines) {
+  shifted((VIEW_W - MIN_VIEW_W) >> 1, () => overlayBox(...lines));
+}
+function overlayBox(heading, message, detail) {
   wash(.65);
-  plate(30, 72, 260, 80, gold);
+  // The pause box sits high, so the touch buttons being tried out stay in the clear.
+  const y = mode === 'pause' ? 4 : 72;
+  plate(30, y, 260, 72, gold);
   for (let x = 34; x < 286; x += 8) {
-    spr(ctx, 'bulb', x + 2, 76, { index: (x + clock) % 48 < 24 ? 0 : 1 });
-    spr(ctx, 'bulb', x + 2, 147, { index: (x - clock % 48) % 48 < 24 ? 0 : 1 });
+    spr(ctx, 'bulb', x + 2, y + 4, { index: (x + clock) % 48 < 24 ? 0 : 1 });
+    spr(ctx, 'bulb', x + 2, y + 67, { index: (x - clock % 48) % 48 < 24 ? 0 : 1 });
   }
-  chromeTitle(heading, 80);
-  centered(message, 113, 9, cream);
-  centered(detail, 130, 8, mint);
+  chromeTitle(heading, y + 8);
+  centered(message, y + 41, 9, cream);
+  centered(detail, y + 54, 8, mint);
 }
 function scorePanel(x, y, width, count, survival = false) {
   const entries = survival ? survivalScores : scores;
@@ -1970,14 +2165,14 @@ function continueScreen() {
 
 function ending(victory) {
   const arenaMode = world.arena?.mode;
-  if (victory) drawDawn(ctx, clock);
+  if (victory) fullWidth(() => drawDawn(ctx, clock));
   else {
     scene();
     wash(.79);
   }
-  panel(ctx, 'panel_dim', -6, 8, VIEW_W + 12, 40);
-  meter(ctx, 0, 46, VIEW_W, 1, '#d5917b', 1);
-  chromeTitle(victory ? 'VICTORY' : 'GAME OVER', 10);
+  panel(ctx, 'panel_dim', -6 - margin, 0, VIEW_W + 12, 48);
+  meter(ctx, 0, 46, MIN_VIEW_W, 1, '#d5917b', 1);
+  chromeTitle(victory ? 'VICTORY' : 'GAME OVER', 3);
   centered(arenaMode ? GAME_MODES[arenaMode] + ' / ' + world.difficulty.toUpperCase()
     : victory ? 'LOWTOWN SAVED' : world.stage.name, 35, 8, cream);
   if (world.newHigh) centered('NEW HIGH SCORE!', arenaMode === 'survival' ? 47 : 57, 8, mint);
@@ -2010,7 +2205,7 @@ function ending(victory) {
     centered('SCORE ' + world.score + '  /  BEST ' + world.best, 74, 9, cream);
     scorePanel(74, 91, 172, 5);
   }
-  panel(ctx, 'panel_dim', -6, 203, VIEW_W + 12, 27);
+  panel(ctx, 'panel_dim', -6 - margin, 203, VIEW_W + 12, 27);
   const prompt = !coop ? victory ? 'PRESS START TO PLAY AGAIN' : 'PRESS START TO RETRY'
     : coop.type === 'guest' ? 'WAITING FOR THE HOST' : 'PRESS START FOR THE LOBBY';
   centered(prompt, 206, 9, clock % 72 < 52 ? gold : gray);
@@ -2050,22 +2245,23 @@ function render() {
     if (bonusKind) screen.dataset.bonus = bonusKind;
     else screen.removeAttribute('data-bonus');
     pauseButton.hidden = !['play', 'pause', 'bonus'].includes(mode);
-    pauseButton.textContent = mode === 'pause' ? '▶ RESUME' : 'Ⅱ PAUSE';
+    pauseButton.textContent = mode === 'pause' ? '▶' : 'Ⅱ';
+    pauseButton.setAttribute('aria-label', mode === 'pause' ? 'Resume' : 'Pause');
     leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';
   }
   // Someone playing by touch beside the pads keeps the on-screen controls.
   screen.toggleAttribute('data-touch-player', coop?.type === 'local' && coop.players.some(player => player.id === 'keys'));
   lobby.render(lobbyModel());
-  if (mode === 'power') return powerScreen();
+  if (mode === 'power') return centred(powerScreen);
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootArt);
-  if (mode === 'title') return title();
-  if (mode === 'select') return select();
-  if (mode === 'options') return options();
-  if (mode === 'stage') return stageSelect();
-  if (mode === 'initials') return initialsScreen();
-  if (mode === 'lobby') return drawStage(ctx, 0, 60, clock);
-  if (mode === 'continue') return continueScreen();
-  if (mode === 'over' || mode === 'victory') return ending(mode === 'victory');
+  if (mode === 'title') return centred(title);
+  if (mode === 'select') return centred(select);
+  if (mode === 'options') return centred(options);
+  if (mode === 'stage') return centred(stageSelect);
+  if (mode === 'initials') return centred(initialsScreen);
+  if (mode === 'lobby') return backdrop(0, 60);
+  if (mode === 'continue') return centred(continueScreen);
+  if (mode === 'over' || mode === 'victory') return centred(() => ending(mode === 'victory'));
   if (world.bonus && (mode === 'bonus' || mode === 'pause')) drawBonus(ctx, world.bonus, drawActor, mode === 'pause');
   else scene();
   if (mode === 'pause') overlay('PAUSED', 'The streets can wait.', 'TAP / P / ESC / START TO RESUME');
@@ -2082,6 +2278,7 @@ function frame(now) {
   before = now;
   while (accumulator >= 1000 / 60) {
     step();
+    if (world && coop?.type !== 'guest' && ['play', 'continue', 'clear'].includes(mode)) voiceCues([...team(), ...world.enemies]).forEach(cue);
     accumulator -= 1000 / 60;
   }
   if (coop?.type === 'host' && !['title', 'lobby'].includes(mode)
@@ -2090,7 +2287,8 @@ function frame(now) {
     sent = { mode, clock };
   }
   render();
-  if (crt) {
+  // Safari ignores canvas filters; the scanlines still come from the page.
+  if (crt && 'filter' in ctx) {
     ctx.filter = 'url(#crt-bloom)';
     ctx.drawImage(canvas, 0, 0);
     ctx.filter = 'none';

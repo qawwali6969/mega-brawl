@@ -30,10 +30,12 @@
     </svg>
     <div class="crt-mask" aria-hidden="true"></div>
     <div class="toggles" role="group" aria-label="Game settings">
-      <button type="button" data-key="pause" hidden>Ⅱ PAUSE</button>
+      <button type="button" data-key="pause" aria-label="Pause" hidden>Ⅱ</button>
       <button type="button" data-key="leave" hidden>✕ LEAVE</button>
       <button type="button" data-key="mute" aria-pressed="false">SOUND <b id="sound-status">ON</b></button>
       <button type="button" data-key="crt" aria-pressed="true">CRT <b id="crt-status">ON</b></button>
+      <button type="button" data-key="layout">BUTTONS <b>ARC</b></button>
+      <button type="button" data-key="swap" aria-pressed="false">JUMP / DODGE <b>NORMAL</b></button>
     </div>
     <button type="button" class="coop-open">2–3 PLAYER CO-OP</button>
     <section class="lobby" id="lobby" aria-label="Co-op lobby" hidden>

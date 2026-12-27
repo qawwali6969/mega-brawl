@@ -50,7 +50,7 @@ def build_font():
 
 
 def scenic(name):
-    return name.startswith(('landmark_', 'dawn_', 'cloud', 'sega'))
+    return name.startswith(('landmark_', 'dawn_', 'cloud'))
 
 
 def vehicle(name, count, anchor):

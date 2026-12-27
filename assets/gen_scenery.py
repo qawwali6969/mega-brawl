@@ -48,42 +48,6 @@ def dawn():
     return out
 
 
-def sega():
-    """The boot wordmark with its highlight sweeping across, one frame every four ticks."""
-    letters = [
-        [[(30, 0), (5, 0), (0, 5), (0, 12), (5, 17), (25, 17), (30, 22), (30, 29), (25, 34), (0, 34)]],
-        [[(30, 0), (5, 0), (0, 5), (0, 29), (5, 34), (30, 34)], [(0, 17), (26, 17)]],
-        [[(30, 0), (6, 0), (0, 6), (0, 28), (6, 34), (25, 34), (30, 29), (30, 17), (16, 17)]],
-        [[(0, 34), (0, 7), (7, 0), (23, 0), (30, 7), (30, 34)], [(0, 22), (30, 22)]],
-    ]
-    size = (172, 52)
-
-    def mask(width, dy=0):
-        m = Image.new('L', size)
-        d = ImageDraw.Draw(m)
-        for i, letter in enumerate(letters):
-            for path in letter:
-                points = [(8 + i * 42 + x, 8 + y + dy) for x, y in path]
-                d.line(points, 255, width, 'curve')
-                for x, y in (points[0], points[-1]):
-                    d.rectangle((x - width // 2, y - width // 2, x + width // 2, y + width // 2), 255)
-        return np.array(m) > 0
-    shadow, rim, body, line = mask(11, 2), mask(11), mask(8), mask(2)
-    xx = np.arange(size[0])[None, :] + np.arange(size[1])[:, None] * .5
-    frames = []
-    for i in range(27):
-        sweep = -24 + i * 4 * 3.4
-        a = np.zeros((size[1], size[0], 4))
-        a[shadow] = (154, 175, 207, 255)
-        a[rim] = (22, 55, 113, 255)
-        glow = np.clip(1 - np.abs(xx - sweep) / 22, 0, 1)
-        blue = ramp(np.clip(glow, 0, 1), ['#1c60b9', '#246ac4', '#3081db', '#55a8ec', '#8fe3ff'])
-        a[body] = blue[body]
-        a[line] = (241, 248, 255, 255)
-        frames.append((image(a), 8, 8))
-    return {'sega': frames}
-
-
 def ambience():
     def art(rows, colors):
         a = np.zeros((len(rows), len(rows[0]), 4))
@@ -153,6 +117,6 @@ def ambience():
 
 def build():
     out = {}
-    for part in (landmarks, dawn, sega, ambience):
+    for part in (landmarks, dawn, ambience):
         out.update(part())
     return out

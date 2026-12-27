@@ -94,14 +94,14 @@ const heroFields = [
 const enemyFields = [
   'x', 'y', 'z', 'vz', 'facing', 'pose', 'sprite', 'kind', 'boss', 'hp', 'maxHP', 'invuln', 'hitFlash', 'stun',
   'mode', 'timer', 'pattern', 'telegraph', 'stage', 'phase', 'landingX', 'landingY', 'spinX', 'spinY',
-  'spawnType', 'spawnTick', 'spawnDuration', 'pitFall', 'reaction',
+  'spawnType', 'spawnTick', 'spawnDuration', 'pitFall', 'reaction', 'elite',
 ];
 const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age', 'ttl', 'landingX', 'landingY'];
 const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label', 'color', 'size', 'harmless'];
 const worldFields = [
   'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'comboSlot', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',
   'flash', 'shake', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'spawnPoints', 'freeze', 'focus',
-  'continues', 'coinSlot',
+  'continues', 'coinSlot', 'hint',
 ];
 
 function pluck(source, fields) {
@@ -142,7 +142,7 @@ export function packWorld(world) {
     drops: world.drops.map(drop => pluck(drop, itemFields)),
     projectiles: world.projectiles.map(projectile => pluck(projectile, itemFields)),
     particles: world.particles.slice(-120).map(particle => pluck(particle, particleFields)),
-    lock: lock && { wave: lock.wave, delay: lock.delay, waves: lock.zone.waves.length },
+    lock: lock && { wave: lock.wave, delay: lock.delay, rush: lock.rush, waves: lock.zone.waves.length },
   };
 }
 
@@ -158,6 +158,6 @@ export function unpackWorld(packed) {
     hazards: packed.hazards ?? [],
     shake: packed.shake ?? makeShake(),
     ...(packed.bonus && { bonus: { ...packed.bonus, quake: packed.bonus.quake ?? makeShake() } }),
-    lock: lock && { wave: lock.wave, delay: lock.delay, zone: { waves: { length: lock.waves } } },
+    lock: lock && { wave: lock.wave, delay: lock.delay, rush: lock.rush, zone: { waves: { length: lock.waves } } },
   };
 }

@@ -99,23 +99,28 @@ test('boot chime only plays when audio is unlocked and unmuted', async () => {
   assert.equal(intervals.size, 0);
 });
 
-test('the SEGA voice waits for its recording, unlocked audio and sound on', async t => {
+test('voices wait for their recording and unlocked audio, and one throat says one thing at a time', async t => {
   const { audio, context, sources } = await audioHarness();
-  const recording = readFileSync(new URL('./assets/audio/sega.wav', import.meta.url));
-  assert.equal(recording.toString('ascii', 8, 12), 'WAVE');
+  const recording = readFileSync(new URL('./assets/audio/voices.mp3', import.meta.url));
   t.mock.method(globalThis, 'fetch', async () => new Response(recording));
   context.decodeAudioData = async file => ({ bytes: file.byteLength });
+  const started = () => sources.filter(({ buffer }) => buffer?.bytes === recording.length).length;
+  assert.equal(audio.sound('voice:rivet.hurt'), false);
   audio.unlockAudio();
-  assert.equal(audio.speak(), undefined);
-  await audio.loadVoice();
-  assert.equal(audio.speak(), undefined);
+  audio.sound('voice:rivet.hurt');
+  assert.equal(started(), 0);
+  await audio.loadVoices();
   context.currentTime = 1;
+  audio.sound('voice:rivet.hurt');
+  audio.sound('voice:rivet.attack');
+  assert.equal(started(), 1);
+  audio.sound('voice:thug.hurt:0.80');
+  audio.sound('voice:rivet.death');
+  assert.equal(started(), 3);
+  assert.equal(audio.sound('voice:nobody.hurt'), false);
   audio.toggleMute();
-  assert.equal(audio.speak(), undefined);
-  audio.toggleMute();
-  const hush = audio.speak();
-  assert.deepEqual(sources.map(({ buffer }) => buffer.bytes), [recording.length]);
-  hush();
+  audio.sound('voice:goran.hurt');
+  assert.equal(started(), 3);
 });
 
 test('menu actions each have their own bleep', async () => {

@@ -1,6 +1,7 @@
 import { effects, renderEffect } from './sfx.js';
 import { createBand } from './instruments.js';
 import { getTrack } from './score.js';
+import { voicebank } from './voicebank.js';
 
 export { getTrack };
 export { stageSongs, bossSongs, menuSongs } from './songs.js';
@@ -43,7 +44,8 @@ let stageIndex;
 let ambience;
 let noiseBuffer;
 let voiceFile;
-let voice;
+let voices;
+const spoken = new Map();
 export let muted = false;
 
 export function unlockAudio() {
@@ -53,40 +55,51 @@ export function unlockAudio() {
     master = context.createGain();
     master.gain.value = muted ? 0 : .85;
     master.connect(context.destination);
-    decodeVoice();
+    decodeVoices();
   }
   if (context.state === 'suspended') context.resume().catch(() => {});
 }
 
-export async function loadVoice() {
-  const response = await fetch(new URL('../assets/audio/sega.wav', import.meta.url));
-  if (!response.ok) throw new Error('Boot voice returned ' + response.status);
+export async function loadVoices() {
+  const response = await fetch(new URL('../assets/audio/voices.mp3', import.meta.url));
+  if (!response.ok) throw new Error('Voices returned ' + response.status);
   voiceFile = await response.arrayBuffer();
-  if (context) await decodeVoice();
+  if (context) await decodeVoices();
 }
 
-async function decodeVoice() {
+async function decodeVoices() {
   if (!voiceFile) return;
   const file = voiceFile;
   voiceFile = undefined;
   try {
-    voice = await context.decodeAudioData(file);
+    voices = await context.decodeAudioData(file);
   } catch (error) {
-    console.warn('Boot voice unavailable', error);
+    console.warn('Voices unavailable', error);
   }
 }
 
-// Plays the "SEGA" chant and returns a function that cuts it short, or nothing while it cannot be heard.
-export function speak() {
-  // A cold audio device reports "running" for up to two seconds before its clock moves.
-  if (muted || !voice || context.state !== 'running' || context.currentTime < .1) return;
-  const source = context.createBufferSource();
-  const level = context.createGain();
-  source.buffer = voice;
-  level.gain.value = .75;
+const VOICE_GAP = .16;
+// Voices are named "voice:<fighter>.<cue>", with an optional ":<rate>" that makes the speaker bigger or smaller.
+function speak(name) {
+  const [, cue, rate = 1] = name.split(':');
+  const takes = Object.hasOwn(voicebank, cue) && voicebank[cue];
+  if (!takes) return false;
+  const now = context.currentTime, [speaker] = cue.split('.');
+  const last = spoken.get(speaker);
+  // One throat says one thing at a time, and never the same take twice running.
+  if (!voices || (last && now - last.at < VOICE_GAP && !cue.endsWith('.death'))) return true;
+  let take = Math.floor(Math.random() * takes.length);
+  if (takes.length > 1 && last?.cue === cue && last.take === take) take = (take + 1) % takes.length;
+  spoken.set(speaker, { at: now, cue, take });
+  const [start, length] = takes[take];
+  const source = context.createBufferSource(), level = context.createGain();
+  source.buffer = voices;
+  source.playbackRate.value = rate * (speaker === 'announcer' ? 1 : .97 + Math.random() * .06);
+  level.gain.value = speaker === 'announcer' ? .75 : .5;
   source.connect(level).connect(master);
-  source.start(context.currentTime);
-  return () => level.gain.setTargetAtTime(0, context.currentTime, .02);
+  // The lead-in covers the padding an MP3 decoder may leave in front.
+  source.start(now, Math.max(0, start - .01), length + .05);
+  return true;
 }
 
 function bleep(t, [notes, length, volume]) {
@@ -231,6 +244,7 @@ export function stopMusic() {
 
 export function sound(name) {
   if (muted || !context || context.state !== 'running') return false;
+  if (name.startsWith('voice:')) return speak(name);
   const now = context.currentTime;
   if (Object.hasOwn(effects, name)) {
     if (!bank.has(name)) bank.set(name, { buffer: renderEffect(context, effects[name]), last: -1 });

@@ -1,8 +1,8 @@
 import { frame as artFrame, image, meter, panel, spr, veil } from './art.js';
 import { advanceBossIntro, typedLength, updateDialogue, wrap } from './dialogue.js';
-import { loadVoices, muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
+import { chant, loadChant, loadVoices, muted, sound, startMusic, stopMusic, toggleMute, unlockAudio } from './audio.js';
 import { comboSheet, drawActor, drawBossPortrait, drawContinueArt, drawEnemyFx, drawPortrait, drawSheetFrame, enemyFaces, enemyNames, spritesReady, TELL_FLASH } from './actors.js';
-import { BOOT_TICKS, drawBoot, loadBootArt } from './boot.js';
+import { BOOT_TICKS, SEGA_TICKS, drawBoot, loadBootArt } from './boot.js';
 import { bonusArtReady, createBonus, drawBonus, nextBonusAfterStage, updateBonus } from './bonus.js';
 import { drawCombo } from './combo.js';
 import { hurryCount, insertCoin, makeCoinSlot, spendCredit, startCountdown, updateCountdown } from './continue.js';
@@ -39,13 +39,17 @@ const stageIntroTicks = 105;
 const bossIntroTicks = 90;
 const finisherFlashTicks = 9;
 const focusTicks = 150;
+const chantTick = 15;
 // Browsers keep audio locked until the first press, so the boot sequence waits for one to be heard.
 let mode = 'power';
 let bootTick = 0;
 let bootChimed = false;
+let hushChant;
+let chantWait = 150;
 let titleTick = 0;
 let bootArt;
 loadBootArt().then(art => { bootArt = art; }, error => console.warn('Boot sprites unavailable', error));
+loadChant().catch(error => console.warn('Boot voice unavailable', error));
 loadVoices().catch(error => console.warn('Voices unavailable', error));
 let portrait = false;
 let portraitPaused = false;
@@ -441,10 +445,13 @@ function command(action, from) {
 
 function powerOn() {
   clearTaps();
+  // Some browsers do not unlock audio on a gamepad press, so the logo should not wait for the voice.
+  if (navigator.userActivation?.hasBeenActive === false) chantWait = 0;
   mode = 'boot';
 }
 
 function finishBoot() {
+  hushChant?.();
   reset();
   openTitle();
 }
@@ -1175,8 +1182,9 @@ function step() {
   }
   if (mode === 'boot') {
     if (tap('attack') || tap('jump')) command('start');
+    else if (bootTick === chantTick && !muted && !(hushChant ??= chant()) && chantWait-- > 0) return;
     else if (++bootTick === BOOT_TICKS) finishBoot();
-    else if (bootTick >= 14 && !bootChimed) bootChimed = sound('boot');
+    else if (bootTick >= SEGA_TICKS + 14 && !bootChimed) bootChimed = sound('boot');
     clearTaps();
     return;
   }

@@ -133,6 +133,25 @@ test('voices wait for their recording and unlocked audio, and one throat says on
   assert.equal(started(), 5);
 });
 
+test('the SEGA voice waits for its recording, unlocked audio and sound on', async t => {
+  const { audio, context, sources } = await audioHarness();
+  const recording = readFileSync(new URL('./assets/audio/sega.wav', import.meta.url));
+  assert.equal(recording.toString('ascii', 8, 12), 'WAVE');
+  t.mock.method(globalThis, 'fetch', async () => new Response(recording));
+  context.decodeAudioData = async file => ({ bytes: file.byteLength });
+  audio.unlockAudio();
+  assert.equal(audio.chant(), undefined);
+  await audio.loadChant();
+  assert.equal(audio.chant(), undefined);
+  context.currentTime = 1;
+  audio.toggleMute();
+  assert.equal(audio.chant(), undefined);
+  audio.toggleMute();
+  const hush = audio.chant();
+  assert.deepEqual(sources.map(({ buffer }) => buffer.bytes), [recording.length]);
+  hush();
+});
+
 test('menu actions each have their own bleep', async () => {
   const { audio, context, notes } = await audioHarness();
   audio.unlockAudio();

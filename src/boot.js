@@ -2,7 +2,21 @@ import { VIEW_H, VIEW_W } from './levels.js';
 import { spr, veil } from './art.js';
 import { pixelText } from './pixels.js';
 
-export const BOOT_TICKS = 142;
+export const SEGA_TICKS = 156;
+export const BOOT_TICKS = SEGA_TICKS + 142;
+const segaWidth = 184, segaHeight = 48, segaFrames = 24;
+// The small print above the wordmark.
+const not = [
+  '..................##..',
+  '..................##..',
+  '######...######..#####',
+  '#######.########.#####',
+  '##...##.##....##..##..',
+  '##...##.##....##..##..',
+  '##...##.##....##..##..',
+  '##...##.########..####',
+  '##...##..######....###',
+];
 
 async function load(file) {
   const image = new Image();
@@ -11,9 +25,18 @@ async function load(file) {
   return image;
 }
 export async function loadBootArt() {
-  const [qawwali, logo, keyart] = await Promise.all(
-    ['qawwali_logo.png', 'title/logo.png', 'title/keyart.png'].map(load));
-  return { qawwali, logo, keyart };
+  const [sega, qawwali, logo, keyart] = await Promise.all(
+    ['title/sega.png', 'qawwali_logo.png', 'title/logo.png', 'title/keyart.png'].map(load));
+  return { sega, qawwali, logo, keyart };
+}
+
+function drawSega(ctx, tick, image) {
+  if (!image) return;
+  const index = Math.max(0, Math.min(segaFrames - 1, Math.floor((tick - 16) / 4)));
+  const left = (VIEW_W - segaWidth) >> 1;
+  ctx.fillStyle = '#0049b6';
+  not.forEach((row, y) => [...row].forEach((dot, x) => { if (dot === '#') ctx.fillRect(left + 2 + x, 74 + y, 1, 1); }));
+  ctx.drawImage(image, index * segaWidth, 0, segaWidth, segaHeight, left, 88, segaWidth, segaHeight);
 }
 
 function drawQawwali(ctx, tick, logo) {
@@ -46,9 +69,18 @@ function drawQawwali(ctx, tick, logo) {
 }
 
 export function drawBoot(ctx, tick, art) {
+  const sega = tick < SEGA_TICKS;
+  const age = sega ? tick : tick - SEGA_TICKS;
+  const remaining = (sega ? SEGA_TICKS : BOOT_TICKS) - tick;
+  const fade = Math.max(0, Math.min(1, age / 14, remaining / 18));
   ctx.save();
   veil(ctx, 0, 0, VIEW_W, VIEW_H);
-  ctx.globalAlpha = Math.max(0, Math.min(1, tick / 14, (BOOT_TICKS - tick) / 18));
-  drawQawwali(ctx, tick, art?.qawwali);
+  ctx.globalAlpha = fade;
+  if (sega) {
+    veil(ctx, 0, 0, VIEW_W, VIEW_H, 'white');
+    drawSega(ctx, age, art?.sega);
+  } else {
+    drawQawwali(ctx, age, art?.qawwali);
+  }
   ctx.restore();
 }

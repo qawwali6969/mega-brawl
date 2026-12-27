@@ -1,7 +1,7 @@
-"""Cuts the title sheets from their large source paintings.
+"""Cuts the boot and title sheets from their large source paintings.
 
-Run: python3 assets/prepare_title.py <folder with logo.png and keyart.png>
-Writes assets/sprites/title/{logo,keyart}.png.
+Run: python3 assets/prepare_title.py <folder with sega.png, logo.png and keyart.png>
+Writes assets/sprites/title/{sega,logo,keyart}.png.
 """
 import sys
 from pathlib import Path
@@ -11,8 +11,11 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent / 'sprites' / 'title'
 VIEW = (320, 224)
+SEGA_SIZE, SEGA_FRAMES = (184, 48), 24
 LOGO_SIZE, LOGO_FRAMES = (166, 103), 12
 SKY_SHIFT = 46
+# Mega Drive colours carry three bits per channel.
+SWEEP = [(0, 36, 146), (0, 73, 182), (0, 109, 219), (36, 146, 255), (109, 182, 255), (182, 219, 255), (219, 255, 255)]
 
 
 def crop(im, solid):
@@ -22,6 +25,25 @@ def crop(im, solid):
 
 def reduce(im, colors):
     return im.convert('RGB').quantize(colors, Image.Quantize.MAXCOVERAGE, kmeans=4, dither=Image.Dither.NONE)
+
+
+def sega(source):
+    """The wordmark in Mega Drive blues, with the palette cycling through it from left to right."""
+    blue = np.array(source.convert('RGB')).astype(int)
+    solid = blue[..., 0] < 128
+    w, h = SEGA_SIZE
+    cover = np.array(crop(Image.fromarray(solid.astype(np.uint8) * 255), solid).resize(SEGA_SIZE, Image.Resampling.BOX))
+    sheet = np.zeros((h, w * SEGA_FRAMES, 4), np.uint8)
+    xx = np.arange(w)[None, :] + np.arange(h)[:, None] * .4
+    for i in range(SEGA_FRAMES):
+        centre = -40 + i * (w + 100) / (SEGA_FRAMES - 1)
+        glow = np.clip(1 - np.abs(xx - centre) / 40, 0, 1)
+        cell = np.zeros((h, w, 4), np.uint8)
+        cell[..., :3] = np.array(SWEEP)[1 + np.round(glow * (len(SWEEP) - 2)).astype(int)]
+        # One lighter step on the curves, as the console's own logo tiles did.
+        cell[..., 3] = np.select([cover > 170, cover > 85], [255, 128], 0)
+        sheet[:, i * w:(i + 1) * w] = cell
+    return Image.fromarray(sheet)
 
 
 def logo(source):
@@ -59,7 +81,7 @@ def keyart(source):
 
 def main(folder):
     OUT.mkdir(exist_ok=True)
-    for name, make in (('logo', logo), ('keyart', keyart)):
+    for name, make in (('sega', sega), ('logo', logo), ('keyart', keyart)):
         make(Image.open(Path(folder) / (name + '.png'))).save(OUT / (name + '.png'), optimize=True)
 
 

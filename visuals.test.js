@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
-import { BOOT_TICKS, drawBoot } from './src/boot.js';
+import { BOOT_TICKS, SEGA_TICKS, drawBoot } from './src/boot.js';
 import { drawCombo } from './src/combo.js';
 
 const empty = () => {};
@@ -134,8 +134,8 @@ test('armed cels are bounded, isolated, intact and planted outside aerial and do
   }
 });
 
-test('boot animates the QAWWALI splash and fades out', () => {
-  const sheets = { logo: [166 * 12, 103], keyart: [320, 224] };
+test('boot sweeps the SEGA wordmark, then animates the QAWWALI splash and fades out', () => {
+  const sheets = { sega: [184 * 24, 48], logo: [166 * 12, 103], keyart: [320, 224] };
   for (const [name, size] of Object.entries(sheets)) {
     const png = readFileSync(new URL(`./assets/sprites/title/${name}.png`, import.meta.url));
     assert.equal(png.toString('ascii', 12, 16), 'IHDR');
@@ -143,11 +143,12 @@ test('boot animates the QAWWALI splash and fades out', () => {
   }
   const png = readFileSync(new URL('./assets/sprites/qawwali_logo.png', import.meta.url));
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-  const art = { qawwali: {} };
-  const sprites = [], frames = [];
+  const art = { sega: {}, qawwali: {} };
+  const sprites = [], sweep = [], frames = [];
   const ctx = {
-    save: empty, restore: empty,
+    save: empty, restore: empty, fillRect: empty,
     drawImage(source, ...args) {
+      if (source === art.sega) return sweep.push(args);
       if (source !== art.qawwali) return sprites.push(args);
       assert.equal(this.imageSmoothingEnabled, false);
       const [x, y, w, h, , , dw, dh] = args;
@@ -161,11 +162,12 @@ test('boot animates the QAWWALI splash and fades out', () => {
   assert.equal(ctx.globalAlpha, 0);
   drawBoot(ctx, 60, art);
   assert.equal(ctx.globalAlpha, 1);
-  frames.length = 0;
+  assert.deepEqual(sweep, [[0, 0, 184, 48, 68, 88, 184, 48], [11 * 184, 0, 184, 48, 68, 88, 184, 48]]);
+  assert.deepEqual(frames, []);
   const reflections = new Set();
-  for (let age = 0; age < BOOT_TICKS; age++) {
+  for (let age = 0; age < BOOT_TICKS - SEGA_TICKS; age++) {
     frames.length = 0;
-    drawBoot(ctx, age, art);
+    drawBoot(ctx, SEGA_TICKS + age, art);
     if (age < 30) {
       for (const [x, y, , h, dx, dy] of frames) {
         assert.equal(h, 2);
@@ -183,7 +185,7 @@ test('boot animates the QAWWALI splash and fades out', () => {
   assert.equal(frames[0][0], 0);
   frames.length = 0;
   const before = sprites.length;
-  drawBoot(ctx, 28, undefined);
+  drawBoot(ctx, SEGA_TICKS + 28, undefined);
   assert.equal(frames.length, 0);
   assert.ok(sprites.slice(before).some(([, , , , , y, w, h]) => y >= 96 && w === 16 && h === 22));
   drawBoot(ctx, BOOT_TICKS - 1, art);

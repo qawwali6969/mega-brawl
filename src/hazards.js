@@ -55,13 +55,16 @@ function updateTrain(world, hazard, actors) {
   const passTicks = Math.ceil((end - x + TRAIN_LENGTH) / TRAIN_SPEED);
   const clock = (world.tick - startDelay) % (warnTicks + passTicks + cooldown);
   const passTick = clock - warnTicks;
+  // On a long line the train starts at most half a second behind the camera, so it still follows its warning.
+  if (!passTick) hazard.entry = Math.max(x, Math.floor(world.camera) - 400);
+  const entry = hazard.entry ?? x;
   hazard.state = clock < warnTicks ? 'warn' : passTick < passTicks ? 'active' : 'idle';
   if (!clock) {
     trainHits.set(hazard, new WeakSet());
     if (visible(world, x, end)) world.sound('alarm');
   }
   if (hazard.state !== 'active') return;
-  const prev = x + passTick * TRAIN_SPEED;
+  const prev = entry + passTick * TRAIN_SPEED;
   hazard.trainX = prev + TRAIN_SPEED;
   const hit = trainHits.get(hazard) ?? new WeakSet();
   trainHits.set(hazard, hit);

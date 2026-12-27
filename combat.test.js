@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const empty = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => empty }) }) };
 const { CHARGE_TICKS, SHOCK_TICKS, SUPER_MAX, canCollectDrop, canCollectFood, comboRank, coordinateEnemies, heroes, makeEnemy, makeHero, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateShockwave, weapons } = await import('./src/entities.js');
-const { stages, GROUND, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
+const { areaAt, stages, GROUND, TOP, BOTTOM, VIEW_W } = await import('./src/levels.js');
 
 const nobody = () => false;
 function arena(enemies = []) {
@@ -1617,6 +1617,35 @@ test('eight distinct stages have valid props, regular waves, and a final boss zo
   assert.deepEqual(seenLoot, new Set(lootKinds));
   assert.ok(Object.hasOwn(weapons, stages[0].props[0][3]));
   assert.ok(Object.hasOwn(scoreBonuses, stages[0].props[1][3]));
+});
+
+test('every stage paces six short fights around a named mini-boss, supplies and a quiet stretch before the boss', () => {
+  const names = new Set();
+  for (const { name, zones, areas, props, rest, hazards, ambushes } of stages) {
+    const fights = zones.slice(0, -1), boss = zones.at(-1).at;
+    assert.equal(fights.length, 6, name);
+    for (const { at, waves } of fights) assert.ok(waves.flat().length >= 3 && waves.flat().length <= 5, `${name} at ${at}`);
+    assert.deepEqual(fights.flatMap(({ mini }, i) => mini ? i : []), [3], name);
+    names.add(fights[3].mini);
+    assert.equal(areas.length, 3);
+    assert.deepEqual(areas.map((_, i) => fights.filter(({ at }) => areaAt({ areas }, at) === i).length), [2, 3, 1], name);
+    for (const [i, { at }] of fights.entries()) {
+      const next = zones[i + 1].at;
+      assert.ok(props.some(([x]) => x > at && x < next + 160), `${name} has nothing to break after fight ${i + 1}`);
+    }
+    // Nothing fights or shocks anyone between the last fight and the boss, and there is food.
+    assert.ok(rest > fights[5].at + 100 && boss - rest >= 350, name);
+    const supplies = props.filter(([x]) => x > rest && x < boss);
+    assert.ok(supplies.some(([, , , loot]) => ['pizza', 'chicken'].includes(loot)), name);
+    assert.ok(supplies.some(([, , , loot]) => Object.hasOwn(weapons, loot)), name);
+    assert.ok(ambushes.every(({ at }) => at < rest), name);
+    assert.ok(hazards.every(({ type, x }) => type === 'train' || x < rest || x > boss), name);
+    for (const [x, y] of props) {
+      assert.ok(!hazards.some(pit => pit.type === 'pit' && x > pit.x - 12 && x < pit.x + pit.w + 12 && y >= pit.y - 6 && y <= pit.y + pit.h + 6), `${name} prop at ${x} hangs over a pit`);
+      assert.ok(!hazards.some(train => train.type === 'train' && Math.abs(train.y - y) <= train.laneHalf + 4), `${name} prop at ${x} stands on the rails`);
+    }
+  }
+  assert.equal(names.size, 8);
 });
 
 test('all eight boss PNG sheets are registered and every frame lies inside its sheet', () => {

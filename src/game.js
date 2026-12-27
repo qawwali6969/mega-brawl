@@ -11,7 +11,7 @@ import { addPlayer, cycleHero, inputSender, inviteLink, normalizeCode, packWorld
 import { COMBO_TICKS, REVIVE_HOLD, REVIVE_TICKS, SHOCK_TICKS, canCollectDrop, clamp, comboRank, coordinateEnemies, dropIn, heroes, makeEnemy, makeHero, party, scoreBonuses, shockSize, spriteInset, updateEnemy, updateHero, updateProjectile, updateRevives, updateShockwave, updateTeamSpecial, weaponMoves, weapons } from './entities.js';
 import { PIT_FALL_TICKS, drawHazardEffect, drawHazardFloors, drawHazardObject, drawHazardWarnings, isHazardEffect, makeStageHazards, pitFallClip, updateHazards } from './hazards.js';
 import { bindInput } from './input.js';
-import { ARENA_L, ARENA_R, BOTTOM, MIN_VIEW_W, SAFE_L, SAFE_R, TOP, VIEW_H, VIEW_W, cameraLead, setView, stages } from './levels.js';
+import { ARENA_L, ARENA_R, BOTTOM, MIN_VIEW_W, SAFE_L, SAFE_R, TOP, VIEW_H, VIEW_W, areaAt, cameraLead, setView, stages } from './levels.js';
 import { bindLobby } from './lobby.js';
 import { advanceArena, arenaFight, BOSS_RUSH_STAGES, DIFFICULTIES, GAME_MODES } from './modes.js';
 import { guestSession, hostSession, loadPeer } from './net.js';
@@ -38,6 +38,7 @@ const waveGap = 42;
 const arenaBreakTicks = 180;
 const stageIntroTicks = 105;
 const bossIntroTicks = 90;
+const bannerTicks = 84;
 const finisherFlashTicks = 9;
 const focusTicks = 150;
 const chantTick = 15;
@@ -247,7 +248,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
   });
   world = {
     hero: fighters[0], ...(fighters.length > 1 ? { heroes: fighters } : {}),
-    stage, stageIndex, arena, difficulty, continues: run.continues, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0, nextAmbush: 0, hint: null,
+    stage, stageIndex, arena, difficulty, continues: run.continues, score: points, totalDefeated, sound: cue, tick: 0, camera: 0, nextZone: 0, nextAmbush: 0, area: 0, rested: false, hint: null, banner: null,
     intro: arena ? 0 : stageIntroTicks, bossIntro: 0, lock: arena ? {} : null, goFrom: null, enemies: [],
     props: arena ? [] : stage.props.map(([x, y, sprite, loot]) => ({ x, y, z: 0, sprite, loot })),
     hazards: arena ? [] : makeStageHazards(stage),
@@ -261,7 +262,7 @@ function load(stageIndex, lineup, points = 0, totalDefeated = 0, maxCombo = 0, d
       hint('THEY READ YOUR COMBO: GRAB, JUMP OR DASH');
     },
     focusOn(enemy) {
-      if (enemy.boss) return;
+      if (enemy.boss || enemy.title) return;
       const ghost = world.focusEnemy === enemy && world.focus ? world.focus.ghost : enemy.maxHP;
       world.focusEnemy = enemy;
       world.focus = { kind: enemy.kind, elite: enemy.elite, hp: enemy.hp, maxHP: enemy.maxHP, ghost, timer: focusTicks };
@@ -996,11 +997,13 @@ function spawnWave() {
   }
   hint(zone.hints?.[wave]);
   if (!wave && zone.rush) lock.rush = zone.rush * 60;
+  const mini = !wave && zone.mini;
   let captain = wave === zone.waves.length - 1 ? zone.elite : null;
   zone.waves[wave].forEach((kind, index) => {
     const elite = kind === captain;
     if (elite) captain = null;
-    const sp = kind !== 'boss' && index < points.length ? points[(index + wave) % points.length] : null;
+    const leads = mini && !index;
+    const sp = kind !== 'boss' && !leads && index < points.length ? points[(index + wave) % points.length] : null;
     const y = kind === 'boss' ? 179 : lanes[index];
     if (sp) {
       const facing = world.hero.x < sp.x ? -1 : 1;
@@ -1017,6 +1020,7 @@ function spawnWave() {
     }
     const enemy = walkIn(kind, index, kind !== 'boss' && (index + wave) % 2 === 1);
     if (elite) promote(enemy);
+    if (leads) crown(enemy, mini);
     if (enemy.boss) {
       enemy.y = y;
       enemy.x = camera + VIEW_W - ARENA_R - spriteInset(enemy);
@@ -1042,6 +1046,34 @@ function promote(enemy) {
   enemy.elite = true;
   enemy.hp = enemy.maxHP = Math.round(enemy.maxHP * 1.7);
   return enemy;
+}
+
+// The mini-boss halfway through a stage: a captain with a name, its own health bar and a boss's staying power.
+function crown(enemy, title) {
+  Object.assign(enemy, { elite: true, title });
+  enemy.hp = enemy.maxHP = 92 + world.stageIndex * 14;
+  world.ghostMini = enemy.hp;
+  announce('ELITE AMBUSH', title);
+  cue('boss');
+}
+
+function announce(eyebrow, title) {
+  world.banner = { eyebrow, title, timer: bannerTicks };
+}
+
+// A new area gets its name on screen; the last stretch before the boss is quiet and has food in the open.
+function explore(lead) {
+  const area = areaAt(world.stage, lead);
+  if (area > world.area) {
+    world.area = area;
+    announce('STAGE ' + (world.stageIndex + 1) + '-' + (area + 1), world.stage.areas[area].name);
+  }
+  if (world.rested || world.nextZone !== world.stage.zones.length - 1 || lead < world.stage.rest) return;
+  world.rested = true;
+  // One plate for each fighter still standing.
+  team().filter(hero => !hero.out).forEach((_, i) => drop(world.stage.rest + 70 + i * 26, 178, 'chicken'));
+  hint('CATCH YOUR BREATH: FOOD AND WEAPONS AHEAD');
+  cue('clear');
 }
 
 function springAmbush(lead) {
@@ -1107,6 +1139,7 @@ function encounters() {
     const target = clamp(follow, 0, stage.length - VIEW_W);
     world.camera += (target - world.camera) * .13;
     springAmbush(lead);
+    explore(lead);
     if (zone && lead >= zone.at) {
       world.goFrom = null;
       world.lock = { zone, wave: 0, delay: 0 };
@@ -1236,6 +1269,8 @@ function step() {
   const boss = world.enemies.find(enemy => enemy.boss);
   world.ghostHP = Math.max(world.hero.hp, world.ghostHP - .35);
   if (boss) world.ghostBoss = Math.max(boss.hp, world.ghostBoss - .6);
+  const mini = world.enemies.find(enemy => enemy.title);
+  if (mini) world.ghostMini = Math.max(mini.hp, world.ghostMini - .6);
   for (const hero of world.heroes ?? []) hero.ghost = Math.max(hero.hp, (hero.ghost ?? hero.hp) - .35);
   updateShake(world.shake);
   if (world.flash) world.flash--;
@@ -1257,6 +1292,7 @@ function step() {
   updateSpawnPoints(world.spawnPoints, shatterWindow);
   if (world.intro && !--world.intro) cue('voice:announcer.fight');
   if (world.hint && !--world.hint.timer) world.hint = null;
+  if (world.banner && !--world.banner.timer) world.banner = null;
   if (world.comboTimer && !--world.comboTimer) world.resetCombo();
   if (world.focus) {
     world.focus.hp = world.focusEnemy.hp;
@@ -1373,15 +1409,18 @@ function portraitBadge(hero, x, rim) {
   spr(ctx, 'badge', x, 4, { index: rim === mint ? 1 : 0 });
   drawPortrait(ctx, hero.sprite + '_hud', x + 2, 6);
 }
-function focusPanel({ kind, elite, hp, maxHP, ghost }) {
-  plate(2, 43, 96, 25, elite ? gold : '#fb866e');
+function enemyFace(kind, x, y) {
   const [fx, fy] = enemyFaces[kind];
   ctx.save();
   ctx.beginPath();
-  ctx.rect(7, 48, 16, 16);
+  ctx.rect(x, y, 16, 16);
   ctx.clip();
-  drawSheetFrame(ctx, kind, 'idle', 0, 7 - fx, 48 - fy);
+  drawSheetFrame(ctx, kind, 'idle', 0, x - fx, y - fy);
   ctx.restore();
+}
+function focusPanel({ kind, elite, hp, maxHP, ghost }) {
+  plate(2, 43, 96, 25, elite ? gold : '#fb866e');
+  enemyFace(kind, 7, 48);
   text((elite ? 'CAPT. ' : '') + enemyNames[kind], 27, 47, { color: !hp ? gray : elite ? gold : cream });
   bar(27, 57, 65, hp / maxHP, [elite ? gold : '#fb866e'], ghost / maxHP);
 }
@@ -1399,8 +1438,8 @@ function soloPanel(hero) {
 function stagePanel() {
   const { arena } = world;
   const heading = arena?.mode === 'bossRush' ? 'BOSS ' + arena.round + '/' + BOSS_RUSH_STAGES.length
-    : arena ? 'WAVE ' + arena.round : 'STAGE ' + (world.stageIndex + 1);
-  const detail = arena?.mode === 'survival' ? 'SURVIVAL' : world.stage.name;
+    : arena ? 'WAVE ' + arena.round : 'STAGE ' + (world.stageIndex + 1) + '-' + (world.area + 1);
+  const detail = arena?.mode === 'survival' ? 'SURVIVAL' : arena ? world.stage.name : world.stage.areas[world.area].name;
   const points = String(world.score).padStart(7, '0');
   const width = Math.max(124, pixelWidth(detail) + 16, pixelWidth(heading) + pixelWidth(points) + 26);
   const right = VIEW_W - Math.max(2, SAFE_R) - pauseWidth, x = right - width;
@@ -1449,6 +1488,13 @@ function bossPanel(boss) {
   plate(148, 71, 72, 17, boss.phase === 3 ? '#ff987e' : gold);
   text('PHASE ' + boss.phase + '/3', 184, 76, { align: 'center', color: boss.phase === 3 ? '#ff987e' : gold });
 }
+function miniPanel(enemy) {
+  plate(88, 43, 168, 29, gold);
+  panel(ctx, 'gauge', 93, 47, 21, 21);
+  enemyFace(enemy.kind, 96, 50);
+  text(enemy.title, 184, 48, { align: 'center', color: gold });
+  bar(119, 58, 130, enemy.hp / enemy.maxHP, [gold], world.ghostMini / enemy.maxHP);
+}
 function hintPanel(label) {
   const width = pixelWidth(label) + 20;
   plate(160 - (width >> 1), 74, width, 19, mint);
@@ -1467,8 +1513,10 @@ function hud() {
   if (world.bossIntro || world.dialogue) return;
   const boss = world.enemies.find(enemy => enemy.boss && enemy.hp);
   centred(() => {
+    const mini = world.enemies.find(enemy => enemy.title && enemy.hp);
     if (boss) bossPanel(boss);
-    else if (world.hint && !world.intro) hintPanel(world.hint.text);
+    else if (mini && !world.banner) miniPanel(mini);
+    else if (world.hint && !world.intro && !world.banner) hintPanel(world.hint.text);
     if (world.lock?.rush) {
       const left = Math.ceil(world.lock.rush / 60), color = left <= 5 ? '#ff987e' : gold;
       plate(114, 43, 92, 19, color);
@@ -1662,11 +1710,11 @@ function directionalTells() {
     }
   }
 }
-function introBanner(eyebrow, title, remaining, total) {
+function introBanner(eyebrow, title, remaining, total, top = 34) {
   const slide = clamp(Math.min(total - remaining + 1, remaining) / 13, 0, 1);
   const x = Math.round((1 - slide) ** 2 * VIEW_W) * (remaining < 13 ? 1 : -1);
   ctx.save();
-  ctx.translate(x, 34);
+  ctx.translate(x, top);
   panel(ctx, 'panel_dim', -6 - margin, 68, VIEW_W + 12, 39);
   meter(ctx, 32, 70, 60, 1, mint, 2);
   meter(ctx, 228, 103, 60, 1, gold, 2);
@@ -1850,6 +1898,11 @@ function drawScene() {
   }
   if (world.bossIntro) centred(bossEntrance);
   else if (world.dialogue) centred(dialogueBox);
+  else if (world.banner && !incoming) {
+    // Fights carry on under this one, so it stays up on the wall, clear of the fighters.
+    const { eyebrow, title, timer } = world.banner;
+    centred(() => introBanner(eyebrow, title, timer, bannerTicks, 2));
+  }
   else if (world.intro && !incoming) centred(() => introBanner(world.stage.district, world.stage.name, world.intro, stageIntroTicks));
 }
 

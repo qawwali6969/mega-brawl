@@ -115,6 +115,13 @@ test('the train rolls past once when it reaches the camera, not while offscreen'
   assert.deepEqual(world.sounds, ['alarm', 'train']);
 });
 
+test('far down the line the train still arrives right after its warning', () => {
+  const world = arena([{ type: 'train', x: 0, end: 3000, y: 160, laneHalf: 8, startDelay: 1, warnTicks: 2 }]);
+  world.camera = 2400;
+  for (let tick = 1; tick <= 35; tick++) updateAt(world, tick);
+  assert.deepEqual(world.sounds, ['alarm', 'train']);
+});
+
 test('backtracking across the train nose between ticks still sounds the pass once', () => {
   const world = arena([{ type: 'train', x: 0, end: 580, y: 160, laneHalf: 8, startDelay: 1, warnTicks: 2 }]);
   world.camera = 141;

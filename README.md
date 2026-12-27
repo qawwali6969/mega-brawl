@@ -7,7 +7,9 @@ Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump,
 
 Gamepad (standard layout): Start or A on PRESS START and the title, D-pad or left stick to move (tap a side twice, then hit, for a dash), A/X to hit, grab and throw, B/Y to jump, LB/LT to dodge, RB/RT for special and Super, Start to pause and Select to pause or leave a lobby. In menus A confirms and B goes back. Heavy hits and explosions rumble pads that support it. Using a pad hides the on-screen touch controls; touching the screen brings them back. Unplugging a pad mid-fight pauses. Typing a room code needs a keyboard or touchscreen.
 
-Break crates and barrels for weapons. HIT swings the one you hold; a knockdown makes you drop it.
+Each story stage crosses three areas: two short fights in the first, a named **mini-boss** and his gang in the middle of the second, and one last fight in the third. **GO** points on to the next fight, with crates and barrels to break on the way. After the last fight the street is quiet: eat, pick a weapon, then face the boss. Pits, live floor tiles, explosive barrels and trains get thicker in the later stages.
+
+Break crates and barrels for food, gold and weapons. HIT swings the one you hold; a knockdown makes you drop it.
 
 - **Lead pipe:** quick and long. Hit twice in rhythm and the second swing smashes foes to the floor.
 - **Baseball bat:** slow, but it breaks guards, sends foes flying into each other and knocks thrown weapons back.

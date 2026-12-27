@@ -50,6 +50,10 @@ A held foe is drawn in its `hurt` frame just behind the hero, so the `grab` fist
 
 The three raw sheets per hero and weapon are described at the top of `assets/generate_armed.py`. For the walk and movement sheets, give the generator the existing frames enlarged five times and ask only for the weapon to be added, so the frames line up. Then run `python3 assets/generate_armed.py`. Poses without a raw sheet keep their packed frames.
 
+## Stage areas
+
+A stage crosses three areas (`areas` in `src/levels.js`). The first uses `near.png`; the others use `near1.png` and `near2.png` over the same sky, skyline and street. To redo one, give the generator the stage's `near.png` as the style reference and ask for a 3:1 strip on one ground line with a transparent sky, no lettering, and the same full-height pillar at both ends: the strip repeats, and the pillar hides the join with the area before. Save it as `assets/raw/area_<stage>_<1|2>.png` (not committed), then run `python3 assets/prepare_areas.py`.
+
 ## Stage landmarks
 
 Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Generate them with the stage's `near.png` as the style reference: one object in side view, base flat, no lettering (the game writes it on blank plates with `pixelText`), on flat magenta. Save as `assets/raw/landmark_<stage>_<0|1>.png` (not committed), then run `python3 assets/generate_landmarks.py` and `python3 assets/gen_art.py`. The first keys, scales and animates the raw art into `assets/sprites/landmarks/`; its crop boxes are in raw or output pixels, so check them after replacing an image.

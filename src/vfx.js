@@ -31,7 +31,7 @@ function stamp(name, colors, x, y, frame, facing = 1, size = '') {
 }
 const LARGE = '_large', SMALL = '_small', TINY = '_tiny';
 
-const heroSpecials = { rivet: ['sweep', palettes.piston], nika: ['gale', palettes.gale], goran: ['cyclone', palettes.lariat] };
+const heroSpecials = { rivet: ['sweep', palettes.piston], nika: ['windmill', palettes.gale], goran: ['cyclone', palettes.lariat] };
 
 export const strikeColors = {
   rivet: ['#ff6526', '#ffbc38', '#fff6c4'],
@@ -79,6 +79,35 @@ function ribbon(sprite, pose, cel) {
   return art;
 }
 
+// Arc centres relative to the planted foot, for the regular and larger gold slashes.
+const windmill = [
+  [8, -48, 16, -53], [18, -43, 23, -46], [26, -29, 33, -28], [21, -20, 26, -17],
+  [4, -17, 5, -14], [-16, -18, -20, -15], [-24, -30, -30, -30], [-19, -42, -24, -45],
+];
+const kickFlash = [[20, -55], [38, -24], [42, -24], [45, -24]];
+
+function spinKick(actor, back, front, name, colors, size) {
+  const { move, tick } = actor.attack;
+  // Contact is phase 2. The team super plays the six poses just once.
+  let phase;
+  if (move.frames) {
+    const last = move.frames.at(-1);
+    phase = tick < last ? (tick - move.frame + 2) % 8 : tick - last + 2;
+  } else {
+    phase = Math.floor(tick * 12 / move.duration) - 2;
+  }
+  if (phase < 0 || phase >= 8) return;
+  const way = actor.facing;
+  function blade(index) {
+    const [x, y, sx, sy] = windmill[index];
+    return stamp(name, colors, way * (size ? sx : x), size ? sy : y, index, way, size);
+  }
+  back.push(blade((phase + 4) % 8));
+  front.push(blade(phase));
+  const flash = kickFlash[phase - 1];
+  if (flash) front.push(stamp('flash', colors, way * flash[0], flash[1], phase - 1, way));
+}
+
 // Effects for an actor, as sprites centred on screen offsets from its feet; `back` ones draw behind it.
 export function actorVfx(actor, tick) {
   const back = [], front = [];
@@ -109,8 +138,7 @@ export function actorVfx(actor, tick) {
         back.push(stamp(name, swatch, -way * 24, -32, Math.floor(swing / 3) + 2, -way, size));
       }
     } else if (actor.sprite === 'nika') {
-      back.push(stamp(name, swatch, 0, -36, beat + 2, way, size));
-      front.push(stamp(name, swatch, 0, -20, beat, way, size));
+      spinKick(actor, back, front, name, swatch, size);
     } else {
       back.push(stamp(name, swatch, 0, move.superFree ? -36 : -32, beat, way, size));
       front.push(stamp(name, colors, 0, -14, beat + 2, way, SMALL));

@@ -376,6 +376,44 @@ test('strike ribbons mirror at contact, clear on recovery and leave charge tells
   }
 });
 
+test('Nika’s windmill follows the kick through both layers, not the world clock', () => {
+  const hero = makeHero(0, 184, 'nika');
+  const move = heroes.nika.special;
+  const at = (tick, clock = 0, special = move) => {
+    hero.attack = { move: special, tick };
+    return actorVfx(hero, clock);
+  };
+  const cycle = new Set();
+  assert.deepEqual(at(move.frame - 3), { front: [], back: [] });
+  for (let tick = 4; tick < 12; tick++) {
+    const { back, front } = at(tick);
+    assert.equal(back.length, 1);
+    assert.equal(front.length, tick >= 5 && tick <= 8 ? 2 : 1);
+    assert.equal(back[0].art, at(tick + 4).front[0].art);
+    cycle.add(front[0].art);
+  }
+  assert.equal(cycle.size, 8);
+  for (const tick of move.frames) {
+    const [kick, flash] = at(tick).front;
+    assert.equal(kick.art, at(move.frame, 123).front[0].art);
+    assert.equal(flash.x, 38);
+    assert.ok(at(tick + 2).back[0].y < kick.y);
+    assert.equal(at(tick + 4).front.length, 1);
+  }
+  const [normal] = at(move.frame).front;
+  const [gold] = at(move.frame, 0, { ...move, superFree: true }).front;
+  assert.ok(gold.art.width > normal.art.width);
+  const team = { pose: 'special', duration: 20, cost: move.cost };
+  assert.equal(at(7, 0, team).front[0].art, normal.art);
+  assert.deepEqual(at(19, 0, team), { front: [], back: [] });
+  hero.facing = -1;
+  const [mirrored, flash] = at(move.frame).front;
+  assert.equal(mirrored.facing, -1);
+  assert.equal(mirrored.x, -normal.x);
+  assert.equal(flash.x, -38);
+  assert.deepEqual(at(move.duration - 1), { front: [], back: [] });
+});
+
 test('hero specials and every enemy and boss attack have a VFX sprite', () => {
   const count = actor => {
     const { back, front } = actorVfx(actor, 12);

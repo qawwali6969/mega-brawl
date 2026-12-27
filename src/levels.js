@@ -140,4 +140,4 @@ export const stages = [
       { at: 2480, waves: [['ronin','lasher'],['ronin','heavy','thrower']], relay: true, elite: 'ronin' },{ at: 3190, waves: [['boss']] }] },
 ];
 
-export const areaAt = (stage, x) => Math.max(0, stage.areas.findLastIndex(area => x >= area.at));
+export const areaAt = (stage, x) => Math.max(0, stage.areas.filter(area => x >= area.at).length - 1);

@@ -5,6 +5,18 @@ import { pixelText } from './pixels.js';
 export const SEGA_TICKS = 156;
 export const BOOT_TICKS = SEGA_TICKS + 142;
 const segaWidth = 184, segaHeight = 48, segaFrames = 24;
+// The small print above the wordmark.
+const not = [
+  '..................##..',
+  '..................##..',
+  '######...######..#####',
+  '#######.########.#####',
+  '##...##.##....##..##..',
+  '##...##.##....##..##..',
+  '##...##.##....##..##..',
+  '##...##.########..####',
+  '##...##..######....###',
+];
 
 async function load(file) {
   const image = new Image();
@@ -21,7 +33,10 @@ export async function loadBootArt() {
 function drawSega(ctx, tick, image) {
   if (!image) return;
   const index = Math.max(0, Math.min(segaFrames - 1, Math.floor((tick - 16) / 4)));
-  ctx.drawImage(image, index * segaWidth, 0, segaWidth, segaHeight, (VIEW_W - segaWidth) >> 1, 88, segaWidth, segaHeight);
+  const left = (VIEW_W - segaWidth) >> 1;
+  ctx.fillStyle = '#0049b6';
+  not.forEach((row, y) => [...row].forEach((dot, x) => { if (dot === '#') ctx.fillRect(left + 2 + x, 74 + y, 1, 1); }));
+  ctx.drawImage(image, index * segaWidth, 0, segaWidth, segaHeight, left, 88, segaWidth, segaHeight);
 }
 
 function drawQawwali(ctx, tick, logo) {

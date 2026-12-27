@@ -525,7 +525,9 @@ export function updateProjectile(world, projectile) {
     // Actor and prop collision heights start at their feet, below the drawn knife.
     const attacker = { ...projectile, z: projectile.z - 23 };
     const { move } = projectile;
-    return !world.enemies.some(enemy => damage(world, attacker, enemy, move))
+    const struck = world.enemies.some(enemy => damage(world, attacker, enemy, move));
+    if (struck) noteSwing(projectile.by ?? world.hero, move, false);
+    return !struck
       && !world.props.some(prop => hitProp(world, attacker, prop, move))
       && !hitExplosiveBarrel(world, attacker, move);
   }

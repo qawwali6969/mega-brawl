@@ -1103,8 +1103,8 @@ function encounters() {
     }
     return;
   }
-  if (lock.rush) lock.rush--;
   const nextWave = lock.wave + 1 < lock.zone.waves.length;
+  if (lock.rush && (nextWave || world.enemies.some(enemy => enemy.hp > 0))) lock.rush--;
   if (world.enemies.length > (nextWave && lock.zone.relay ? 1 : 0)) return;
   if (++lock.delay < (nextWave ? waveGap : 27)) return;
   if (++lock.wave < lock.zone.waves.length) {

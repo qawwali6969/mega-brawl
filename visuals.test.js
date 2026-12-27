@@ -146,7 +146,7 @@ test('boot sweeps the SEGA wordmark, then animates the QAWWALI splash and fades 
   const art = { sega: {}, qawwali: {} };
   const sprites = [], sweep = [], frames = [];
   const ctx = {
-    save: empty, restore: empty,
+    save: empty, restore: empty, fillRect: empty,
     drawImage(source, ...args) {
       if (source === art.sega) return sweep.push(args);
       if (source !== art.qawwali) return sprites.push(args);

@@ -71,6 +71,18 @@ test('a charged step cannot cross a point-blank target in an adjacent lane', () 
   }
 });
 
+test('a jumper above the hitbox does not stop a lunge short of a grounded foe', () => {
+  const jumper = makeEnemy('jumper', 104, 184, 0, -1);
+  Object.assign(jumper, { mode: 'leap', z: 40 });
+  const foe = makeEnemy('heavy', 148, 184, 0, -1);
+  const world = arena([jumper, foe]);
+  const { power } = heroes.rivet;
+  world.hero.attack = { move: power, tick: 0, hit: new Set() };
+  heroFrames(world, power.frame);
+  assert.equal(jumper.hp, jumper.maxHP);
+  assert.equal(foe.hp, foe.maxHP - power.damage);
+});
+
 test('up launches high and down sweeps a wider lane, with matching contact sparks', () => {
   for (const [kind, { upper, low }] of Object.entries(heroes)) {
     for (const [direction, move, height] of [['up', upper, 38], ['down', low, 8]]) {

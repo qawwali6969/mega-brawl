@@ -285,7 +285,7 @@ test('each hero is drawn seated on the riderless hoverbike, through jumps and hi
     Object.assign(bonus.players[0], { z: 20, iframes: 50 });
     bonus.tick = 108;
     const drawn = [];
-    const ctx = new Proxy({ drawImage: (...args) => drawn.push({ args, filter: ctx.filter }) },
+    const ctx = new Proxy({ drawImage: (...args) => drawn.push({ args, light: ctx.globalCompositeOperation }) },
       { get: (target, key) => target[key] ?? (() => {}) });
     drawBonus(ctx, bonus);
     const find = name => drawn.findIndex(({ args }) => args.slice(1, 5).join() === frame(name).slice(0, 4).join());
@@ -295,8 +295,7 @@ test('each hero is drawn seated on the riderless hoverbike, through jumps and hi
     assert.ok(bike >= 0 && rider === bike + 1, sprite);
     const origin = ({ args }, [, , , , ax, ay]) => [args[5] + ax, args[6] + ay];
     assert.deepEqual(origin(drawn[rider], frame('rider_' + sprite)), origin(drawn[bike], frame('bike', bonus.tick >> 2 & 3)));
-    assert.equal(drawn[rider].filter, drawn[bike].filter);
-    assert.match(drawn[rider].filter, /brightness/);
+    assert.deepEqual(drawn.slice(bike, bike + 4).map(({ light }) => light), ['source-over', 'source-over', 'lighter', 'lighter']);
   }
 });
 

@@ -1,7 +1,7 @@
 # mega-brawl
 Mega Brawl 16-bit beat 'em up web game (GitHub Pages)
 
-Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the card again or press HIT. In a fight, press anywhere in the lower left and drag to move: the stick appears under your thumb. Use the buttons on the right to hit, jump, dodge and use your fighter's special. Turning the screen upright pauses an active fight until you rotate back.
+Play in landscape. On touchscreens, tap to start, choose a fighter, then tap the card again or press HIT. In a fight, press anywhere in the lower left and drag to move: the stick appears under your thumb. Use the buttons on the right to hit, jump, dodge and use your fighter's special. HIT is in the corner with DODGE to its left, JUMP on the diagonal and SPEC above. In the pause menu, BUTTONS switches between the arc, a gamepad-style diamond and the classic order, and JUMP / DODGE swaps those two; both are remembered. Turning the screen upright pauses an active fight until you rotate back.
 
 Keyboard: Enter to start, arrows or WASD to move, J/Z to hit, Space/K/X to jump, Shift/U to dodge, L/V for special, and P/Esc to pause. Dodge just before a hit lands for a PERFECT dodge: time slows and your super meter fills. Keep hitting for a four-hit combo. Tap left or right twice, then hit, for a dash attack. Walk into a foe to grab, then hit to throw them into the crowd; keep holding toward them to land two close strikes first. Boss dialogue advances with hit, jump, special, Enter, gamepad Start or a tap.
 
@@ -16,6 +16,8 @@ Break crates and barrels for weapons. HIT swings the one you hold; a knockdown m
 Each new life drops in from above: the landing knocks down every enemy on screen, and you can't be hurt for three seconds after it.
 
 Lost all three lives? A **CONTINUE?** countdown runs from 9. Hit, Jump, Special, Enter or Start drops in a coin, and the same button again puts you back in the fight with three fresh lives. You can also tap or click INSERT COIN and CONTINUE, or add coins with 5 or gamepad Select. Dodge or Backspace skips a number. Continuing resets the score; the high-score table counts your best single credit.
+
+Vary your attacks: after six plain HITs in a row, foes and bosses facing you start to block and answer back. Repeating the same directional strike is read even sooner. A grab, throw, jump kick, dash attack, special or perfect dodge makes you hard to read again. Captains (gold ring, last wave of some fights) read you after four, and drop food. Some fights show a SPEED BONUS timer: clear them in time for points and gold.
 
 Four enemies need their own answer:
 
@@ -50,6 +52,8 @@ Press **2–3 PLAYER CO-OP** on the title screen (or gamepad Select). Each playe
 - **Team Special:** Use your specials almost together while standing near each other to launch a screen-wide Team Super. Ordinary special costs still apply.
 
 Online play uses WebRTC through [PeerJS](https://peerjs.com) 1.5.5 (MIT, vendored in `vendor/`) and its free public signalling server; very strict networks may not be able to connect.
+
+Voices are CC0 recordings, listed in [assets/audio/CREDITS.md](assets/audio/CREDITS.md).
 
 Drawing or adding sprites: see [assets/SPRITES.md](assets/SPRITES.md).
 

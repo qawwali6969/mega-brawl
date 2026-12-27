@@ -1,4 +1,4 @@
-import { VIEW_H, VIEW_W } from './levels.js';
+import { MIN_VIEW_W, VIEW_H, VIEW_W } from './levels.js';
 import { artReady, frame, image, meter, panel, spr, tile, veil } from './art.js';
 import { pixelText } from './pixels.js';
 import { fillShakeGap, makeShake, startShake, updateShake } from './shake.js';
@@ -305,18 +305,27 @@ function shadow(ctx, x, y, w) {
   ctx.drawImage(image, sx, sy, sw, sh, Math.round(x - w / 2), Math.round(y - 4), w, 9);
 }
 
+// The course is played on the original 320 columns; the scenery runs on past both sides of them.
+const side = () => (VIEW_W - MIN_VIEW_W) >> 1;
+function backdrop(ctx, name) {
+  spr(ctx, name, 0, 0);
+  if (!side()) return;
+  spr(ctx, name, 0, 0, { flip: true });
+  spr(ctx, name, MIN_VIEW_W * 2, 0, { flip: true });
+}
+
 function garage(ctx, tick) {
-  spr(ctx, 'garage', 0, 0);
+  backdrop(ctx, 'garage');
   center(ctx, 'MIDNIGHT', 50, '#ff9377', 2);
   center(ctx, 'MOTOR WORKS', 70, tick % 87 > 82 ? '#b96984' : '#ffa9b0');
 }
 
 function highway(ctx, bonus) {
   const scroll = bonus.distance;
-  spr(ctx, 'highway_sky', 0, 0);
-  tile(ctx, 'highway_far', 0, 12, VIEW_W, scroll * .25);
-  tile(ctx, 'highway_rail', 0, 66, VIEW_W, scroll * .8);
-  tile(ctx, 'highway_road', 0, ROAD_TOP, VIEW_W, scroll);
+  backdrop(ctx, 'highway_sky');
+  tile(ctx, 'highway_far', -side(), 12, VIEW_W, scroll * .25 - side());
+  tile(ctx, 'highway_rail', -side(), 66, VIEW_W, scroll * .8 - side());
+  tile(ctx, 'highway_road', -side(), ROAD_TOP, VIEW_W, scroll - side());
 }
 
 function drawCar(ctx, bonus, fighter) {
@@ -365,9 +374,9 @@ function drawBike(ctx, bonus) {
   }
   const gaps = bonus.obstacles.filter(o => o.kind === 'gap');
   for (const gap of gaps) {
-    if (gap.x <= 316) spr(ctx, 'road_gap', gap.x, ROAD_TOP);
+    if (gap.x <= 316 + side()) spr(ctx, 'road_gap', gap.x, ROAD_TOP);
   }
-  const actors = [...bonus.obstacles.filter(o => o.kind !== 'gap' && o.x <= 316)
+  const actors = [...bonus.obstacles.filter(o => o.kind !== 'gap' && o.x <= 316 + side())
     .map(o => ({ ...o, y: LANES[o.lane] })),
     ...bonus.players.filter(p => p.shields)].sort((a, b) => a.y - b.y);
   for (const p of actors) {
@@ -383,18 +392,21 @@ function drawBike(ctx, bonus) {
     }
     if (!gaps.some(gap => Math.abs(gap.x - p.x) < GAP_SHADOW_HALF)) shadow(ctx, p.x, p.y + 3, 86);
     const altitude = Math.round(p.z) + (bonus.tick % 12 < 6 ? 1 : 0);
-    if (p.iframes > 40 && bonus.tick % 6 < 3) ctx.filter = 'brightness(2.4)';
-    else if (p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
+    const flash = p.iframes > 40 && bonus.tick % 6 < 3;
+    if (!flash && p.iframes && bonus.tick % 8 < 4) ctx.globalAlpha = .45;
     const step = (bonus.tick >> 2) % 4;
     const changing = p.y !== LANES[p.lane];
-    spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: changing ? 12 : step });
-    spr(ctx, 'rider_' + p.sprite, p.x, p.y + 2 - altitude);
-    ctx.filter = 'none';
+    for (let pass = 0; pass < (flash ? 2 : 1); pass++) {
+      ctx.globalCompositeOperation = pass ? 'lighter' : 'source-over';
+      spr(ctx, 'bike', p.x, p.y + 2 - altitude, { index: changing ? 12 : step });
+      spr(ctx, 'rider_' + p.sprite, p.x, p.y + 2 - altitude);
+    }
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     spr(ctx, 'arrow', p.x - 30, Math.max(47, p.y - 72 - altitude), { tint: colors[p.slot] });
     if (p.swing) spr(ctx, 'fx_sweep_gold', p.x + 34, p.y - 30 - altitude, { index: Math.floor((12 - p.swing) / 3) });
   }
-  tile(ctx, 'highway_near', 0, 200, VIEW_W, bonus.distance);
+  tile(ctx, 'highway_near', -side(), 200, VIEW_W, bonus.distance - side());
   drawWarnings(ctx, bonus);
 }
 
@@ -421,11 +433,11 @@ function drawEffects(ctx, bonus) {
 }
 
 function hud(ctx, bonus, fade) {
-  panel(ctx, 'panel', 0, 207, 320, 17);
+  panel(ctx, 'panel', -side(), 207, VIEW_W, 17);
   if (bonus.kind === 'car') center(ctx, 'ATTACK / JUMP ATTACK / SPECIAL', 212, '#d4b3c9');
   else center(ctx, 'CHANGE LANES / JUMP / ATTACK', 212, '#c0b8de');
   ctx.globalAlpha = fade;
-  panel(ctx, 'panel', 0, 0, 320, 40);
+  panel(ctx, 'panel', -side(), 0, VIEW_W, 40);
   label(ctx, 'BONUS STAGE', 10, 8, gold);
   label(ctx, title[bonus.kind], 10, 22);
   label(ctx, 'PTS ' + bonus.points, 309, 8, gold, 1, 'right');
@@ -457,12 +469,13 @@ export function drawBonus(ctx, bonus, fighter, paused = false) {
   ctx.imageSmoothingEnabled = false;
   veil(ctx, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
-  ctx.translate(0, shakeY);
+  ctx.translate(side(), shakeY);
   if (bonus.kind === 'car') drawCar(ctx, bonus, fighter);
   else drawBike(ctx, bonus);
   drawEffects(ctx, bonus);
   ctx.restore();
   fillShakeGap(ctx, shakeY, VIEW_W, VIEW_H);
+  ctx.translate(side(), 0);
   // A rider jumping behind the top bar stays visible through it.
   hud(ctx, bonus, bonus.kind === 'hoverbike' && bonus.players.some(p => p.shields && p.y - p.z < 110) ? .55 : 1);
   if (bonus.phase === 'intro' || bonus.phase === 'result') {

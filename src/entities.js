@@ -1,5 +1,6 @@
-import { TOP, BOTTOM, VIEW_W } from './levels.js';
+import { TOP, BOTTOM, VIEW_W, ARENA_L, ARENA_R } from './levels.js';
 import { difficultyFor, enemyTicks } from './modes.js';
+import { isRepeat, noteSwing, readsCombo } from './variety.js';
 
 const stats = {
   brawler: { hp: 30, speed: .88, range: 19, tell: 18 },
@@ -206,7 +207,7 @@ export function targetFor(world, enemy) {
 export function actorXBounds(world, actor) {
   const margin = spriteInset(actor);
   // Co-op heroes share one screen, so nobody can walk out of view.
-  return world.lock || (actor.hero && world.heroes?.length > 1) ? [world.camera + margin, world.camera + VIEW_W - margin]
+  return world.lock || (actor.hero && world.heroes?.length > 1) ? [world.camera + ARENA_L + margin, world.camera + VIEW_W - ARENA_R - margin]
     : [margin, world.stage.length - margin];
 }
 function limitX(world, actor, x) {
@@ -335,6 +336,7 @@ function slipHit(world, attacker, target, move) {
   // Standing flames are not a timed hit, so rolling through them earns nothing.
   if (move === strikes.fire || !target.dodge || target.perfect || DODGE_TICKS - target.dodge > PERFECT_TICKS || !intersects(attacker, target, move)) return;
   target.perfect = true;
+  target.mash = 0;
   target.superMeter = Math.min(target.maxSuper, target.superMeter + PERFECT_CHARGE);
   world.slowMo = Math.max(world.slowMo ?? 0, 18);
   world.particle('label', target.x, target.y, 54, 'PERFECT!');
@@ -379,12 +381,15 @@ function damage(world, attacker, target, move) {
   if (target.hp <= 0 || target.invuln || target.attack?.move.immune
     || (!move.team && ((target.down && !juggle) || !intersects(attacker, target, move)))) return false;
   const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
-  const guarding = !juggle && (target.kind === 'blocker' || target.mode === 'guard' || target.mode === 'parry') &&
+  const plain = attacker.hero && heroes[attacker.sprite].combo.includes(move);
+  const read = !juggle && attacker.hero && isRepeat(attacker, move, plain) && readsCombo(world, attacker, target, plain);
+  const guarding = read || !juggle && (target.kind === 'blocker' || target.mode === 'guard' || target.mode === 'parry') &&
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
-  if (guarding && !move.launch && !move.pierce) {
+  if (guarding && (read || !move.launch && !move.pierce)) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
     world.impact(target.x, target.y, target.z + 23, 'block', 3, 'guard', way);
     if (target.mode === 'parry' && attacker.hero) counter(world, target);
+    else if (read) riposte(world, target, attacker);
     return true;
   }
   const amount = target.hero ? Math.round(move.damage * difficultyFor(world.difficulty).damage) : move.damage;
@@ -528,7 +533,7 @@ export function updateProjectile(world, projectile) {
   const miss = () => {
     if (owner === 'hero' && sprite === 'knife' && projectile.move === weapons.knife) {
       world.sound('drop');
-      (world.drops ??= []).push({ x: clamp(x, ...(world.lock ? [world.camera + 34, world.camera + VIEW_W - 34] : [34, world.stage.length - 34])), y, sprite, age: 0, uses: 1 });
+      (world.drops ??= []).push({ x: clamp(x, ...(world.lock ? [world.camera + ARENA_L + 34, world.camera + VIEW_W - ARENA_R - 34] : [34, world.stage.length - 34])), y, sprite, age: 0, uses: 1 });
     }
     return false;
   };
@@ -538,7 +543,9 @@ export function updateProjectile(world, projectile) {
     // Actor and prop collision heights start at their feet, below the drawn knife.
     const attacker = { ...projectile, z: projectile.z - 23 };
     const { move } = projectile;
-    return !world.enemies.some(enemy => damage(world, attacker, enemy, move))
+    const struck = world.enemies.some(enemy => damage(world, attacker, enemy, move));
+    if (struck) noteSwing(projectile.by ?? world.hero, move, false);
+    return !struck
       && !world.props.some(prop => hitProp(world, attacker, prop, move))
       && !hitExplosiveBarrel(world, attacker, move);
   }
@@ -585,6 +592,7 @@ function heroAttack(world, hero, move, hit) {
   for (const hazard of world.hazards ?? []) {
     if (hazard.type === 'explosiveBarrel' && connectsBarrel(hero, hazard, move) && primeBarrel(world, hazard)) connected = true;
   }
+  if (connected) noteSwing(hero, move, heroes[hero.sprite].combo.includes(move));
   if (connected && move.cost) world.callout?.('BOOM!', hero.x + hero.facing * 26, hero.y, 46);
   return connected;
 }
@@ -822,6 +830,7 @@ function strikeHeld(world, hero, move) {
   target.hp = Math.max(0, target.hp - move.damage);
   Object.assign(target, { hitFlash: 5, reaction: 'gut' });
   hero.grab.hits++;
+  noteSwing(hero, move, false);
   hero.grab.timer = Math.max(hero.grab.timer, 45);
   world.focusOn?.(target);
   world.registerHit(hero);
@@ -843,6 +852,7 @@ function throwTarget(world, hero, move) {
   const { target } = hero.grab;
   const way = hero.facing * move.side;
   releaseGrab(hero);
+  noteSwing(hero, move, false);
   // A suplex lands the body close behind the hero, so it can't skip a foe standing there.
   target.x = limitX(world, target, hero.x + way * (move.side < 0 ? GRAB_RANGE : heroes[hero.sprite].hold));
   target.z = 0;
@@ -1203,6 +1213,15 @@ function windup(world, enemy, hero, dx) {
 
 const attacks = { rush: 'rush', dash: 'rush', spin: 'spin', leap: 'jump', skate: 'rush', lunge: 'swing', slam: 'swing' };
 
+const RIPOSTE_TICKS = 13;
+// A foe that has read the hero's combo answers it instead of waiting for a turn.
+function riposte(world, enemy, hero) {
+  world.readCombo?.();
+  if (enemy.mode !== 'approach' && enemy.mode !== 'retreat') return;
+  windup(world, enemy, hero, hero.x - enemy.x);
+  enemy.timer = Math.min(enemy.timer, RIPOSTE_TICKS);
+}
+
 function execute(world, enemy, hero) {
   enemy.mode = enemy.pattern;
   if (attacks[enemy.mode]) world.sound(attacks[enemy.mode]);
@@ -1254,8 +1273,8 @@ function bossVolley(world, enemy, sprite) {
 
 function wallBounce(world, enemy, vx) {
   const margin = spriteInset(enemy);
-  const left = Math.max(margin, world.camera + margin);
-  const right = Math.min(world.stage.length - margin, world.camera + VIEW_W - margin);
+  const left = Math.max(margin, world.camera + ARENA_L + margin);
+  const right = Math.min(world.stage.length - margin, world.camera + VIEW_W - ARENA_R - margin);
   const edge = vx < 0 ? left : right;
   const way = -Math.sign(vx);
   if ((enemy.x - edge) * way > 0) return;
@@ -1399,7 +1418,7 @@ export function updateEnemy(world, enemy, index) {
   if (enemy.mode === 'entry') {
     enemy.x += enemy.facing * 2 * paceScale;
     enemy.pose = walk;
-    if (enemy.boss || (enemy.x > world.camera + 18 && enemy.x < world.camera + VIEW_W - 18)) enemy.mode = 'approach';
+    if (enemy.boss || (enemy.x > world.camera + ARENA_L + 18 && enemy.x < world.camera + VIEW_W - ARENA_R - 18)) enemy.mode = 'approach';
     if (enemy.boss) bounds(world, enemy);
     return;
   }

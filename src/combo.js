@@ -9,7 +9,7 @@ const colors = {
 const timerWidth = 64;
 const center = 48;
 const y = 87;
-export function drawCombo(ctx, sheet, count, timer, playerColor) {
+export function drawCombo(ctx, sheet, count, timer, playerColor, left = 0) {
   const rank = comboRank(count);
   if (!rank) return;
 
@@ -20,6 +20,7 @@ export function drawCombo(ctx, sheet, count, timer, playerColor) {
   const digits = Array.from(String(count), digit => frames?.['digit_' + digit]);
   const label = frames?.label_HITS;
   ctx.save();
+  if (left) ctx.translate(left, 0);
   if (image && badge && label && digits.every(Boolean)) {
     ctx.imageSmoothingEnabled = false;
     const art = playerColor ? tinted(playerColor, image) : image;

@@ -210,6 +210,26 @@ export function drawEnemyFx(ctx, anim, index, x, y, facing = 1) {
   ctx.restore();
 }
 
+const silhouettes = new Map();
+// One frame's shape filled with a colour, for outlines, afterimages and flashes.
+function silhouette(image, [sx, sy, w, h], color) {
+  const key = `${image.src}:${sx}:${sy}:${color}`;
+  let shape = silhouettes.get(key);
+  if (!shape) {
+    shape = document.createElement('canvas');
+    shape.width = w;
+    shape.height = h;
+    const paint = shape.getContext('2d');
+    paint.drawImage(image, sx, sy, w, h, 0, 0, w, h);
+    paint.globalCompositeOperation = 'source-in';
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, w, h);
+    if (silhouettes.size >= 256) silhouettes.delete(silhouettes.keys().next().value);
+    silhouettes.set(key, shape);
+  }
+  return shape;
+}
+
 export function drawActor(ctx, entity, x, y, tick, tint) {
   if (entity.invuln > 0 && !entity.dropping && tick % 6 >= 3 && !entity.boss && !entity.hitFlash
       && entity.pose !== 'dodge' && entity.mode !== 'spawn') return;
@@ -224,21 +244,34 @@ export function drawActor(ctx, entity, x, y, tick, tint) {
   ctx.imageSmoothingEnabled = false;
   ctx.translate(Math.round(x), Math.round(y - entity.z));
   ctx.scale(entity.facing, 1);
+  const outline = color => {
+    const shape = silhouette(image, rect, color);
+    return (dx, dy) => ctx.drawImage(shape, dx - anchor, dy - h + 1, w, h);
+  };
   if (entity.boss && entity.telegraph) {
-    const alpha = ctx.globalAlpha;
+    const alpha = ctx.globalAlpha, edge = outline('#ffb43c');
     ctx.globalAlpha = alpha * (tick % 8 < 4 ? .55 : .3);
-    ctx.filter = 'brightness(0) saturate(100%) invert(78%) sepia(98%) saturate(1448%) hue-rotate(336deg)';
-    draw(2, 0);
-    draw(-2, 0);
-    draw(0, -2);
-    draw(0, 2);
+    for (const [dx, dy] of [[2, 0], [-2, 0], [0, -2], [0, 2]]) edge(dx, dy);
     ctx.globalAlpha = alpha;
-    ctx.filter = 'none';
   }
-  if (tint) ctx.filter = tint;
-  else if (entity.hitFlash > 0) ctx.filter = 'brightness(2.4) contrast(1.2)';
-  else if (entity.mode === 'wind' && entity.timer <= TELL_FLASH) ctx.filter = tick % 4 < 2 ? 'brightness(1.9)' : 'none';
-  else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) ctx.filter = 'brightness(1.35)';
-  draw(0, 0);
+  if (tint) outline(tint)(0, 0);
+  else {
+    draw(0, 0);
+    let glow = 0;
+    if (entity.hitFlash > 0) glow = 1.4;
+    else if (entity.mode === 'wind' && entity.timer <= TELL_FLASH) glow = tick % 4 < 2 ? .9 : 0;
+    else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) glow = .35;
+    // Safari has no canvas filters, so light is added by drawing the frame over itself.
+    ctx.globalCompositeOperation = 'lighter';
+    for (; glow > 0; glow--) {
+      ctx.globalAlpha = Math.min(1, glow);
+      draw(0, 0);
+    }
+    if (entity.hitFlash > 2) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = .45;
+      outline('#fff8e0')(0, 0);
+    }
+  }
   ctx.restore();
 }

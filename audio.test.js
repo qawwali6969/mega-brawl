@@ -99,23 +99,38 @@ test('boot chime only plays when audio is unlocked and unmuted', async () => {
   assert.equal(intervals.size, 0);
 });
 
-test('the SEGA voice waits for its recording, unlocked audio and sound on', async t => {
+test('voices wait for their recording and unlocked audio, and one throat says one thing at a time', async t => {
   const { audio, context, sources } = await audioHarness();
-  const recording = readFileSync(new URL('./assets/audio/sega.wav', import.meta.url));
-  assert.equal(recording.toString('ascii', 8, 12), 'WAVE');
+  const recording = readFileSync(new URL('./assets/audio/voices.mp3', import.meta.url));
   t.mock.method(globalThis, 'fetch', async () => new Response(recording));
   context.decodeAudioData = async file => ({ bytes: file.byteLength });
+  const started = () => sources.filter(({ buffer }) => buffer?.bytes === recording.length).length;
+  assert.equal(audio.sound('voice:rivet.hurt'), false);
   audio.unlockAudio();
-  assert.equal(audio.speak(), undefined);
-  await audio.loadVoice();
-  assert.equal(audio.speak(), undefined);
+  audio.sound('voice:rivet.hurt');
+  assert.equal(started(), 0);
+  await audio.loadVoices();
   context.currentTime = 1;
+  audio.sound('voice:rivet.hurt');
+  audio.sound('voice:rivet.attack');
+  assert.equal(started(), 1);
+  audio.sound('voice:thug.hurt:0.80');
+  audio.sound('voice:rivet.death');
+  assert.equal(started(), 3);
+  assert.equal(audio.sound('voice:nobody.hurt'), false);
+  const [hurt, , death] = sources.filter(({ buffer }) => buffer?.bytes === recording.length);
+  assert.equal(hurt.playing, false, 'a death cuts the hurt cry short');
+  context.currentTime = 1.5;
+  audio.sound('voice:rivet.attack');
+  assert.equal(started(), 3, 'nothing talks over a death');
+  assert.equal(death.playing, true);
+  audio.sound('voice:thug.death');
+  context.currentTime = 1.7;
+  audio.sound('voice:thug.hurt');
+  assert.equal(started(), 5, 'one thug dying does not silence the rest');
   audio.toggleMute();
-  assert.equal(audio.speak(), undefined);
-  audio.toggleMute();
-  const hush = audio.speak();
-  assert.deepEqual(sources.map(({ buffer }) => buffer.bytes), [recording.length]);
-  hush();
+  audio.sound('voice:goran.hurt');
+  assert.equal(started(), 5);
 });
 
 test('menu actions each have their own bleep', async () => {

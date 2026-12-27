@@ -57,6 +57,20 @@ test('each combo steps into contact without pushing through a standing enemy', (
   }
 });
 
+test('a charged step cannot cross a point-blank target in an adjacent lane', () => {
+  for (const facing of [1, -1]) {
+    const foe = makeEnemy('heavy', 100 + facing * 4, 192, 0, -facing);
+    foe.mode = 'approach';
+    const world = arena([foe]);
+    world.hero.facing = facing;
+    const { power } = heroes.rivet;
+    world.hero.attack = { move: power, tick: 0, hit: new Set() };
+    heroFrames(world, power.frame);
+    assert.equal(foe.hp, foe.maxHP - power.damage);
+    assert.ok(foe.vx * facing > 0);
+  }
+});
+
 test('up launches high and down sweeps a wider lane, with matching contact sparks', () => {
   for (const [kind, { upper, low }] of Object.entries(heroes)) {
     for (const [direction, move, height] of [['up', upper, 38], ['down', low, 8]]) {

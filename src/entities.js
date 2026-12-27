@@ -260,8 +260,14 @@ const passing = new Set(['entry', 'spawn', 'rush', 'leap', 'lunge', 'spin', 'ska
 const bodyHalf = enemy => enemy.boss ? 16 : 12;
 const grounded = actor => actor.hp > 0 && !actor.down && !actor.z && !actor.vz;
 
-function slidePastEnemies(world, hero, x, y) {
+function slidePastEnemies(world, hero, x, y, stepDepth = 0) {
   for (const enemy of world.enemies) {
+    // A lunge can reach the next lane. Don't step beyond the target before contact.
+    if (stepDepth && enemy.hp && !enemy.down && enemy.mode !== 'spawn' && !enemy.pitFall
+        && Math.abs(y - enemy.y) <= stepDepth && (enemy.x - x) * hero.facing >= 0
+        && (hero.x - enemy.x) * hero.facing >= 0) {
+      hero.x = x + hero.facing * Math.max(0, Math.abs(x - enemy.x) - bodyHalf(enemy));
+    }
     if (grounded(enemy) && !enemy.held && !enemy.pitFall && !passing.has(enemy.mode)) slidePast(hero, x, y, enemy, bodyHalf(enemy));
   }
 }
@@ -1025,9 +1031,8 @@ export function updateHero(world, held, tap, hero = world.hero) {
       // Plant the foot before checking contact. Even a charged lunge stops at a body or prop.
       if (move.step && attack.tick <= move.frame && attack.tick > move.frame - 2) {
         hero.x += hero.facing * move.step / 2;
-        slidePastEnemies(world, hero, startX, startY);
+        slidePastEnemies(world, hero, startX, startY, move.depth);
         slidePastProps(world, hero, startX, startY);
-        bounds(world, hero);
       }
       if (attack.tick === Math.max(1, move.frame - 2) && !move.toss && move.kind !== 'throw') {
         world.sound(move.launch || move.cost ? 'swing' : 'whoosh');

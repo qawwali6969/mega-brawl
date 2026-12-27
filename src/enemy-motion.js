@@ -62,7 +62,8 @@ export function accentFrame(enemy, frames) {
       break;
     case 'retreat':
       if (kind === 'dasher' && pose === 'cross') return 'brake';
-      if (kind === 'jumper' && pose === 'dive') return 'brake';
+      // Landing zeroes vz before the leap chooses its final pose.
+      if (kind === 'jumper' && pose === 'air') return 'brake';
       break;
     case 'recover':
       if (pattern !== 'guard' && timer <= 8) return 'brake';

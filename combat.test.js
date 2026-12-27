@@ -1769,6 +1769,19 @@ test('enemy accents follow the windup and contact countdown, never covering a hi
   assert.deepEqual(moveFrame(boss, manifest.boss_dock_king, 0), ['crouch', 0]);
 });
 
+test('Jumper settles into recoil on the landing tick before walking away', () => {
+  const { jumper: frames } = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  const jumper = Object.assign(makeEnemy('jumper', 180, 184, 0, -1), {
+    mode: 'leap', pose: 'dive', leapX: -1, leapY: 0, z: 1, vz: -4,
+  });
+  const world = arena([jumper]);
+  updateEnemy(world, jumper, 0);
+  assert.equal(jumper.mode, 'retreat');
+  assert.deepEqual(moveFrame(jumper, frames, 0), ['brake', 0]);
+  updateEnemy(world, jumper, 0);
+  assert.equal(moveFrame(jumper, frames, 1)[0], 'walk');
+});
+
 test('redrawn bosses show their own frames for their signature moves', () => {
   const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
   const boss = (sprite, mode, timer, pose = mode) => ({ kind: 'boss', boss: true, sprite, mode, pose, timer });

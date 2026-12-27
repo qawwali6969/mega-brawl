@@ -71,7 +71,7 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 
 ## Boot and title
 
-`assets/sprites/title` holds the game logo with its shine, and the title key art. To redo one, save the large paintings as `logo.png` (flat magenta background) and `keyart.png` in `assets/raw/title` (not committed), then run `python3 assets/prepare_title.py assets/raw/title`. Voices are packed by `python3 assets/prepare_voices.py`; see `assets/audio/CREDITS.md`.
+`assets/sprites/title` holds the SEGA wordmark sweep, the game logo with its shine, and the title key art. To redo one, save the large paintings as `sega.png`, `logo.png` (flat magenta background) and `keyart.png` in `assets/raw/title` (not committed), then run `python3 assets/prepare_title.py assets/raw/title`. The boot voice in `assets/audio/sega.wav` comes from `python3 assets/generate_voice.py`. Fighter voices are packed by `python3 assets/prepare_voices.py`; see `assets/audio/CREDITS.md`.
 
 ## Touch controls
 

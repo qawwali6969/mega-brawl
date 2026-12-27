@@ -45,6 +45,8 @@ let ambience;
 let noiseBuffer;
 let voiceFile;
 let voices;
+let chantFile;
+let chantVoice;
 const spoken = new Map();
 export let muted = false;
 
@@ -56,6 +58,7 @@ export function unlockAudio() {
     master.gain.value = muted ? 0 : .85;
     master.connect(context.destination);
     decodeVoices();
+    decodeChant();
   }
   if (context.state === 'suspended') context.resume().catch(() => {});
 }
@@ -76,6 +79,37 @@ async function decodeVoices() {
   } catch (error) {
     console.warn('Voices unavailable', error);
   }
+}
+
+export async function loadChant() {
+  const response = await fetch(new URL('../assets/audio/sega.wav', import.meta.url));
+  if (!response.ok) throw new Error('Boot voice returned ' + response.status);
+  chantFile = await response.arrayBuffer();
+  if (context) await decodeChant();
+}
+
+async function decodeChant() {
+  if (!chantFile) return;
+  const file = chantFile;
+  chantFile = undefined;
+  try {
+    chantVoice = await context.decodeAudioData(file);
+  } catch (error) {
+    console.warn('Boot voice unavailable', error);
+  }
+}
+
+// Plays the "SEGA" chant and returns a function that cuts it short, or nothing while it cannot be heard.
+export function chant() {
+  // A cold audio device reports "running" for up to two seconds before its clock moves.
+  if (muted || !chantVoice || context.state !== 'running' || context.currentTime < .1) return;
+  const source = context.createBufferSource();
+  const level = context.createGain();
+  source.buffer = chantVoice;
+  level.gain.value = .75;
+  source.connect(level).connect(master);
+  source.start(context.currentTime);
+  return () => level.gain.setTargetAtTime(0, context.currentTime, .02);
 }
 
 const VOICE_GAP = .16, VOICE_FADE = .03;

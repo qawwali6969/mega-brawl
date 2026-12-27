@@ -866,7 +866,7 @@ function layoutView() {
   setView({
     width: wanted, safeLeft: parseFloat(style.getPropertyValue('--safe-left')) * scale || 0,
     safeRight: parseFloat(style.getPropertyValue('--safe-right')) * scale || 0,
-    thumbs: touchScreen.matches && !screen.hasAttribute('data-gamepad') ? 120 : 0,
+    thumbs: touchScreen.matches && (!screen.hasAttribute('data-gamepad') || screen.hasAttribute('data-touch-player')) ? 120 : 0,
     arena: host ? host.edges : undefined,
   });
   pauseWidth = Math.ceil((Math.max(34, Math.min(44, height * .1)) + 8) * scale);
@@ -2253,7 +2253,11 @@ function render() {
     leaveButton.hidden = (!coop && !bonusPractice) || mode === 'lobby';
   }
   // Someone playing by touch beside the pads keeps the on-screen controls.
-  screen.toggleAttribute('data-touch-player', coop?.type === 'local' && coop.players.some(player => player.id === 'keys'));
+  const touchPlayer = coop?.type === 'local' && coop.players.some(player => player.id === 'keys');
+  if (screen.hasAttribute('data-touch-player') !== touchPlayer) {
+    screen.toggleAttribute('data-touch-player', touchPlayer);
+    layoutView();
+  }
   lobby.render(lobbyModel());
   if (mode === 'power') return centred(powerScreen);
   if (mode === 'boot') return drawBoot(ctx, bootTick, bootArt);

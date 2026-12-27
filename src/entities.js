@@ -164,7 +164,7 @@ const breathing = tick => tick % 40 < 20 ? 'idle' : 'breath';
 
 export function makeHero(x, y, kind = 'rivet') {
   return {
-    ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: 0,
+    ...base(x, y), hero: true, sprite: kind, hp: 100, maxHP: 100, chain: 0, chainTimer: 0, queued: [],
     jumpBuffer: 0, landing: 0, airUsed: false, grab: null, expiredGrabs: new Set(),
     dodge: 0, dodgeCooldown: 0, dodgeDir: 1, steer: 0, tapDir: 0, tapTimer: 0, dashTimer: 0, weapon: null, superMeter: 0, maxSuper: SUPER_MAX,
     reviveTimer: 0, reviveProgress: 0,
@@ -391,7 +391,7 @@ function damage(world, attacker, target, move) {
   const freeze = hitstop(move, target);
   if (!armor) {
     target.attack = null;
-    target.queued = 0;
+    target.queued = [];
     target.vy = 0;
     target.telegraph = false;
     if (!target.hero) {
@@ -679,7 +679,8 @@ function startSpecial(world, hero) {
   releaseGrab(hero);
   if (superFree) hero.superMeter = 0;
   else hero.hp -= special.cost;
-  hero.queued = hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
+  hero.queued.length = 0;
+  hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
   hero.attack = { move: superFree ? { ...special, superFree } : special, tick: 0, hit: new Set() };
   if (world.heroes?.length > 1) hero.specialTick = world.tick;
   world.particle('label', hero.x, hero.y, 42, superFree ? 'SUPER!' : '-' + special.cost + ' HP');
@@ -705,7 +706,8 @@ export function updateTeamSpecial(world) {
       releaseGrab(hero);
       hero.specialTick = undefined;
       hero.invuln = Math.max(hero.invuln, 90);
-      hero.queued = hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
+      hero.queued.length = 0;
+      hero.chain = hero.chainTimer = hero.landing = hero.jumpBuffer = 0;
       hero.pose = 'special';
       hero.attack = { move: { pose: 'special', duration: 20, cost: heroes[hero.sprite].special.cost }, tick: 0, hit: new Set() };
     }
@@ -876,7 +878,8 @@ function startDodge(world, hero, direction) {
   hero.invuln = Math.max(hero.invuln, DODGE_TICKS);
   hero.attack = null;
   hero.vy = 0;
-  hero.vx = hero.queued = hero.landing = hero.jumpBuffer = 0;
+  hero.queued.length = 0;
+  hero.vx = hero.landing = hero.jumpBuffer = 0;
   world.particle('dust', hero.x, hero.y, 1);
   world.particle('label', hero.x, hero.y, 38, 'DODGE');
   world.sound('dodge');
@@ -976,14 +979,17 @@ export function updateHero(world, held, tap, hero = world.hero) {
     if (tap('special')) startSpecial(world, hero);
     const late = lateRecovery && !hero.attack.move.cost;
     if (tap('jump')) hero.jumpBuffer = 6;
-    hero.queued = Math.min(3, hero.queued + Number(tap('attack')));
+    // Preserve each tap's vertical move, but allow turning around until the strike begins.
+    const presses = Number(tap('attack'));
+    for (let i = 0; i < presses && hero.queued.length < 3; i++) hero.queued.push(y);
     if (hero.grab && !hero.attack) {
       if (hero.jumpBuffer) releaseGrab(hero);
-      else if (hero.queued) {
+      else if (hero.queued.length) {
         // Holding toward the foe strikes in the clinch; otherwise, or after two strikes, throw.
         const { knee, throw: toss } = heroes[hero.sprite];
         const move = x === hero.facing && hero.grab.hits < GRAB_HITS ? knee : toss;
-        hero.queued = move === knee ? hero.queued - 1 : 0;
+        if (move === knee) hero.queued.shift();
+        else hero.queued.length = 0;
         hero.attack = { move, tick: 0, hit: new Set() };
       } else if (!--hero.grab.timer) {
         hero.expiredGrabs.add(hero.grab.target);
@@ -998,9 +1004,8 @@ export function updateHero(world, held, tap, hero = world.hero) {
       hero.vz = 5.65;
       world.sound('jump');
     }
-    if (hero.queued && !hero.grab && !hero.attack && !hero.landing && !hero.airUsed) {
-      hero.queued--;
-      startAttack(world, hero, y);
+    if (hero.queued.length && !hero.grab && !hero.attack && !hero.landing && !hero.airUsed) {
+      startAttack(world, hero, hero.queued.shift());
     }
     if (hero.jumpBuffer) hero.jumpBuffer--;
     if (hero.attack?.move === charge) {
@@ -1016,7 +1021,7 @@ export function updateHero(world, held, tap, hero = world.hero) {
       const { move } = attack;
       hero.pose = move.pose;
       attack.tick++;
-      if (attack.canCharge && (!held('attack') || hero.queued || hero.weapon)) attack.canCharge = false;
+      if (attack.canCharge && (!held('attack') || hero.queued.length || hero.weapon)) attack.canCharge = false;
       // Plant the foot before checking contact. Even a charged lunge stops at a body or prop.
       if (move.step && attack.tick <= move.frame && attack.tick > move.frame - 2) {
         hero.x += hero.facing * move.step / 2;

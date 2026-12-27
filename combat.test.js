@@ -253,7 +253,19 @@ test('three taps 50ms apart are retained and a queued cross honors held directio
   assert.equal(right.hp, 66 - 9);
   assert.equal(left.hp, 66 - 12 - 13);
   assert.equal(world.hero.chain, 3);
-  assert.equal(world.hero.queued, 0);
+  assert.equal(world.hero.queued.length, 0);
+});
+
+test('buffered up and down taps retain their own direction through recovery', () => {
+  const world = arena();
+  const press = new Map([[0, 'attack']]);
+  heroFrames(world, 8, press);
+  heroFrames(world, 1, press, key => key === 'up');
+  heroFrames(world, 1, press, key => key === 'down');
+  heroFrames(world, heroes.rivet.combo[0].duration - 9);
+  assert.equal(world.hero.pose, 'upper');
+  heroFrames(world, heroes.rivet.upper.duration);
+  assert.equal(world.hero.pose, 'low');
 });
 
 test('apex crossover misses the body and rear while connecting ahead of either foot', () => {

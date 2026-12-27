@@ -42,7 +42,7 @@ export function accentFrame(enemy, frames) {
     }
     case 'rush':
     case 'dash':
-      if (timer <= 4) return mode === 'rush' ? 'brake' : undefined;
+      if (mode === 'dash' && timer <= 4) break;
       if (timer <= 21 && timer % 10 < 5) return 'drive';
       break;
     case 'lunge':
@@ -54,13 +54,14 @@ export function accentFrame(enemy, frames) {
       if (!boss && timer % 8 < 4) return 'drive';
       break;
     case 'skate':
-      if (timer <= 4) return 'brake';
+      if (timer <= 30 && timer > 26) return 'brake';
       if (timer > 38 && timer <= 58 && timer % 10 < 5) return 'drive';
       break;
     case 'leap':
       if (!boss && pose === 'dive' && enemy.vz > -3) return 'drive';
       break;
     case 'retreat':
+      if (kind === 'dasher' && pose === 'cross') return 'brake';
       if (kind === 'jumper' && pose === 'dive') return 'brake';
       break;
     case 'recover':

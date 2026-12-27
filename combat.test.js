@@ -1759,6 +1759,11 @@ test('enemy accents follow the windup and contact countdown, never covering a hi
   assert.notEqual(at('lasher', 'lash', 7, 'follow')[0], 'drive');
   assert.deepEqual(at('skater', 'strike', 12), ['attack', 5]);
   assert.deepEqual(at('skater', 'skate', 54), ['drive', 0]);
+  for (let timer = 64; timer > 0; timer--) {
+    assert.equal(at('skater', 'skate', timer)[0] === 'brake', timer <= 30 && timer > 26, 'skate ' + timer);
+  }
+  assert.deepEqual(at('dasher', 'rush', 3), ['drive', 0]);
+  assert.deepEqual(at('dasher', 'retreat', 30, 'cross'), ['brake', 0]);
   assert.deepEqual(at('jumper', 'wind', 5), ['coil', 0]);
   const boss = { ...makeEnemy('boss', 100, 184, 0, 1), pose: 'wind', mode: 'wind', pattern: 'leap', timer: 6 };
   assert.deepEqual(moveFrame(boss, manifest.boss_dock_king, 0), ['crouch', 0]);

@@ -1014,6 +1014,10 @@ export function updateHero(world, held, tap, hero = world.hero) {
       startAttack(world, hero, hero.queued.shift());
     }
     if (hero.jumpBuffer) hero.jumpBuffer--;
+    if (hero.attack?.move === charge && hero.weapon) {
+      hero.attack = null;
+      hero.chain = hero.chainTimer = 0;
+    }
     if (hero.attack?.move === charge) {
       if (held('attack')) {
         if (++hero.attack.tick === CHARGE_TICKS) world.sound('charge');

@@ -112,6 +112,19 @@ test('holding a jab charges a second strike; releasing early or dodging cancels 
   }
 });
 
+test('a weapon pickup cancels an unarmed charge even on its release tick', () => {
+  for (const holding of [true, false]) {
+    const world = arena();
+    const press = new Map([[0, 'attack']]);
+    heroFrames(world, heroes.rivet.combo[0].duration + CHARGE_TICKS, press, key => key === 'attack');
+    world.hero.weapon = { kind: 'pipe', uses: 8 };
+    heroFrames(world, 1, undefined, key => holding && key === 'attack');
+    assert.equal(world.hero.attack, null);
+    heroFrames(world, 1, press);
+    assert.equal(world.hero.attack.move, weapons.pipe);
+  }
+});
+
 test('swing whiffs on a different lane, high target, and target behind the hitbox', () => {
   const farLane = makeEnemy('brawler', 119, 196, 0, -1);
   const high = makeEnemy('jumper', 119, 184, 0, -1);

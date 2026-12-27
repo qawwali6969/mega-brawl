@@ -1,5 +1,4 @@
-// Where the touch buttons sit. Arc: HIT in the corner, DODGE beside it, JUMP on the diagonal, SPEC out of the way.
-export const LAYOUTS = ['arc', 'diamond', 'classic'];
+export const LAYOUTS = ['arc', 'retro', 'diamond', 'classic'];
 const key = 'mega-brawl.buttons';
 
 export function loadLayout(storage) {

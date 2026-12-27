@@ -11,6 +11,14 @@ const size = path => {
 const html = read('./index.html').toString();
 const manifest = JSON.parse(read('./manifest.webmanifest'));
 
+test('combat touch buttons use the original four-column, two-state sprite sheet', () => {
+  const css = read('./style.css').toString();
+  assert.match(css, /background: url\("assets\/sprites\/touch\/buttons\.png"\) var\(--column\) 0 \/ 400% 200% no-repeat/);
+  assert.match(css, /\.actions button:is\(\[data-active\], :active\) \{ background-position-y: 100%;/);
+  const [width, height] = size('./assets/sprites/touch/buttons.png').split('x').map(Number);
+  assert.equal(width / 4, height / 2);
+});
+
 test('the page links a manifest and icons whose files match their declared sizes', () => {
   assert.match(html, /<link rel="manifest" href="\.\/manifest\.webmanifest">/);
   const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*sizes="(\S+)" href="(\S+\.png)">/g)];

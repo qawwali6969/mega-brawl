@@ -124,9 +124,13 @@ test('voices wait for their recording and unlocked audio, and one throat says on
   audio.sound('voice:rivet.attack');
   assert.equal(started(), 3, 'nothing talks over a death');
   assert.equal(death.playing, true);
+  audio.sound('voice:thug.death');
+  context.currentTime = 1.7;
+  audio.sound('voice:thug.hurt');
+  assert.equal(started(), 5, 'one thug dying does not silence the rest');
   audio.toggleMute();
   audio.sound('voice:goran.hurt');
-  assert.equal(started(), 3);
+  assert.equal(started(), 5);
 });
 
 test('menu actions each have their own bleep', async () => {

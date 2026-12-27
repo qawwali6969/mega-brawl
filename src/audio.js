@@ -88,8 +88,10 @@ function speak(name) {
   const last = spoken.get(speaker);
   const death = cue.endsWith('.death'), dying = last?.cue.endsWith('.death');
   // One throat says one thing at a time: a new cue cuts the old one short, but only a death cuts a death.
-  if (!voices || (last && now - last.at < VOICE_GAP && (dying || !death)) || (dying && !death && now < last.until)) return true;
-  if (last && now < last.until) {
+  // Thugs are a crowd sharing one set of recordings, so they may talk over each other.
+  const talking = last && speaker !== 'thug' && now < last.until;
+  if (!voices || (last && now - last.at < VOICE_GAP && (dying || !death)) || (talking && dying && !death)) return true;
+  if (talking) {
     last.level.gain.setTargetAtTime(0, now, VOICE_FADE / 3);
     last.source.stop(now + VOICE_FADE);
   }

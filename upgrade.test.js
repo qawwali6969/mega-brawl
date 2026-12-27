@@ -96,4 +96,8 @@ test('the button layout is remembered', () => {
   layout.swapped = true;
   saveLayout(storage, layout);
   assert.deepEqual(loadLayout(storage), { name: LAYOUTS[1], swapped: true });
+  nextLayout(layout);
+  assert.deepEqual(layout, { name: 'classic', swapped: true });
+  nextLayout(layout);
+  assert.deepEqual(layout, { name: 'arc', swapped: true });
 });

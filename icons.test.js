@@ -11,6 +11,20 @@ const size = path => {
 const html = read('./index.html').toString();
 const manifest = JSON.parse(read('./manifest.webmanifest'));
 
+test('each combat touch button has a labelled and distinct vector icon', () => {
+  const buttons = [...html.matchAll(/<button type="button" data-action="([^"]+)" aria-label="([^"]+)">([\s\S]*?)<\/button>/g)];
+  assert.deepEqual(Object.fromEntries(buttons.map(([, action, label]) => [action, label])),
+    { attack: 'Attack', dodge: 'Dodge', jump: 'Jump', special: 'Special' });
+  assert.equal(buttons.length, 4);
+  const icons = buttons.map(([, action, , body]) => {
+    assert.match(body, /<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">/, action);
+    const path = body.match(/<path [^>]* d="([^"]+)"/);
+    assert.ok(path, action);
+    return path[1];
+  });
+  assert.equal(new Set(icons).size, 4);
+});
+
 test('the page links a manifest and icons whose files match their declared sizes', () => {
   assert.match(html, /<link rel="manifest" href="\.\/manifest\.webmanifest">/);
   const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*sizes="(\S+)" href="(\S+\.png)">/g)];

@@ -155,12 +155,16 @@ button b { color: #f6c475; }
     opacity: .6;
     pointer-events: auto;
   }
-  .actions button[data-action="attack"] { --size: var(--big); --column: 0%; }
-  .actions button[data-action="jump"] { --column: calc(100% / 3); }
-  .actions button[data-action="dodge"] { --column: 100%; }
-  .actions button[data-action="special"] { --size: var(--spec); --column: calc(200% / 3); --left: -.05; --up: 1.12; }
-  .arcade:not([data-swapped]) .actions button[data-action="dodge"], .arcade[data-swapped] .actions button[data-action="jump"] { --left: 1; --up: -.08; }
-  .arcade:not([data-swapped]) .actions button[data-action="jump"], .arcade[data-swapped] .actions button[data-action="dodge"] { --left: .74; --up: .72; }
+  .actions button[data-action="attack"] { --size: var(--big); --column: 0%; --accent: 255 105 112; }
+  .actions button[data-action="jump"] { --column: calc(100% / 3); --accent: 104 207 255; }
+  .actions button[data-action="dodge"] { --column: 100%; --accent: 100 239 175; }
+  .actions button[data-action="special"] { --size: var(--spec); --column: calc(200% / 3); --left: var(--top-left, -.05); --up: var(--top-up, 1.12); --accent: 255 215 114; }
+  .arcade:not([data-swapped]) .actions button[data-action="dodge"], .arcade[data-swapped] .actions button[data-action="jump"] {
+    --size: var(--low-size, var(--small)); --left: var(--low-left, 1); --up: var(--low-up, -.08);
+  }
+  .arcade:not([data-swapped]) .actions button[data-action="jump"], .arcade[data-swapped] .actions button[data-action="dodge"] {
+    --size: var(--mid-size, var(--small)); --left: var(--mid-left, .74); --up: var(--mid-up, .72);
+  }
   .arcade[data-layout="classic"] .actions button[data-action="special"] { --size: var(--small); --left: 0; --up: 1; }
   .arcade[data-layout="classic"]:not([data-swapped]) .actions button[data-action="jump"], .arcade[data-layout="classic"][data-swapped] .actions button[data-action="dodge"] { --left: 1; --up: 0; }
   .arcade[data-layout="classic"]:not([data-swapped]) .actions button[data-action="dodge"], .arcade[data-layout="classic"][data-swapped] .actions button[data-action="jump"] { --left: .7071; --up: .7071; }
@@ -196,6 +200,50 @@ button b { color: #f6c475; }
   .arcade.arcade[data-bonus="hoverbike"] .actions button[data-action="attack"] { --left: 0; }
   .arcade:is([data-mode="stage"], [data-mode="initials"]) .actions button:is([data-action="special"], [data-action="jump"]) { display: none; }
   .arcade[data-mode="initials"][data-coop="guest"] .touch { display: none; }
+  .actions svg { display: none; }
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions {
+    --big: clamp(88px, 27dvh, 126px);
+    --spec: calc(var(--big) * .52);
+    --reach: var(--big);
+    --low-size: calc(var(--big) * .64);
+    --low-left: 1.02;
+    --low-up: 0;
+    --mid-size: calc(var(--big) * .73);
+    --mid-left: .50;
+    --mid-up: .91;
+    --top-left: -.14;
+    --top-up: 1.30;
+    width: calc(var(--big) * 1.84);
+    height: calc(var(--big) * 2.06);
+    aspect-ratio: auto;
+  }
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions button {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: calc(var(--size) * .045);
+    border: 2px solid rgb(var(--accent) / .86);
+    color: #fff9f0;
+    font-size: clamp(10px, calc(var(--size) * .14), 16px);
+    line-height: 1;
+    letter-spacing: .1em;
+    text-shadow: 0 1px 2px #090714;
+    background: linear-gradient(160deg, rgb(var(--accent) / .43), rgb(var(--accent) / .08) 75%), #110e23c9;
+    box-shadow: inset 0 0 0 3px #110e2399, inset 0 1px 10px rgb(var(--accent) / .25), 0 3px 7px #080617a6;
+    opacity: 1;
+  }
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions svg {
+    display: block;
+    width: calc(var(--size) * .38);
+    height: auto;
+    filter: drop-shadow(0 1px 1px #090714a6);
+    pointer-events: none;
+  }
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions button:is([data-active], :active) {
+    border-color: #fff9f0;
+    background: linear-gradient(160deg, rgb(var(--accent) / .73), rgb(var(--accent) / .28)), #110e23f0;
+    box-shadow: inset 0 0 0 3px #110e2370, 0 0 10px rgb(var(--accent) / .5);
+  }
 }
 #rotate-overlay:not([hidden]) {
   z-index: 2;

@@ -64,11 +64,14 @@ export const heroes = {
     hold: 20,
     moves: ['JAB · STEEL · PISTON · HAMMER', 'GAUNTLET RAM / STEEL DIVE', 'RIB PISTON / PISTON SHOVE', 'ROCKET UPPERCUT'],
     combo: [
-      { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab' },
-      { damage: 12, range: 27, depth: 11, height: 13, frame: 5, duration: 17, pose: 'cross' },
-      { damage: 13, range: 32, depth: 11, height: 20, frame: 5, duration: 17, pose: 'hook', push: 0 },
-      { damage: 23, range: 32, depth: 13, height: 17, frame: 7, duration: 25, pose: 'finish', launch: 3.4 },
+      { damage: 9, range: 25, depth: 10, height: 12, frame: 4, duration: 15, pose: 'jab', step: 3 },
+      { damage: 12, range: 27, depth: 11, height: 13, frame: 5, duration: 17, pose: 'cross', step: 5 },
+      { damage: 13, range: 32, depth: 11, height: 20, frame: 5, duration: 17, pose: 'hook', step: 4, push: 0 },
+      { damage: 23, range: 32, depth: 13, height: 17, frame: 7, duration: 25, pose: 'finish', step: 5, launch: 3.4 },
     ],
+    upper: { damage: 15, range: 27, depth: 11, height: 35, frame: 6, duration: 24, pose: 'upper', step: 4, launch: 1.3, lift: 4.8 },
+    low: { damage: 13, range: 30, depth: 17, height: 7, frame: 7, duration: 24, pose: 'low', step: 3, launch: 2.3, lift: 1.7 },
+    power: { damage: 29, range: 37, depth: 15, height: 20, frame: 6, duration: 30, pose: 'power', step: 12, launch: 4.6, lift: 3.8 },
     air: { damage: 17, reach: 18, range: 33, depth: 13, height: 19, frame: 2, duration: 26, pose: 'dive', launch: 2.7, air: true, vz: -1.65, vx: 2.55 },
     blitz: { damage: 20, range: 34, depth: 12, height: 15, frame: 7, active: 5, duration: 27, pose: 'blitz', launch: 3.6, dash: 5.2 },
     knee: { damage: 7, frame: 6, duration: 15, pose: 'knee', hold: true },
@@ -80,11 +83,14 @@ export const heroes = {
     hold: 19,
     moves: ['SNAP · KICK · SWEEP · FLIP', 'CARTWHEEL / FLYING HEEL', 'SPRING KNEE / MONKEY FLIP', 'WINDMILL'],
     combo: [
-      { damage: 7, range: 29, depth: 9, height: 12, frame: 3, duration: 12, pose: 'jab' },
-      { damage: 10, range: 31, depth: 14, height: 13, frame: 4, duration: 15, pose: 'cross' },
-      { damage: 13, range: 34, depth: 15, height: 12, frame: 4, duration: 16, pose: 'hook', gut: true, push: 0 },
-      { damage: 20, range: 33, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', launch: 2.8 },
+      { damage: 7, range: 29, depth: 9, height: 12, frame: 3, duration: 12, pose: 'jab', step: 4 },
+      { damage: 10, range: 31, depth: 14, height: 13, frame: 4, duration: 15, pose: 'cross', step: 5 },
+      { damage: 13, range: 34, depth: 15, height: 12, frame: 4, duration: 16, pose: 'hook', step: 6, gut: true, push: 0 },
+      { damage: 20, range: 33, depth: 14, height: 26, frame: 8, duration: 27, pose: 'finish', step: 5, launch: 2.8 },
     ],
+    upper: { damage: 12, range: 30, depth: 11, height: 35, frame: 5, duration: 21, pose: 'upper', step: 4, launch: 1.1, lift: 4.8 },
+    low: { damage: 11, range: 37, depth: 17, height: 7, frame: 5, duration: 21, pose: 'low', step: 3, launch: 2, lift: 1.7 },
+    power: { damage: 25, range: 36, depth: 15, height: 20, frame: 5, duration: 26, pose: 'power', step: 15, launch: 4, lift: 3.8 },
     air: { damage: 13, reach: 8, range: 36, depth: 12, height: 19, frame: 2, duration: 30, pose: 'dive', launch: 2.5, air: true, vz: -.9, vx: 3.7 },
     blitz: { damage: 16, range: 36, depth: 14, height: 24, frame: 8, active: 5, duration: 27, pose: 'blitz', launch: 3, dash: 6 },
     knee: { damage: 6, frame: 5, duration: 12, pose: 'knee', hold: true },
@@ -96,11 +102,14 @@ export const heroes = {
     hold: 26,
     moves: ['JAB · CROSS · HEADBUTT · SLAM', 'BELLY BUMP / BODY SPLASH', 'BEAR HUG / SUPLEX', 'SPINNING LARIAT'],
     combo: [
-      { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab', push: 0 },
-      { damage: 15, range: 27, depth: 11, height: 14, frame: 7, duration: 21, pose: 'cross', push: .45 },
-      { damage: 16, range: 30, depth: 14, height: 15, frame: 7, duration: 20, pose: 'hook', push: 0 },
-      { damage: 30, range: 33, depth: 16, height: 18, frame: 11, duration: 33, pose: 'finish', launch: 4 },
+      { damage: 12, range: 27, depth: 10, height: 13, frame: 6, duration: 19, pose: 'jab', step: 3, push: 0 },
+      { damage: 15, range: 27, depth: 11, height: 14, frame: 7, duration: 21, pose: 'cross', step: 4, push: .45 },
+      { damage: 16, range: 30, depth: 14, height: 15, frame: 7, duration: 20, pose: 'hook', step: 4, push: 0 },
+      { damage: 30, range: 33, depth: 16, height: 18, frame: 11, duration: 33, pose: 'finish', step: 6, launch: 4 },
     ],
+    upper: { damage: 19, range: 30, depth: 11, height: 35, frame: 8, duration: 28, pose: 'upper', step: 4, launch: 1.5, lift: 4.8 },
+    low: { damage: 17, range: 28, depth: 17, height: 7, frame: 9, duration: 28, pose: 'low', step: 3, launch: 2.6, lift: 1.7 },
+    power: { damage: 36, range: 35, depth: 15, height: 20, frame: 8, duration: 34, pose: 'power', step: 14, launch: 5.2, lift: 3.8 },
     air: { damage: 24, reach: -10, range: 34, depth: 18, height: 21, frame: 2, duration: 30, pose: 'dive', launch: 3, air: true, vz: -2.6, vx: 1.7 },
     blitz: { damage: 26, range: 29, depth: 15, height: 18, frame: 9, active: 5, duration: 33, pose: 'blitz', launch: 4.4, dash: 4.6 },
     knee: { damage: 10, frame: 8, duration: 20, pose: 'knee', hold: true },
@@ -406,7 +415,7 @@ function damage(world, attacker, target, move) {
     } else if (move.launch || !target.hp) {
       target.down = target.hp ? 26 : 45;
       target.vx = dir(target.x - attacker.x) * (move.launch || 2.4);
-      target.vz = move.launch ? 3.5 : 2.2;
+      target.vz = move.lift ?? (move.launch ? 3.5 : 2.2);
       target.facing = -dir(target.vx);
       target.bounce = true;
       if (move.homeRun && !target.boss) {
@@ -438,8 +447,10 @@ function damage(world, attacker, target, move) {
   if (guarding || armor) world.particle('label', target.x, target.y, target.z + 42, armor ? 'ARMOR' : 'GUARD BREAK');
   if (!move.team) {
     const effect = armor ? 'armor' : guarding ? 'break' : move.launch || move.cost ? 'heavy' : 'punch';
-    world.impact(target.x, target.y, target.z + 20, armor ? 'block' : 'spark',
-      freeze, effect, way, armor || guarding ? effect : hitSound(move, target));
+    const strike = attacker.hero && !armor && !guarding && (move.step || move.dash || move.air);
+    const contact = move.pose === 'low' ? 8 : move.pose === 'upper' ? 38 : move.gut ? 18 : 31;
+    world.impact(target.x, target.y, target.z + (strike ? contact : 20), armor ? 'block' : 'spark',
+      freeze, effect, way, armor || guarding ? effect : hitSound(move, target), strike ? attacker.sprite : undefined);
   }
   return true;
 }
@@ -625,8 +636,11 @@ function throwKnife(world, hero, move) {
   useWeapon(world, hero, move);
 }
 
-function startAttack(world, hero) {
-  const { combo, air, blitz } = heroes[hero.sprite];
+export const CHARGE_TICKS = 16;
+const charge = { pose: 'charge' };
+
+function startAttack(world, hero, vertical) {
+  const { combo, air, blitz, upper, low } = heroes[hero.sprite];
   if (hero.z > 0 || hero.vz > 0) {
     if (hero.airUsed) return;
     hero.airUsed = true;
@@ -644,10 +658,13 @@ function startAttack(world, hero) {
     hero.vx = hero.facing * blitz.dash;
     hero.attack = { move: blitz, tick: 0, hit: new Set() };
     world.particle('dust', hero.x, hero.y, 1);
+  } else if (vertical) {
+    hero.chain = hero.chainTimer = 0;
+    hero.attack = { move: vertical < 0 ? upper : low, tick: 0, hit: new Set() };
   } else {
     hero.chain = hero.chainTimer ? hero.chain % combo.length + 1 : 1;
     hero.chainTimer = 36;
-    hero.attack = { move: combo[hero.chain - 1], tick: 0, hit: new Set() };
+    hero.attack = { move: combo[hero.chain - 1], tick: 0, hit: new Set(), canCharge: true };
   }
 }
 
@@ -801,7 +818,7 @@ function strikeHeld(world, hero, move) {
   world.focusOn?.(target);
   world.registerHit(hero);
   chargeSuper(world, hero);
-  world.impact(target.x, target.y, 20, 'spark', 5, 'punch', hero.facing, 'cross');
+  world.impact(target.x, target.y, 25, 'spark', 5, 'punch', hero.facing, 'cross', hero.sprite);
   if (target.hp) return;
   releaseGrab(hero);
   Object.assign(target, { down: 45, vx: hero.facing * 2.4, vz: 2.2, facing: -hero.facing, bounce: true, pose: 'down' });
@@ -942,8 +959,9 @@ export function updateHero(world, held, tap, hero = world.hero) {
     hero.stun--;
     hero.pose = 'hurt';
   } else {
-    const lateRecovery = hero.attack && !hero.attack.move.air && !hero.attack.move.cost && !hero.attack.move.toss && !hero.attack.move.hold
-      && hero.attack.move.duration - hero.attack.tick <= 5;
+    const current = hero.attack?.move;
+    const lateRecovery = current === charge || current && !current.air && !current.cost && !current.toss && !current.hold
+      && current.duration - hero.attack.tick <= 5;
     if (tap('dodge') && !hero.dodge && !hero.dodgeCooldown && !hero.grab && !hero.z && !hero.vz && (!hero.attack || lateRecovery)) {
       startDodge(world, hero, x);
     }
@@ -982,14 +1000,30 @@ export function updateHero(world, held, tap, hero = world.hero) {
     }
     if (hero.queued && !hero.grab && !hero.attack && !hero.landing && !hero.airUsed) {
       hero.queued--;
-      startAttack(world, hero);
+      startAttack(world, hero, y);
     }
     if (hero.jumpBuffer) hero.jumpBuffer--;
+    if (hero.attack?.move === charge) {
+      if (held('attack')) {
+        if (++hero.attack.tick === CHARGE_TICKS) world.sound('charge');
+        return;
+      }
+      hero.attack = hero.attack.tick >= CHARGE_TICKS ?
+        { move: heroes[hero.sprite].power, tick: 0, hit: new Set() } : null;
+    }
     if (hero.attack) {
       const attack = hero.attack;
       const { move } = attack;
       hero.pose = move.pose;
       attack.tick++;
+      if (attack.canCharge && (!held('attack') || hero.queued || hero.weapon)) attack.canCharge = false;
+      // Plant the foot before checking contact. Even a charged lunge stops at a body or prop.
+      if (move.step && attack.tick <= move.frame && attack.tick > move.frame - 2) {
+        hero.x += hero.facing * move.step / 2;
+        slidePastEnemies(world, hero, startX, startY);
+        slidePastProps(world, hero, startX, startY);
+        bounds(world, hero);
+      }
       if (attack.tick === Math.max(1, move.frame - 2) && !move.toss && move.kind !== 'throw') {
         world.sound(move.launch || move.cost ? 'swing' : 'whoosh');
       }
@@ -1020,7 +1054,10 @@ export function updateHero(world, held, tap, hero = world.hero) {
       }
       if (move.reflect && Math.abs(attack.tick - move.frame) <= move.reflect && reflectShots(world, hero, move)) spendSwing(world, hero, attack);
       if (move.drift) hero.x += hero.facing * move.drift;
-      if (attack.tick >= move.duration) hero.attack = null;
+      if (attack.tick >= move.duration) {
+        hero.attack = attack.canCharge ? { move: charge, tick: 0 } : null;
+        if (hero.attack) hero.pose = charge.pose;
+      }
       if (hero.z) hero.y += y * .5;
     } else if (hero.grab) {
       hero.pose = 'grab';

@@ -356,6 +356,26 @@ test('nearby callouts keep only the strongest word', () => {
   }
 });
 
+test('strike ribbons mirror at contact, clear on recovery and leave charge tells visible', () => {
+  for (const [kind, { combo, upper, low, power, air, blitz, knee }] of Object.entries(heroes)) {
+    const actor = makeHero(0, 184, kind);
+    for (const move of [...combo, upper, low, power, air, blitz, knee]) {
+      actor.attack = { move, tick: move.frame };
+      actor.facing = -1;
+      const [impact] = actorVfx(actor, 0).front;
+      assert.equal(impact.facing, -1);
+      actor.facing = 1;
+      assert.equal(actorVfx(actor, 0).front[0].art, impact.art);
+      actor.attack.tick += 7;
+      assert.equal(actorVfx(actor, 0).front.length, 0);
+    }
+    actor.attack = { move: { pose: 'charge' }, tick: 1 };
+    assert.ok(actorVfx(actor, 0).front[0].art);
+    actor.attack.tick = 32;
+    assert.ok(actorVfx(actor, 0).back[0].art);
+  }
+});
+
 test('hero specials and every enemy and boss attack have a VFX sprite', () => {
   const count = actor => {
     const { back, front } = actorVfx(actor, 12);

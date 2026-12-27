@@ -22,7 +22,11 @@ async function loadSpawnAtlas(){
   spawnAtlas={image,frames};
 }
 async function loadStage(stage,priority){
-  stageArt[stage]=await Promise.all(['sky','far','near','street'].map(layer=>loadArt(`stage${stage}/${layer}.png`,priority)));
+  const layers=Promise.all(['sky','far','near','street'].map(layer=>loadArt(`stage${stage}/${layer}.png`,priority)));
+  // A later area whose picture fails keeps the first area's wall.
+  const areas=Promise.all(stages[stage].areas.slice(1).map((_,i)=>loadArt(`stage${stage}/near${i+1}.png`,priority).catch(()=>undefined)));
+  const [sky,far,near,street]=await layers;
+  stageArt[stage]=[sky,far,street,near,...(await areas).map(art=>art??near)];
 }
 const browser=typeof fetch==='function' && typeof Image!=='undefined';
 export const initialStageReady=browser
@@ -125,6 +129,25 @@ export function drawDawn(ctx,tick){
 const PARALLAX=.68;
 // The far and near layers are drawn with their ground line at row 148.
 const LAYER_Y=GROUND-148;
+// Where each area's wall begins on the near layer. Each strip opens with a pillar, which hides the join.
+export const areaStarts=stage=>stages[stage].areas.map(({at})=>at&&Math.floor(at*PARALLAX)+44);
+function drawWalls(ctx,stage,walls,camera){
+  const scroll=Math.floor(camera*PARALLAX), starts=areaStarts(stage);
+  starts.forEach((start,i)=>{
+    const left=start-scroll, right=(starts[i+1]??Infinity)-scroll;
+    if(left>=VIEW_W||right<=0)return;
+    const whole=left<=0&&right>=VIEW_W;
+    if(!whole){
+      const from=Math.max(0,left);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(from,0,Math.min(VIEW_W,right)-from,GROUND+4);
+      ctx.clip();
+    }
+    tile(ctx,walls[i],scroll-start,LAYER_Y);
+    if(!whole)ctx.restore();
+  });
+}
 // The first set piece greets the player; the second stands behind the boss arena.
 export function landmarkPositions(stage){
   return [128,Math.floor((stages[stage].length-VIEW_W)*PARALLAX)+112];
@@ -174,7 +197,7 @@ function ambience(ctx,stage,camera,tick){
   }
 }
 export function drawStage(ctx,stage,camera,tick,spawnPoints=[]){
-  const [sky,far,near,street]=stageArt[stage]??[];
+  const [sky,far,street,...walls]=stageArt[stage]??[];
   if(!sky)return veil(ctx,0,0,VIEW_W,224);
   tile(ctx,sky,Math.floor(camera*.06+tick/12),0,true);
   if(stage===2){
@@ -182,7 +205,7 @@ export function drawStage(ctx,stage,camera,tick,spawnPoints=[]){
     for(let x=-(Math.floor(camera*.12+tick*.11)%width);x<VIEW_W;x+=width)spr(ctx,'cloud',x,0);
   }
   tile(ctx,far,Math.floor(camera*.28),LAYER_Y);
-  tile(ctx,near,Math.floor(camera*PARALLAX),LAYER_Y);
+  drawWalls(ctx,stage,walls,camera);
   drawLandmarks(ctx,stage,camera,tick);
   drawSpawnPoints(ctx,spawnPoints,camera,false);
   tile(ctx,street,Math.floor(camera),GROUND);

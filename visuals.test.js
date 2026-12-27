@@ -508,7 +508,7 @@ const themedKinds = [
   ['door_train', 'grate'], ['door_lab', 'grate'], ['door_elevator', 'window'],
 ];
 const spawnFrames = JSON.parse(readFileSync(new URL('spawns.json', stageRoot)));
-const layerSizes = { sky: [320, 152], far: [512, 152], near: [512, 152], street: [512, VIEW_H - GROUND] };
+const layerSizes = { sky: [320, 152], far: [512, 152], near: [512, 152], near1: [512, 152], near2: [512, 152], street: [512, VIEW_H - GROUND] };
 function pngSize(path) {
   const png = readFileSync(new URL(path, stageRoot));
   assert.equal(png.toString('ascii', 1, 4), 'PNG');
@@ -612,12 +612,12 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
   try {
     const loaded = await import('./src/scenery.js?mock-stage-assets');
     await loaded.initialStageReady;
-    assert.equal([...decoded].filter(path => path.startsWith('stage0/')).length, 4);
+    assert.equal([...decoded].filter(path => path.startsWith('stage0/')).length, 6);
     assert.ok(decoded.has('stages/spawns.png'));
     assert.ok(!decoded.has('stage7/sky.png'));
     release();
     await loaded.stagesReady;
-    assert.equal(decoded.size, 33);
+    assert.equal(decoded.size, 49);
     await stagesReady;
     const points = stageSpawnLayout(0).slice(0, 3);
     const [hatch, door, window] = points;
@@ -659,6 +659,17 @@ test('loaded textures scroll at separate rates and draw animated wall and floor 
     calls.length = 0;
     loaded.drawStage(renderer, 1, 80, 0);
     assert.ok(calls.length === 1 && calls.every(([path]) => !path), 'a failed stage is blanked, not drawn procedurally');
+    const [, yard, pier] = loaded.areaStarts(0);
+    const wallsAt = camera => {
+      calls.length = 0;
+      loaded.drawStage(renderer, 0, camera, 0);
+      return calls.filter(([path]) => path?.startsWith('stage0/near')).map(([path, x]) => [path, x]);
+    };
+    // Each area's wall starts at its own left edge and takes over from the last one.
+    const crossing = Math.ceil((yard - 100) / .68);
+    assert.deepEqual(wallsAt(crossing).at(-1), ['stage0/near1.png', yard - Math.floor(crossing * .68)]);
+    assert.ok(wallsAt(crossing).some(([path]) => path === 'stage0/near.png'));
+    assert.ok(wallsAt(Math.ceil((pier + 10) / .68)).every(([path]) => path === 'stage0/near2.png'));
     for (const stage of [0, 2, 3, 4, 5, 6, 7]) {
       const path = `stage${stage}/sky.png`;
       const skyDraws = (camera, tick) => {

@@ -338,11 +338,13 @@ test('guests receive what the newest visuals draw from', () => {
   world.stage = stages[0];
   world.dialogue = { lines: [['boss', 'HI']], index: 0, tick: 4 };
   world.spawnPoints = [{ id: '0:0:0', kind: 'manhole', state: 'open', timer: 3, x: 90, y: 190 }];
-  Object.assign(world, { ghostHP: 80, ghostBoss: 12, comboSlot: 1 });
+  Object.assign(world, { ghostHP: 80, ghostBoss: 12, ghostMini: 30, comboSlot: 1, area: 1, banner: { eyebrow: 'ELITE AMBUSH', title: 'ANCHOR JACK', timer: 40 } });
+  Object.assign(world.enemies[0], { elite: true, title: 'ANCHOR JACK' });
   world.heroes[0].ghost = 90;
   world.heroes[1].attack = { move: { ...heroes.nika.special, superFree: true }, tick: 2, hit: new Set() };
   const copy = coop.unpackWorld(JSON.parse(JSON.stringify(coop.packWorld(world))));
-  for (const key of ['dialogue', 'spawnPoints', 'ghostHP', 'ghostBoss']) assert.deepEqual(copy[key], world[key]);
+  for (const key of ['dialogue', 'spawnPoints', 'ghostHP', 'ghostBoss', 'ghostMini', 'area', 'banner']) assert.deepEqual(copy[key], world[key]);
+  assert.equal(copy.enemies[0].title, 'ANCHOR JACK');
   assert.equal(copy.comboSlot, 1);
   assert.equal(copy.heroes[0].ghost, 90);
   const { cost, superFree } = copy.heroes[1].attack.move;

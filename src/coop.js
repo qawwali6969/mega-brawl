@@ -94,14 +94,14 @@ const heroFields = [
 const enemyFields = [
   'x', 'y', 'z', 'vz', 'facing', 'pose', 'sprite', 'kind', 'boss', 'hp', 'maxHP', 'invuln', 'hitFlash', 'stun',
   'mode', 'timer', 'pattern', 'telegraph', 'stage', 'phase', 'landingX', 'landingY', 'spinX', 'spinY',
-  'spawnType', 'spawnTick', 'spawnDuration', 'pitFall', 'reaction', 'elite',
+  'spawnType', 'spawnTick', 'spawnDuration', 'pitFall', 'reaction', 'elite', 'title',
 ];
 const itemFields = ['x', 'y', 'z', 'sprite', 'facing', 'age', 'ttl', 'landingX', 'landingY'];
 const particleFields = ['x', 'y', 'z', 'sprite', 'facing', 'ttl', 'life', 'label', 'color', 'size', 'harmless'];
 const worldFields = [
   'stageIndex', 'tick', 'camera', 'score', 'combo', 'comboTimer', 'comboSlot', 'maxCombo', 'totalDefeated', 'intro', 'bossIntro',
-  'flash', 'shake', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'spawnPoints', 'freeze', 'focus',
-  'continues', 'coinSlot', 'hint',
+  'flash', 'shake', 'goFrom', 'newHigh', 'best', 'dialogue', 'ghostHP', 'ghostBoss', 'ghostMini', 'spawnPoints', 'freeze', 'focus',
+  'continues', 'coinSlot', 'hint', 'banner', 'area',
 ];
 
 function pluck(source, fields) {

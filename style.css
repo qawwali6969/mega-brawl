@@ -198,6 +198,7 @@ button b { color: #f6c475; }
   .arcade[data-mode="initials"][data-coop="guest"] .touch { display: none; }
 }
 #rotate-overlay:not([hidden]) {
+  z-index: 2;
   position: fixed;
   inset: 0;
   display: grid;

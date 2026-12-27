@@ -1,5 +1,6 @@
 import { cut, frame, frameCount, spr } from './art.js';
 import { atlas } from './atlas.js';
+import { CHARGE_TICKS } from './entities.js';
 
 export const palettes = {
   piston: ['#7a2b33', '#ff8f47', '#fff0b0'],
@@ -32,6 +33,52 @@ const LARGE = '_large', SMALL = '_small', TINY = '_tiny';
 
 const heroSpecials = { rivet: ['sweep', palettes.piston], nika: ['gale', palettes.gale], goran: ['cyclone', palettes.lariat] };
 
+export const strikeColors = {
+  rivet: ['#ff6526', '#ffbc38', '#fff6c4'],
+  nika: ['#148dc9', '#38facc', '#efffff'],
+  goran: ['#ce234d', '#ff613c', '#ffec9a'],
+};
+// Start, bend and tip of each ribbon, relative to the planted foot.
+const trails = {
+  jab: [-4, 34, 14, 41, 36, 38], cross: [-9, 29, 18, 45, 40, 41],
+  hook: [-8, 30, 9, 50, 43, 31], finish: [-6, 68, 39, 60, 26, 3],
+  blitz: [-31, 37, 6, 26, 38, 32], dive: [-19, 46, 12, 16, 33, 9],
+  upper: [5, 12, 41, 24, 30, 65], low: [-13, 18, 14, -4, 36, 9],
+  power: [-24, 20, 11, 42, 46, 31], knee: [9, 9, 28, 13, 23, 33],
+};
+const kicks = {
+  jab: [5, 8, 34, 11, 35, 37], cross: [1, 10, 42, 16, 30, 55],
+  hook: [-20, 20, 14, -6, 43, 17], finish: [-25, 20, -2, 96, 42, 51],
+  blitz: [-33, 30, -3, 82, 31, 32], power: [-16, 14, 26, 4, 38, 47],
+};
+
+// Cache pixel-stepped curves instead of antialiasing a stroke at game resolution.
+function ribbon(sprite, pose, cel) {
+  const key = sprite + ':' + pose + ':' + cel;
+  if (cache.has(key)) return cache.get(key);
+  const [ax, ay, bx, by, cx, cy] = (sprite === 'nika' && kicks[pose]) || trails[pose];
+  const art = document.createElement('canvas');
+  art.width = 104;
+  art.height = 88;
+  const ctx = art.getContext('2d');
+  const weight = (sprite === 'goran' ? 2 : 1) + Number(pose === 'power' || pose === 'finish');
+  const start = [0, 0, 14, 32, 50][cel];
+  const end = cel ? 64 : 39;
+  strikeColors[sprite].forEach((color, layer) => {
+    ctx.fillStyle = color;
+    for (let i = start; i <= end; i++) {
+      const t = i / 64, u = 1 - t;
+      const x = Math.round(52 + u*u*ax + 2*u*t*bx + t*t*cx);
+      const y = Math.round(76 - (u*u*ay + 2*u*t*by + t*t*cy));
+      const width = Math.round((weight + 2) * Math.sin(Math.PI * (i - start) / (end - start)) * (1 - cel * .14)) - layer;
+      if (width >= 0) ctx.fillRect(x - width, y - width, width * 2 + 1, width * 2 + 1);
+      if (layer === 1 && i % 17 < 12) ctx.fillRect(x - 5, y - 7, 2, 1);
+    }
+  });
+  cache.set(key, art);
+  return art;
+}
+
 // Effects for an actor, as sprites centred on screen offsets from its feet; `back` ones draw behind it.
 export function actorVfx(actor, tick) {
   const back = [], front = [];
@@ -39,7 +86,19 @@ export function actorVfx(actor, tick) {
   const way = actor.facing;
   if (actor.hero) {
     const move = actor.attack?.move;
-    if (!move?.cost) return { back, front };
+    if (!move) return { back, front };
+    if (!move.cost) {
+      const age = actor.attack.tick - move.frame;
+      if (move.pose === 'charge') {
+        const ready = actor.attack.tick >= CHARGE_TICKS;
+        if (ready) back.push(stamp('aura', palettes.gold, 0, -30, beat, way));
+        front.push(stamp('flash', ready ? palettes.piston : palettes.steel, -way * 9, -27, beat, way, SMALL));
+      } else if (trails[move.pose] && age >= -1 && age <= 6) {
+        const cel = Math.floor((age + 2) / 2);
+        front.push({ art: ribbon(actor.sprite, move.pose, cel), facing: way, x: 0, y: -32 });
+      }
+      return { back, front };
+    }
     const [name, colors] = heroSpecials[actor.sprite];
     const swatch = move.superFree ? palettes.gold : colors;
     const size = move.superFree ? LARGE : '';

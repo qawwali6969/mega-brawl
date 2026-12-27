@@ -1,6 +1,7 @@
 import { cut, frame, frameCount, spr } from './art.js';
 import { atlas } from './atlas.js';
 import { CHARGE_TICKS } from './entities.js';
+import { contactAge, TELL_FLASH } from './enemy-motion.js';
 
 export const palettes = {
   piston: ['#7a2b33', '#ff8f47', '#fff0b0'],
@@ -51,12 +52,28 @@ const kicks = {
   hook: [-20, 20, 14, -6, 43, 17], finish: [-25, 20, -2, 96, 42, 51],
   blitz: [-33, 30, -3, 82, 31, 32], power: [-16, 14, 26, 4, 38, 47],
 };
+const enemyTrails = {
+  brawler: [-6, 27, 15, 39, 34, 35], heavy: [-6, 63, 31, 42, 21, 3],
+  blocker: [0, 18, 36, 17, 36, 41], lasher: [-1, 10, 18, 17, 31, 39],
+  skater: [4, 12, 27, 10, 35, 33], ronin: [-8, 66, 52, 61, 48, 32],
+  grappler: [-6, 17, 24, 23, 40, 42], jumper: [-14, 38, 12, 16, 37, 15],
+  thrower: [-12, 43, 9, 52, 37, 35], bomber: [-22, 51, 6, 68, 25, 48],
+  rush: [-16, 28, 6, 50, 48, 40], dash: [-21, 7, 20, 14, 47, 45],
+  throw: [-14, 55, 16, 68, 43, 39], slam: [-7, 67, 34, 53, 22, 3],
+};
+const enemyColors = {
+  brawler: palettes.toxic, heavy: palettes.lariat, blocker: palettes.cyan, lasher: palettes.lariat,
+  skater: palettes.gold, ronin: palettes.steel, grappler: palettes.piston, jumper: palettes.violet,
+  thrower: palettes.gold, bomber: palettes.piston, dasher: palettes.piston, spinner: palettes.cyan,
+};
+const tellColors = { ...enemyColors, heavy: palettes.piston, lasher: palettes.violet, ronin: palettes.gold };
+const tellStamps = { blink: 'portal_large', guard: 'barrier_large', parry: 'barrier_small' };
 
 // Cache pixel-stepped curves instead of antialiasing a stroke at game resolution.
-function ribbon(sprite, pose, cel) {
+function ribbon(sprite, pose, cel, path = (sprite === 'nika' && kicks[pose]) || trails[pose], colors = strikeColors[sprite]) {
   const key = sprite + ':' + pose + ':' + cel;
   if (cache.has(key)) return cache.get(key);
-  const [ax, ay, bx, by, cx, cy] = (sprite === 'nika' && kicks[pose]) || trails[pose];
+  const [ax, ay, bx, by, cx, cy] = path;
   const art = document.createElement('canvas');
   art.width = 104;
   art.height = 88;
@@ -64,7 +81,7 @@ function ribbon(sprite, pose, cel) {
   const weight = (sprite === 'goran' ? 2 : 1) + Number(pose === 'power' || pose === 'finish');
   const start = [0, 0, 14, 32, 50][cel];
   const end = cel ? 64 : 39;
-  strikeColors[sprite].forEach((color, layer) => {
+  colors.forEach((color, layer) => {
     ctx.fillStyle = color;
     for (let i = start; i <= end; i++) {
       const t = i / 64, u = 1 - t;
@@ -77,6 +94,51 @@ function ribbon(sprite, pose, cel) {
   });
   cache.set(key, art);
   return art;
+}
+
+function attackTrail(actor, front) {
+  const { mode, kind, sprite, timer, facing, boss, pose } = actor;
+  if (pose === 'hurt' || pose === 'down' || pose === 'follow') return;
+  let age = contactAge(actor);
+  // Moving hits can connect anywhere along their route. Show the burst on acceleration.
+  if (mode === 'rush' || mode === 'dash') age = 21 - timer;
+  if (mode === 'lunge') age = 15 - timer;
+  if (mode === 'leap' && !boss && pose === 'dive') age = Math.floor(-actor.vz * 3);
+  if (age === undefined || age < -1 || age > 6) return;
+  const path = enemyTrails[boss || mode === 'rush' ? mode : kind];
+  if (!path) return;
+  const colors = boss ? bossPalettes[actor.stage] : enemyColors[kind];
+  const art = ribbon(sprite, mode, Math.floor((age + 2) / 2), path, colors);
+  front.push({ art, facing, x: 0, y: -32 });
+}
+
+// A direction cue, not a hitbox: dashes continue past the arrows.
+const laneLength = { rush: 74, dash: 90, skate: 76, spin: 56, lunge: 42, throw: 86, lash: 90, strike: 26 };
+export function drawAttackLane(ctx, enemy, x, y) {
+  const { pattern, timer, facing, kind } = enemy;
+  const length = pattern === 'strike' && kind === 'heavy' ? 35 : laneLength[pattern];
+  if (!length) return;
+  const locked = timer <= TELL_FLASH;
+  const color = locked ? '#fff2a5' : '#ff725d';
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing, 1);
+  ctx.fillStyle = '#58152e';
+  ctx.globalAlpha = locked ? .62 : .35;
+  ctx.fillRect(5, -4, length - 6, 10);
+  ctx.globalAlpha = 1;
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = '#521531';
+    ctx.fillRect(4, side * 5, length - 6, 2);
+    ctx.fillStyle = color;
+    ctx.fillRect(4, side * 5, length - 6, 1);
+    ctx.fillRect(length - 4, side * 4, 3, 1);
+  }
+  for (let i = 9 + (15 - timer % 15); i < length - 5; i += 15) {
+    spr(ctx, 'chevron', i, 0, { tint: color });
+  }
+  spr(ctx, 'chevron', length, 0, { tint: color });
+  ctx.restore();
 }
 
 // Arc centres relative to the planted foot, for the regular and larger gold slashes.
@@ -148,6 +210,7 @@ export function actorVfx(actor, tick) {
   }
   const colors = actor.boss ? bossPalettes[actor.stage] : null;
   const big = actor.boss ? LARGE : '';
+  attackTrail(actor, front);
   switch (actor.mode) {
     case 'rush':
       back.push(stamp('flame', colors ?? palettes.piston, -way * 26, -25, beat, way, big));
@@ -181,8 +244,8 @@ export function actorVfx(actor, tick) {
       front.push(stamp('barrier', colors, way * 25, -31, beat, way, big));
       break;
     case 'slam':
-      if (actor.timer <= 19 && actor.timer > 5) {
-        front.push(stamp('eruption', colors, way * 24, -23, Math.min(3, Math.floor((19 - actor.timer) / 3)), way, LARGE));
+      if (actor.timer <= 18 && actor.timer > 5) {
+        front.push(stamp('eruption', colors, way * 17, -23, Math.min(3, Math.floor((18 - actor.timer) / 3)), way, LARGE));
       }
       break;
     case 'blink':
@@ -191,11 +254,16 @@ export function actorVfx(actor, tick) {
     case 'roar':
     case 'wind':
       if (actor.boss) back.push(stamp('aura', colors, 0, -47, beat, way, LARGE));
+      if (actor.mode === 'wind' && actor.timer <= TELL_FLASH) {
+        const palette = colors ?? tellColors[actor.kind];
+        const name = tellStamps[actor.pattern] ?? 'flash';
+        back.push(stamp(name, palette, -way * 16, -32, Math.floor((TELL_FLASH - actor.timer) / 2), way));
+      }
       break;
     case 'throw': {
-      const release = actor.boss ? 20 : 16;
-      if (actor.timer <= release && actor.timer > release - 8) {
-        front.push(stamp('flash', colors ?? palettes.steel, way * 24, -20, Math.floor((release - actor.timer) / 2), way, big));
+      const age = contactAge(actor);
+      if (age >= 0 && age < 8) {
+        front.push(stamp('flash', colors ?? palettes.steel, way * 34, -36, Math.floor(age / 2), way, big));
       }
       break;
     }

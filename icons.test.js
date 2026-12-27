@@ -11,18 +11,12 @@ const size = path => {
 const html = read('./index.html').toString();
 const manifest = JSON.parse(read('./manifest.webmanifest'));
 
-test('each combat touch button has a labelled and distinct vector icon', () => {
-  const buttons = [...html.matchAll(/<button type="button" data-action="([^"]+)" aria-label="([^"]+)">([\s\S]*?)<\/button>/g)];
-  assert.deepEqual(Object.fromEntries(buttons.map(([, action, label]) => [action, label])),
-    { attack: 'Attack', dodge: 'Dodge', jump: 'Jump', special: 'Special' });
-  assert.equal(buttons.length, 4);
-  const icons = buttons.map(([, action, , body]) => {
-    assert.match(body, /<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">/, action);
-    const path = body.match(/<path [^>]* d="([^"]+)"/);
-    assert.ok(path, action);
-    return path[1];
-  });
-  assert.equal(new Set(icons).size, 4);
+test('combat touch buttons use the original four-column, two-state sprite sheet', () => {
+  const css = read('./style.css').toString();
+  assert.match(css, /background: url\("assets\/sprites\/touch\/buttons\.png"\) var\(--column\) 0 \/ 400% 200% no-repeat/);
+  assert.match(css, /\.actions button:is\(\[data-active\], :active\) \{ background-position-y: 100%;/);
+  const [width, height] = size('./assets/sprites/touch/buttons.png').split('x').map(Number);
+  assert.equal(width / 4, height / 2);
 });
 
 test('the page links a manifest and icons whose files match their declared sizes', () => {

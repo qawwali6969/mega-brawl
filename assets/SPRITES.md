@@ -84,7 +84,7 @@ Use the packed sheets as the source, not the older generators. The extra poses a
 
 ## Touch controls
 
-The combat arc uses inline SVG icons in `index.html`; `style.css` lays out all presets and draws the joystick. Other presets and menus use the button sheet in `assets/sprites/touch`. To redo the sheet, save a transparent sheet as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.
+`assets/sprites/touch` holds the on-screen buttons, laid out by `style.css`, which also draws the joystick. To redo the buttons, save a transparent sheet as `assets/raw/touch_buttons.png` (four columns: hit, jump, special, dodge; released row above pressed row; not committed), then run `python3 assets/prepare_touch.py`. It adds the button lettering from the game font.
 
 ## Browser and home-screen icons
 

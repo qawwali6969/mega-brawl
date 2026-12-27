@@ -201,7 +201,7 @@ button b { color: #f6c475; }
   .arcade:is([data-mode="stage"], [data-mode="initials"]) .actions button:is([data-action="special"], [data-action="jump"]) { display: none; }
   .arcade[data-mode="initials"][data-coop="guest"] .touch { display: none; }
   .actions svg { display: none; }
-  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions {
+  .arcade:is([data-layout="arc"], [data-layout="retro"]):is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions {
     --big: clamp(88px, 27dvh, 126px);
     --spec: calc(var(--big) * .52);
     --reach: var(--big);
@@ -217,7 +217,19 @@ button b { color: #f6c475; }
     height: calc(var(--big) * 2.06);
     aspect-ratio: auto;
   }
-  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions button {
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions {
+    --low-size: calc(var(--big) * .73);
+    --mid-size: calc(var(--big) * .64);
+  }
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]):not([data-swapped]) .actions button[data-action="jump"],
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"])[data-swapped] .actions button[data-action="dodge"] {
+    --size: var(--low-size); --left: var(--low-left); --up: var(--low-up);
+  }
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]):not([data-swapped]) .actions button[data-action="dodge"],
+  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"])[data-swapped] .actions button[data-action="jump"] {
+    --size: var(--mid-size); --left: var(--mid-left); --up: var(--mid-up);
+  }
+  .arcade:is([data-layout="arc"], [data-layout="retro"]):is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions button {
     display: grid;
     place-content: center;
     justify-items: center;
@@ -232,14 +244,14 @@ button b { color: #f6c475; }
     box-shadow: inset 0 0 0 3px #110e2399, inset 0 1px 10px rgb(var(--accent) / .25), 0 3px 7px #080617a6;
     opacity: 1;
   }
-  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions svg {
+  .arcade:is([data-layout="arc"], [data-layout="retro"]):is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions svg {
     display: block;
     width: calc(var(--size) * .38);
     height: auto;
     filter: drop-shadow(0 1px 1px #090714a6);
     pointer-events: none;
   }
-  .arcade[data-layout="arc"]:is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions button:is([data-active], :active) {
+  .arcade:is([data-layout="arc"], [data-layout="retro"]):is([data-mode="play"], [data-mode="bonus"], [data-mode="pause"]):not([data-bonus="hoverbike"]) .actions button:is([data-active], :active) {
     border-color: #fff9f0;
     background: linear-gradient(160deg, rgb(var(--accent) / .73), rgb(var(--accent) / .28)), #110e23f0;
     box-shadow: inset 0 0 0 3px #110e2370, 0 0 10px rgb(var(--accent) / .5);

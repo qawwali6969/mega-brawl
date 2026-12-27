@@ -14,13 +14,12 @@ BOSS = ('dust', 'cyan', 'violet', 'piston', 'gold', 'toxic')
 # Every strip and palette the game draws.
 USES = {
     'sweep': ('piston', 'gold'), 'sweep_large': ('gold',), 'sweep_small': ('steel',),
-    'gale': ('gale',), 'gale_large': ('gold',),
     'cyclone': ('lariat', *BOSS), 'cyclone_small': ('lariat', 'cyan', *BOSS), 'cyclone_large': ('gold', *BOSS),
     'flame': (*BOSS, 'toxic'), 'flame_small': ('violet', 'piston'), 'flame_large': BOSS,
     'bolt': ('cyan',), 'bolt_large': BOSS, 'bolt_tiny': ('gold',),
     'eruption': (*BOSS, 'steel'), 'eruption_large': BOSS,
     'claws': ('toxic',), 'claws_small': ('dust',),
-    'flash': (*BOSS, 'steel'), 'flash_large': BOSS, 'flash_small': ('piston', 'steel'),
+    'flash': (*BOSS, 'steel', 'gale'), 'flash_large': BOSS, 'flash_small': ('piston', 'steel'),
     'aura': ('gold',), 'aura_large': ('gold', *BOSS),
     'portal_large': BOSS,
     'barrier': ('steel',), 'barrier_large': BOSS, 'barrier_small': ('gold',),
@@ -61,6 +60,13 @@ def strip(name, count, colors=None):
 
 def centred(frames):
     return [(im, im.width // 2, im.height // 2) for im in frames]
+
+
+def windmill(name, colors):
+    """Turn the same painted slash as Rivet in eight steps. The broadest cel lands on the kick."""
+    slashes = strip(name, 4, tones(colors))
+    return centred([slashes[cel].rotate(135 - i * 45, expand=True)
+                    for i, cel in enumerate((2, 0, 2, 3, 0, 3, 1, 3))])
 
 
 def ring(radius, colors):
@@ -123,6 +129,8 @@ def puffs():
 def build():
     out = {}
     known = palettes()
+    out['fx_windmill_gale'] = windmill('sweep', known['gale'])
+    out['fx_windmill_large_gold'] = windmill('sweep_large', known['gold'])
     for name, wanted in USES.items():
         for pal in dict.fromkeys(wanted):
             out[f'fx_{name}_{pal}'] = centred(strip(name, 4, tones(known[pal])))

@@ -18,6 +18,8 @@ The game draws at 320x224. Heroes and regular enemies stand 51-64 px tall, bosse
 | --- | --- | --- |
 | `idle` / `walk` | 2 / 6 | breathing, movement (`jumper` walks in 4; `lasher`, `bomber`, `skater` and `ronin` in 8) |
 | `attack` (standard enemies) | 4 | windup, swing, impact, follow-through |
+| `coil`, `drive`, `brake` (enemies and bosses) | 1 each | last eight ticks of the tell, extension, recoil |
+| `crouch` (leaping bosses) | 1 | compress before takeoff |
 | `jab`, `cross`, `hook`, `finish`, `blitz`, `throw`, `special`, `upper`, `low`, `power` | 6 each | windup, swing, impact, overshoot, recoil, reset |
 | `attack` (`lasher`, `bomber`, `skater`, `ronin`) | 7 | timed per move by `attackFrames` in `src/actors.js` |
 | `jump`, `dive`, `dodge`, `land` (heroes) | 3, 6, 3, 1 | rise, tuck and fall; jump attack; roll; touching down |
@@ -56,9 +58,12 @@ Each stage has two set pieces on the near layer, drawn by `src/landmarks.js`. Ge
 
 `assets/sprites/continue.png` holds the countdown digits, title, coin, coin door and a beaten portrait per fighter. Save raw sheets on flat magenta as `assets/raw/continue_<logo|digits|portraits|coin>.png` (not committed), then run `python3 assets/generate_continue.py`. A new fighter needs a `beaten_<name>` portrait; use the healthy portrait as the reference.
 
+## Enemy moves
+
+Use the packed sheets as the source, not the older generators. The extra poses are appended below the original rows. `moveFrame` layers the accents in `src/enemy-motion.js` over the base sequence and selects signature strips like Iron Warden's guard or Rail Crusher's spin. Keep these and the ribbons in `src/vfx.js` on the same clock: the timer shown after a hit is one tick lower than the timer in the damage check.
+
 ## Next art worth making
 
-- Reaction frames that keep the Blocker's shield and Kage Viper's blades; both vanish while they are hurt.
 - A two-frame turn for bosses, which currently flip instantly.
 
 ## Hit effects and combat words

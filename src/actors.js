@@ -1,4 +1,5 @@
 import { heroes, weaponMoves } from './entities.js';
+import { accentFrame, TELL_FLASH } from './enemy-motion.js';
 
 const spriteRoot = new URL('../assets/sprites/', import.meta.url);
 const sheets = new Map();
@@ -120,7 +121,6 @@ function enemyFrame(entity) {
 
 const RISE_TICKS = 10;
 const DEFEAT_BLINK = 20;
-export const TELL_FLASH = 8;
 
 export function frameFor(entity, tick) {
   const { pose } = entity;
@@ -179,8 +179,14 @@ export function drawBossPortrait(ctx, stage, x, y) {
 // A boss sheet may draw a move of its own, keyed by the enemy mode, in place of the shared attack.
 export function moveFrame(entity, frames, tick) {
   const [anim, index] = frameFor(entity, tick);
+  if (entity.kind && (anim === 'attack' || anim === 'air' || anim === 'idle' || anim === 'walk')) {
+    const accent = accentFrame(entity, frames);
+    if (accent) return [accent, 0];
+  }
   const own = anim === 'attack' && frames[entity.mode];
   if (!own) return [anim, index];
+  if (entity.mode === 'spin') return ['spin', Math.floor(entity.timer / 4) % own.length];
+  if (entity.mode === 'guard') return ['guard', Math.floor(entity.timer / 8) % own.length];
   const step = entity.mode === 'roar' ? Math.floor(tick / 6) % own.length : Number(index >= 2);
   return [entity.mode, step];
 }
@@ -248,10 +254,12 @@ export function drawActor(ctx, entity, x, y, tick, tint) {
     const shape = silhouette(image, rect, color);
     return (dx, dy) => ctx.drawImage(shape, dx - anchor, dy - h + 1, w, h);
   };
-  if (entity.boss && entity.telegraph) {
-    const alpha = ctx.globalAlpha, edge = outline('#ffb43c');
-    ctx.globalAlpha = alpha * (tick % 8 < 4 ? .55 : .3);
-    for (const [dx, dy] of [[2, 0], [-2, 0], [0, -2], [0, 2]]) edge(dx, dy);
+  const locked = entity.mode === 'wind' && entity.timer <= TELL_FLASH;
+  if ((entity.boss && entity.telegraph) || locked) {
+    const alpha = ctx.globalAlpha, edge = outline(locked ? '#ffed9a' : '#ff933c');
+    ctx.globalAlpha = alpha * (locked ? .9 : .5);
+    const r = entity.boss ? 2 : 1;
+    edge(r, 0); edge(-r, 0); edge(0, -r); edge(0, r);
     ctx.globalAlpha = alpha;
   }
   if (tint) outline(tint)(0, 0);
@@ -259,7 +267,7 @@ export function drawActor(ctx, entity, x, y, tick, tint) {
     draw(0, 0);
     let glow = 0;
     if (entity.hitFlash > 0) glow = 1.4;
-    else if (entity.mode === 'wind' && entity.timer <= TELL_FLASH) glow = tick % 4 < 2 ? .9 : 0;
+    else if (locked) glow = .65 * (1 - entity.timer / TELL_FLASH);
     else if ((entity.telegraph || (pose === 'hurt' && entity.stun)) && tick % 8 < 3) glow = .35;
     // Safari has no canvas filters, so light is added by drawing the frame over itself.
     ctx.globalCompositeOperation = 'lighter';

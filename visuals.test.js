@@ -9,7 +9,7 @@ const empty = () => {};
 const context = () => new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 0 }) : empty, set: () => true });
 globalThis.document = { createElement: () => ({ getContext: context }) };
 const { INPUT_GUARD, LINE_WIDTH, advanceBossIntro, bossDialogues, startDialogue, typedLength, updateDialogue, wrap } = await import('./src/dialogue.js');
-const { CALLOUT_TICKS, actorVfx, addCallout, drawCallout, drawEffect } = await import('./src/vfx.js');
+const { CALLOUT_TICKS, actorVfx, addCallout, drawAttackLane, drawCallout, drawEffect } = await import('./src/vfx.js');
 const { availableSpawnPoints, drawStage, landmarkPositions, stageSpawnLayout, stagesReady, triggerSpawnPoint, updateSpawnPoints } = await import('./src/scenery.js');
 const { COMBO_TICKS, heroes, makeEnemy, makeHero } = await import('./src/entities.js');
 const { atlas, ATLAS_WIDTH } = await import('./src/atlas.js');
@@ -412,6 +412,37 @@ test('Nika’s windmill follows the kick through both layers, not the world cloc
   assert.equal(mirrored.x, -normal.x);
   assert.equal(flash.x, -38);
   assert.deepEqual(at(move.duration - 1), { front: [], back: [] });
+});
+
+test('enemy tells resolve their stamped art and point down the attack lane only for directional moves', () => {
+  const lanes = [];
+  const ctx = { save: empty, restore: empty, translate: empty, fillRect: empty, drawImage: empty,
+    scale: (x, y) => lanes.push([x, y]) };
+  for (const [kind, pattern] of Object.entries({
+    brawler: 'strike', heavy: 'strike', blocker: 'strike', dasher: 'rush', lasher: 'lash', skater: 'skate',
+    jumper: 'leap', ronin: 'parry', grappler: 'lunge', spinner: 'spin', bomber: 'lob', thrower: 'throw',
+  })) {
+    const actor = { ...makeEnemy(kind, 0, 184, 0, -1), mode: 'wind', pattern, timer: 5 };
+    assert.ok(actorVfx(actor, 0).back[0].art, kind);
+    lanes.length = 0;
+    drawAttackLane(ctx, actor, 100, 184);
+    assert.deepEqual(lanes, ['parry', 'lob', 'leap'].includes(pattern) ? [] : [[-1, 1]], kind);
+  }
+  for (const [stage, pattern] of ['rush', 'guard', 'dash', 'throw', 'throw', 'spin', 'blink', 'blink'].entries()) {
+    const actor = { ...makeEnemy('boss', 0, 184, stage, 1), mode: 'wind', pattern, timer: 4 };
+    assert.ok(actorVfx(actor, 0).back[1].art, pattern);
+  }
+});
+
+test('ribbons follow both volleys and mirror with the fighter, not the global clock', () => {
+  const boss = { ...makeEnemy('boss', 0, 184, 7, 1), mode: 'throw', phase: 2, timer: 19 };
+  const impact = actorVfx(boss, 1).front;
+  assert.equal(impact.length, 2);
+  const second = actorVfx({ ...boss, timer: 10, facing: -1 }, 27).front;
+  assert.equal(second[0].art, impact[0].art);
+  assert.equal(second[0].facing, -1);
+  assert.equal(second[1].x, -impact[1].x);
+  assert.equal(actorVfx({ ...boss, timer: 2 }, 28).front.length, 0);
 });
 
 test('hero specials and every enemy and boss attack have a VFX sprite', () => {

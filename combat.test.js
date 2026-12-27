@@ -1365,7 +1365,7 @@ test('every regular enemy sheet exists and every frame lies inside its sheet', (
 });
 
 globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
-const { enemyFaces, enemyNames, frameFor } = await import('./src/actors.js');
+const { enemyFaces, enemyNames, frameFor, moveFrame } = await import('./src/actors.js');
 
 test('each hero has dedicated rising, falling, dodge and landing cels', () => {
   const root = new URL('./assets/sprites/', import.meta.url);
@@ -1478,7 +1478,7 @@ test('a spawning enemy cannot be grabbed or hit, but can be hit after landing', 
 test('every frame the game can ask for exists in its sheet', () => {
   const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
   const check = (name, entity, tick = 0) => {
-    const [anim, index] = frameFor(entity, tick);
+    const [anim, index] = moveFrame(entity, manifest[name], tick);
     assert.ok(manifest[name][anim]?.[index], `${name} ${entity.pose} ${entity.mode ?? ''} -> ${anim}[${index}]`);
   };
   for (const kind of roster) {
@@ -1741,11 +1741,53 @@ test('the final boss roars once per threshold, changes attacks and cannot be hit
   assert.equal(boss.mode, 'blink');
 });
 
-test('redrawn bosses show their own frames for their signature moves', async () => {
-  const { moveFrame } = await import('./src/actors.js');
+test('enemy accents follow the windup and contact countdown, never covering a hit reaction', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  const at = (kind, mode, timer, pose = mode) => moveFrame({ kind, sprite: kind, mode, timer, pose }, manifest[kind], 0);
+  for (const [kind, mode, contact] of [
+    ['brawler', 'strike', 7], ['heavy', 'strike', 12], ['blocker', 'strike', 12], ['thrower', 'throw', 15],
+    ['lasher', 'lash', 7], ['bomber', 'lob', 35], ['ronin', 'slash', 13],
+  ]) {
+    assert.notEqual(at(kind, 'wind', 9)[0], 'coil');
+    assert.deepEqual(at(kind, 'wind', 8), ['coil', 0]);
+    assert.notEqual(at(kind, mode, contact + 1)[0], 'drive');
+    assert.deepEqual(at(kind, mode, contact), ['drive', 0]);
+    assert.deepEqual(at(kind, mode, contact - 3), ['drive', 0]);
+    assert.deepEqual(at(kind, mode, contact - 6), ['brake', 0]);
+    assert.deepEqual(at(kind, mode, contact, 'hurt'), ['hurt', 0]);
+  }
+  assert.notEqual(at('lasher', 'lash', 7, 'follow')[0], 'drive');
+  assert.deepEqual(at('skater', 'strike', 12), ['attack', 5]);
+  assert.deepEqual(at('skater', 'skate', 54), ['drive', 0]);
+  for (let timer = 64; timer > 0; timer--) {
+    assert.equal(at('skater', 'skate', timer)[0] === 'brake', timer <= 30 && timer > 26, 'skate ' + timer);
+  }
+  assert.deepEqual(at('dasher', 'rush', 3), ['drive', 0]);
+  assert.deepEqual(at('dasher', 'retreat', 30, 'cross'), ['brake', 0]);
+  assert.deepEqual(at('jumper', 'wind', 5), ['coil', 0]);
+  const boss = { ...makeEnemy('boss', 100, 184, 0, 1), pose: 'wind', mode: 'wind', pattern: 'leap', timer: 6 };
+  assert.deepEqual(moveFrame(boss, manifest.boss_dock_king, 0), ['crouch', 0]);
+});
+
+test('Jumper settles into recoil on the landing tick before walking away', () => {
+  const { jumper: frames } = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
+  const jumper = Object.assign(makeEnemy('jumper', 180, 184, 0, -1), {
+    mode: 'leap', pose: 'dive', leapX: -1, leapY: 0, z: 1, vz: -4,
+  });
+  const world = arena([jumper]);
+  updateEnemy(world, jumper, 0);
+  assert.equal(jumper.mode, 'retreat');
+  assert.deepEqual(moveFrame(jumper, frames, 0), ['brake', 0]);
+  updateEnemy(world, jumper, 0);
+  assert.equal(moveFrame(jumper, frames, 1)[0], 'walk');
+});
+
+test('redrawn bosses show their own frames for their signature moves', () => {
   const manifest = JSON.parse(readFileSync(new URL('./assets/sprites/manifest.json', import.meta.url)));
   const boss = (sprite, mode, timer, pose = mode) => ({ kind: 'boss', boss: true, sprite, mode, pose, timer });
   for (const [sprite, name, mode] of [
+    ['boss2', 'iron_warden', 'guard'], ['boss5', 'kage_viper', 'throw'], ['boss6', 'rail_crusher', 'spin'],
+    ['boss8', 'lord_kronos', 'blink'], ['boss8', 'lord_kronos', 'spin'],
     ['boss4', 'slag_titan', 'throw'], ['boss5', 'kage_viper', 'dash'], ['boss7', 'dr_volt', 'throw'],
     ['boss7', 'dr_volt', 'blink'], ['boss8', 'lord_kronos', 'throw'], ['boss8', 'lord_kronos', 'roar'],
   ]) {

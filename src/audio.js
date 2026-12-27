@@ -78,7 +78,7 @@ async function decodeVoices() {
   }
 }
 
-const VOICE_GAP = .16;
+const VOICE_GAP = .16, VOICE_FADE = .03;
 // Voices are named "voice:<fighter>.<cue>", with an optional ":<rate>" that makes the speaker bigger or smaller.
 function speak(name) {
   const [, cue, rate = 1] = name.split(':');
@@ -86,11 +86,15 @@ function speak(name) {
   if (!takes) return false;
   const now = context.currentTime, [speaker] = cue.split('.');
   const last = spoken.get(speaker);
-  // One throat says one thing at a time, and never the same take twice running.
-  if (!voices || (last && now - last.at < VOICE_GAP && !cue.endsWith('.death'))) return true;
+  const death = cue.endsWith('.death'), dying = last?.cue.endsWith('.death');
+  // One throat says one thing at a time: a new cue cuts the old one short, but only a death cuts a death.
+  if (!voices || (last && now - last.at < VOICE_GAP && (dying || !death)) || (dying && !death && now < last.until)) return true;
+  if (last && now < last.until) {
+    last.level.gain.setTargetAtTime(0, now, VOICE_FADE / 3);
+    last.source.stop(now + VOICE_FADE);
+  }
   let take = Math.floor(Math.random() * takes.length);
   if (takes.length > 1 && last?.cue === cue && last.take === take) take = (take + 1) % takes.length;
-  spoken.set(speaker, { at: now, cue, take });
   const [start, length] = takes[take];
   const source = context.createBufferSource(), level = context.createGain();
   source.buffer = voices;
@@ -99,6 +103,7 @@ function speak(name) {
   source.connect(level).connect(master);
   // The lead-in covers the padding an MP3 decoder may leave in front.
   source.start(now, Math.max(0, start - .01), length + .05);
+  spoken.set(speaker, { at: now, until: now + (length + .05) / source.playbackRate.value, cue, take, source, level });
   return true;
 }
 

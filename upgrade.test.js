@@ -40,6 +40,17 @@ test('foes block a repeated plain combo until another attack lands', () => {
   assert.equal(readsCombo(world, hero, enemy), false);
 });
 
+test('repeating one directional strike is read, alternating it is not', () => {
+  const hero = makeHero(100, 184), enemy = makeEnemy('brawler', 120, 184, 0, -1);
+  enemy.mode = 'approach';
+  const { low, combo } = heroes[hero.sprite];
+  const land = (move, plain) => { hero.attack = { move }; noteSwing(hero, move, plain); };
+  for (let i = 0; i < 6; i++) { land(low, false); land(combo[0], true); }
+  assert.equal(readsCombo({}, hero, enemy, false), false);
+  for (let i = 0; i < 3; i++) land(low, false);
+  assert.equal(readsCombo({}, hero, enemy, false), true);
+});
+
 test('one swing through a crowd counts once', () => {
   const hero = makeHero(100, 184), jab = heroes[hero.sprite].combo[0];
   hero.attack = { move: jab };

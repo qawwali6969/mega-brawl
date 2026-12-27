@@ -1,6 +1,6 @@
 import { TOP, BOTTOM, VIEW_W, ARENA_L, ARENA_R } from './levels.js';
 import { difficultyFor, enemyTicks } from './modes.js';
-import { noteSwing, readsCombo } from './variety.js';
+import { isRepeat, noteSwing, readsCombo } from './variety.js';
 
 const stats = {
   brawler: { hp: 30, speed: .88, range: 19, tell: 18 },
@@ -381,10 +381,11 @@ function damage(world, attacker, target, move) {
   if (target.hp <= 0 || target.invuln || target.attack?.move.immune
     || (!move.team && ((target.down && !juggle) || !intersects(attacker, target, move)))) return false;
   const way = move.bothSides ? dir(target.x - attacker.x) : attacker.facing;
-  const read = !juggle && attacker.hero && heroes[attacker.sprite].combo.includes(move) && readsCombo(world, attacker, target);
+  const plain = attacker.hero && heroes[attacker.sprite].combo.includes(move);
+  const read = !juggle && attacker.hero && isRepeat(attacker, move, plain) && readsCombo(world, attacker, target, plain);
   const guarding = read || !juggle && (target.kind === 'blocker' || target.mode === 'guard' || target.mode === 'parry') &&
     (attacker.x - target.x) * target.facing >= 0 && !target.stun;
-  if (guarding && !move.launch && !move.pierce) {
+  if (guarding && (read || !move.launch && !move.pierce)) {
     world.particle('label', target.x, target.y, target.z + 39, 'GUARD');
     world.impact(target.x, target.y, target.z + 23, 'block', 3, 'guard', way);
     if (target.mode === 'parry' && attacker.hero) counter(world, target);

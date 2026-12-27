@@ -17,7 +17,7 @@ Each new life drops in from above: the landing knocks down every enemy on screen
 
 Lost all three lives? A **CONTINUE?** countdown runs from 9. Hit, Jump, Special, Enter or Start drops in a coin, and the same button again puts you back in the fight with three fresh lives. You can also tap or click INSERT COIN and CONTINUE, or add coins with 5 or gamepad Select. Dodge or Backspace skips a number. Continuing resets the score; the high-score table counts your best single credit.
 
-Vary your attacks: after six plain HITs in a row, foes and bosses facing you start to block and answer back. A grab, throw, jump kick, dash attack, special or perfect dodge makes you hard to read again. Captains (gold ring, last wave of some fights) read you after four, and drop food. Some fights show a SPEED BONUS timer: clear them in time for points and gold.
+Vary your attacks: after six plain HITs in a row, foes and bosses facing you start to block and answer back. Repeating the same directional strike is read even sooner. A grab, throw, jump kick, dash attack, special or perfect dodge makes you hard to read again. Captains (gold ring, last wave of some fights) read you after four, and drop food. Some fights show a SPEED BONUS timer: clear them in time for points and gold.
 
 Four enemies need their own answer:
 

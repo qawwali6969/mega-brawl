@@ -374,6 +374,32 @@ test('strike ribbons mirror at contact, clear on recovery and leave charge tells
   }
 });
 
+test('Nika’s windmill follows the kick through both layers, not the world clock', () => {
+  const hero = makeHero(0, 184, 'nika');
+  const move = heroes.nika.special;
+  const at = (tick, clock = 0) => {
+    hero.attack = { move, tick };
+    return actorVfx(hero, clock);
+  };
+  const cycle = new Set();
+  for (let tick = 4; tick < 12; tick++) {
+    const { back, front } = at(tick);
+    assert.equal(back.length + front.length, 1);
+    const [trail] = [...back, ...front];
+    cycle.add(trail.art);
+  }
+  assert.equal(cycle.size, 8);
+  for (const tick of move.frames) {
+    const [kick] = at(tick).front;
+    assert.equal(kick.art, at(move.frame, 123).front[0].art);
+    assert.equal(at(tick + 2).back.length, 1);
+    assert.equal(at(tick + 4).front.length, 1);
+  }
+  hero.facing = -1;
+  assert.equal(at(move.frame).front[0].facing, -1);
+  assert.deepEqual(at(move.duration - 1), { front: [], back: [] });
+});
+
 test('hero specials and every enemy and boss attack have a VFX sprite', () => {
   const count = actor => {
     const { back, front } = actorVfx(actor, 12);

@@ -31,7 +31,7 @@ function stamp(name, colors, x, y, frame, facing = 1, size = '') {
 }
 const LARGE = '_large', SMALL = '_small', TINY = '_tiny';
 
-const heroSpecials = { rivet: ['sweep', palettes.piston], nika: ['gale', palettes.gale], goran: ['cyclone', palettes.lariat] };
+const heroSpecials = { rivet: ['sweep', palettes.piston], goran: ['cyclone', palettes.lariat] };
 
 export const strikeColors = {
   rivet: ['#ff6526', '#ffbc38', '#fff6c4'],
@@ -52,25 +52,55 @@ const kicks = {
   blitz: [-33, 30, -3, 82, 31, 32], power: [-16, 14, 26, 4, 38, 47],
 };
 
-// Cache pixel-stepped curves instead of antialiasing a stroke at game resolution.
 function ribbon(sprite, pose, cel) {
-  const key = sprite + ':' + pose + ':' + cel;
+  const path = (sprite === 'nika' && kicks[pose]) || trails[pose];
+  const weight = (sprite === 'goran' ? 2 : 1) + Number(pose === 'power' || pose === 'finish');
+  return stroke(sprite + ':' + pose + ':' + cel, path, strikeColors[sprite],
+    [0, 0, 14, 32, 50][cel], cel ? 64 : 39, (weight + 2) * (1 - cel * .14));
+}
+
+// Boot paths in the split, kick, handstand and exit poses. Trim the tail as the foot turns.
+const windmill = [
+  [11, 4, 44, 16, 17, 55],
+  [17, 55, 47, 55, 35, 23],
+  [35, 23, 31, 68, -8, 53],
+  [-8, 53, 37, 65, 41, 24],
+];
+function spinKick(actor, back, front) {
+  const { move, tick } = actor.attack;
+  // Windmill repeats every eight ticks. The team super plays the six poses once.
+  let phase;
+  if (move.frames) {
+    const last = move.frames.at(-1);
+    phase = tick < last ? (tick - move.frame + 2) % 8 : tick - last + 2;
+  } else {
+    phase = Math.floor(tick * 12 / move.duration) - 2;
+  }
+  if (phase < 0 || phase >= 8) return;
+  const pose = Math.floor(phase / 2);
+  const tail = phase % 2;
+  const colors = move.superFree ? palettes.gold : strikeColors.nika;
+  const art = stroke('windmill:' + colors[0] + ':' + phase, windmill[pose], colors,
+    tail ? 26 : 0, tail ? 64 : phase === 0 ? 34 : 60, (move.superFree ? 5 : 4) - tail * 2);
+  const layer = pose === 0 || pose === 2 ? back : front;
+  layer.push({ art, facing: actor.facing, x: 0, y: -32 });
+}
+
+// Cache pixel-stepped curves instead of antialiasing a stroke at game resolution.
+function stroke(key, path, colors, start, end, radius) {
   if (cache.has(key)) return cache.get(key);
-  const [ax, ay, bx, by, cx, cy] = (sprite === 'nika' && kicks[pose]) || trails[pose];
+  const [ax, ay, bx, by, cx, cy] = path;
   const art = document.createElement('canvas');
   art.width = 104;
   art.height = 88;
   const ctx = art.getContext('2d');
-  const weight = (sprite === 'goran' ? 2 : 1) + Number(pose === 'power' || pose === 'finish');
-  const start = [0, 0, 14, 32, 50][cel];
-  const end = cel ? 64 : 39;
-  strikeColors[sprite].forEach((color, layer) => {
+  colors.forEach((color, layer) => {
     ctx.fillStyle = color;
     for (let i = start; i <= end; i++) {
       const t = i / 64, u = 1 - t;
       const x = Math.round(52 + u*u*ax + 2*u*t*bx + t*t*cx);
       const y = Math.round(76 - (u*u*ay + 2*u*t*by + t*t*cy));
-      const width = Math.round((weight + 2) * Math.sin(Math.PI * (i - start) / (end - start)) * (1 - cel * .14)) - layer;
+      const width = Math.round(radius * Math.sin(Math.PI * (i - start) / (end - start))) - layer;
       if (width >= 0) ctx.fillRect(x - width, y - width, width * 2 + 1, width * 2 + 1);
       if (layer === 1 && i % 17 < 12) ctx.fillRect(x - 5, y - 7, 2, 1);
     }
@@ -99,6 +129,11 @@ export function actorVfx(actor, tick) {
       }
       return { back, front };
     }
+    if (move.superFree) back.push(stamp('aura', palettes.gold, 0, -46, beat, 1, LARGE));
+    if (actor.sprite === 'nika') {
+      spinKick(actor, back, front);
+      return { back, front };
+    }
     const [name, colors] = heroSpecials[actor.sprite];
     const swatch = move.superFree ? palettes.gold : colors;
     const size = move.superFree ? LARGE : '';
@@ -108,14 +143,10 @@ export function actorVfx(actor, tick) {
         front.push(stamp(name, swatch, way * 24, -32, Math.floor(swing / 3), way, size));
         back.push(stamp(name, swatch, -way * 24, -32, Math.floor(swing / 3) + 2, -way, size));
       }
-    } else if (actor.sprite === 'nika') {
-      back.push(stamp(name, swatch, 0, -36, beat + 2, way, size));
-      front.push(stamp(name, swatch, 0, -20, beat, way, size));
     } else {
       back.push(stamp(name, swatch, 0, move.superFree ? -36 : -32, beat, way, size));
       front.push(stamp(name, colors, 0, -14, beat + 2, way, SMALL));
     }
-    if (move.superFree) back.push(stamp('aura', palettes.gold, 0, -46, beat, 1, LARGE));
     return { back, front };
   }
   const colors = actor.boss ? bossPalettes[actor.stage] : null;
